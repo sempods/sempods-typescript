@@ -29,6 +29,10 @@ client-sdk's `edit` entry, whose classification of stored dates the `date`
 field and the formatters share, and is released with them; app-sdk and
 client-sdk never depend on it and stay free of a UI framework. Apps own their
 palette, screens and copy, and take anything else from React Aria directly.
+The kit shapes SDK surfaces only through app-sdk's public hooks: the theme
+tokens, and the host frame (`data-sempods-frame` with `--sempods-frame-*`)
+whose footer a plain `ResourceEditor` becomes (#428). It never uses SDK class
+names or markup.
 
 _Why:_ a UI kit copied into every app drifts apart, and an update cannot reach
 a customised copy. The kit's correctness depends on SDK behaviour (Escape

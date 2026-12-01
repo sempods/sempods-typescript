@@ -623,6 +623,9 @@ export function TaskDialog({
       ) : (
         <ResourceEditor
           editor={editor}
+          // Unframed: the dialog frames it, and its actions become the
+          // dialog's footer.
+          presentation="plain"
           quiet
           onClose={() => void requestClose()}
           labels={{
@@ -666,6 +669,82 @@ export function TaskDialog({
 }
 ```
 
+The task dialog's plain `ResourceEditor` turns its actions into the dialog's
+footer. An app's own creation form ends with `ScreenDialogFooter` for the same
+footer, so both screens put their divider and buttons in the same place. The UI
+gate runs this file as written, as the reference screen's creation address:
+
+```tsx
+// new-task.tsx
+import { useMessages } from '@sempods/app-sdk/react';
+import {
+  Button,
+  Input,
+  ScreenDialog,
+  ScreenDialogFooter,
+  Textarea,
+} from '@sempods/app-ui';
+
+const texts = {
+  en: {
+    newTask: 'New task',
+    newTaskText: 'A new task would be written here.',
+    title: 'Title',
+    notes: 'Notes',
+    cancel: 'Cancel',
+    create: 'Create',
+  },
+  de: {
+    newTask: 'Neue Aufgabe',
+    newTaskText: 'Hier entstünde eine neue Aufgabe.',
+    title: 'Titel',
+    notes: 'Notizen',
+    cancel: 'Abbrechen',
+    create: 'Anlegen',
+  },
+};
+
+export function NewTaskDialog({
+  open,
+  leave,
+}: {
+  readonly open: boolean;
+  readonly leave: () => void;
+}) {
+  const t = useMessages(texts);
+  return (
+    <ScreenDialog title={t.newTask} open={open} onRequestClose={leave}>
+      <form
+        aria-label={t.newTask}
+        onSubmit={(event) => {
+          event.preventDefault();
+          // The app writes the task here (useCreation), then leaves.
+          leave();
+        }}
+      >
+        <div className="grid gap-5">
+          <p>{t.newTaskText}</p>
+          <label className="grid gap-1.5">
+            {t.title}
+            <Input name="title" required />
+          </label>
+          <label className="grid gap-1.5">
+            {t.notes}
+            <Textarea name="notes" rows={4} />
+          </label>
+        </div>
+        <ScreenDialogFooter>
+          <Button variant="outline" onPress={leave}>
+            {t.cancel}
+          </Button>
+          <Button type="submit">{t.create}</Button>
+        </ScreenDialogFooter>
+      </form>
+    </ScreenDialog>
+  );
+}
+```
+
 An app's own main action uses `ActionButton`, for example a 72px round button
 with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete}>`.
 
@@ -686,6 +765,27 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   landscape cutout, the last action above the home indicator. Without insets
   and in the centred dialog nothing changes, so an app's own inset padding
   around it can go.
+
+  Its content is the SDK's host frame (`data-sempods-frame`). It states its
+  padding in `--sempods-frame-left`, `--sempods-frame-right` and
+  `--sempods-frame-bottom`, and its surface in `--sempods-frame-bg`. A plain
+  `ResourceEditor` (`presentation="plain"`) uses them to turn its actions into
+  the dialog's footer
+  ([SDK editor](https://github.com/sempods/sempods-typescript/blob/v0.9.0/docs/react-authoring.md#editing-a-form-useresourceeditor)). The footer's
+  divider meets the heading's edges, its actions start and end with the
+  fields, it keeps clear of the bottom safe area, and it stays at the bottom
+  edge while the content scrolls. Below 320px high it scrolls with the
+  content, as the heading does. An app's own form gets the same footer from
+  `ScreenDialogFooter`, so an app needs no gutter rules of its own.
+
+- **`ScreenDialogFooter`**: that footer for an app's own form in a
+  `ScreenDialog`, such as a creation form
+  ([example](#adapters)). Make it the last child of a form that is the
+  dialog's last content and spans its width. Its actions follow
+  `DialogFooter`: one row in reading order, Cancel first and the confirming
+  action last, wrapping at the end, with 44px targets. A field reached with
+  Tab scrolls clear of one row of actions; centred, the footer keeps the
+  dialog's rounded corners.
 - **`ContextSwitch`**: the standard header chooser for an app working in one
   Context at a time, across all connected Pods. Supply the app's `title`, an
   optional decorative `icon`, its word for a Context (`label`, e.g. "List"),
@@ -1859,7 +1959,8 @@ without it cached, the field writes Markdown instead.
   app, so the view runs and fetches nothing: embedded HTML shows as its
   text, an image as its description only, and only `http:` and `https:`
   addresses become links, which open in a new tab on the person's press
-  (`rel="noopener noreferrer"`); any other address stays text.
+  (`rel="noopener noreferrer"`); any other address stays text. `maxBlocks`
+  shows only the source's first blocks, as an excerpt (below).
 - **`MarkdownField`** is the controlled field around it: the app passes
   `value` (the source, `''` for none) and `onChange`, which receives every
   change the person makes, as described below. Opening it, switching its
@@ -1879,6 +1980,20 @@ without an action, and nothing when there is no text; a separate reading
 place, such as a task's details, uses `MarkdownView` with the same
 rendering. Texts follow the SDK provider's language (English or German);
 `labels` replaces any of them.
+
+**Filling the height.** By default the field grows with its text. With
+`fill` it takes the remaining height of a flex column instead, at least
+12rem (`min-h-48`, which `className` replaces), for a note that fills a
+form between its other fields and its actions. Its top row, with the
+formatting toolbar and the switch between reading and writing, stays in
+place; the rich text, the Markdown source, the preview beside it and the
+rendered text scroll inside the field, so the actions after it stay where
+they are. Each presentation fills the same height, so switching moves
+nothing around it. The column needs a bounded height, and every element
+between it and the field grows with it (`flex flex-auto flex-col`); in a
+column of unbounded height the field keeps its 12rem. The rendered text
+and the preview take the focus only while they have more to scroll, so
+the keyboard can scroll them in every browser.
 
 **Written as it reads.** A text of paragraphs, headings, bold, italic,
 strikethrough, web links and bulleted or numbered lists, which is what
@@ -2007,6 +2122,41 @@ passes that variant's text and replaces only it:
 Other languages stay as they are. While the variant is `ambiguous`, its
 `value` is `null`: show its `values` instead of the field until the person
 chooses to replace them.
+
+**An excerpt.** `maxBlocks` shows only the first blocks of a text, for
+example its opening paragraph as a glance before the full item opens. A
+block is a top-level one: a paragraph, a heading, a whole list, a quote, a
+code block, a rule or HTML shown as text. The view renders the excerpt from
+the complete `source`, as it renders the whole text: a link whose reference
+definition ends the document still resolves, and emphasis or a link is
+never cut. Later blocks are not rendered, so neither the keyboard nor a
+screen reader reaches them. `countMarkdownBlocks(source)` counts the blocks
+with the same parser, so the app knows during render whether there is more
+and supplies its own link to the full item. It parses on every call, so
+keep its result for an unchanged source. A first block that is too long
+for a glance stays whole; clamp it with the app's own styles if needed.
+
+```tsx
+import { useMemo, type ReactNode } from 'react';
+import { countMarkdownBlocks, MarkdownView } from '@sempods/app-ui/markdown';
+
+export function NoteGlance({
+  note,
+  more,
+}: {
+  readonly note: string;
+  /** The app's link to the full item. */
+  readonly more: ReactNode;
+}) {
+  const hasMore = useMemo(() => countMarkdownBlocks(note) > 1, [note]);
+  return (
+    <>
+      <MarkdownView source={note} maxBlocks={1} />
+      {hasMore && more}
+    </>
+  );
+}
+```
 
 ## Router
 
@@ -2499,7 +2649,10 @@ confirmations, on Close, in menus and in the date chooser; focus trap and
 restore; Save after cancelled closes; closing right after opening; cancelled
 SDK questions above the compact quick edit, its German Close and its 44px
 corner Close by pointer and keyboard at 375px and 1280px, light and dark; the full
-screen dialog with emulated safe-area insets (Chromium only); resizing
+screen dialog with emulated safe-area insets (Chromium only); its footer
+under a plain SDK editor and under the creation form at desktop, phone and
+short-landscape sizes, its divider at the heading's edges and its actions
+with the fields; resizing
 with a draft; Back and Forward with a dirty draft; the calendar-date roundtrip
 in three time zones; keyboard use of menus, the calendar and filter chips;
 44px targets; the action group's width on a phone and a desktop; the routed

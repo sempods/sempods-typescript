@@ -780,9 +780,9 @@ async function rewrite(
   }
 }
 
-it('restores and completes a re-authorization stored by SDK 0.6 to 0.9', async () => {
+it('restores and completes a re-authorization stored by SDK 0.6 to 0.8', async () => {
   const { f, id, authorization } = await reauthorizing();
-  // SDK 0.9 kept the session as `previous` of its attempt.
+  // SDK 0.6 to 0.8 kept the session as `previous` of its attempt.
   await rewrite(f, id, ({ binding, credentials, pending }) => ({
     version: 1,
     kind: 'authorizing',
@@ -818,9 +818,9 @@ it('restores and completes a re-authorization stored by SDK 0.6 to 0.9', async (
   expect(await stored(f, id)).not.toHaveProperty('previous');
 });
 
-it('keeps the session when an SDK 0.9 tab drops the pending attempt; its callback then fails', async () => {
+it('keeps the session when an SDK 0.8 tab drops the pending attempt; its callback then fails', async () => {
   const { f, id, authorization, tokens } = await reauthorizing();
-  // A 0.9 tab's renewal writes only what it knows.
+  // A 0.8 tab's renewal writes only what it knows.
   await rewrite(f, id, (value) => {
     const session = { ...value };
     delete session.pending;

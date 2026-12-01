@@ -6,5 +6,9 @@ export {
   type MarkdownFieldProps,
   type MarkdownPresentation,
 } from './markdown-field.js';
-export { MarkdownView, type MarkdownViewProps } from './markdown-view.js';
+export {
+  countMarkdownBlocks,
+  MarkdownView,
+  type MarkdownViewProps,
+} from './markdown-view.js';
 export type { MarkdownFieldLabels } from './texts.js';
