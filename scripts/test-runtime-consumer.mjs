@@ -1,4 +1,4 @@
-/* global document, window, URLSearchParams, sessionStorage, IDBObjectStore, DOMException */
+/* global document, window, URLSearchParams, sessionStorage, indexedDB, IDBObjectStore, DOMException */
 import assert from 'node:assert/strict';
 import { podActions, podActionsButton } from './pod-actions.mjs';
 import { execFileSync } from 'node:child_process';
@@ -24,6 +24,12 @@ import {
 } from './widget-consumer.mjs';
 
 const root = process.cwd();
+/**
+ * The published app-sdk beside the packed one (#393): 0.8.0 is the last release
+ * that stores a re-authorization as `authorizing` with its session as
+ * `previous`; 0.9.0 already stores it as `pending` beside the session.
+ */
+const released = '0.8.0';
 const temp = await mkdtemp(join(tmpdir(), 'sempods-runtime-'));
 let browser;
 let server;
@@ -49,6 +55,7 @@ try {
   ).devDependencies;
   dependencies.react = tools.react;
   dependencies['react-dom'] = tools['react-dom'];
+  dependencies['released-app-sdk'] = `npm:@sempods/app-sdk@${released}`;
   await writeFile(
     join(temp, 'package.json'),
     JSON.stringify({
@@ -74,6 +81,10 @@ try {
   await cp(
     join(root, 'tests/runtime-browser/preset.tsx'),
     join(temp, 'preset.tsx'),
+  );
+  await cp(
+    join(root, 'tests/runtime-browser/legacy.ts'),
+    join(temp, 'legacy.ts'),
   );
   await cp(
     join(root, 'tests/runtime-browser/overview.tsx'),
@@ -105,7 +116,7 @@ try {
         noEmit: true,
         jsx: 'react-jsx',
       },
-      files: ['consumer.ts', 'preset.tsx', 'overview.tsx'],
+      files: ['consumer.ts', 'legacy.ts', 'preset.tsx', 'overview.tsx'],
     }),
   );
   execFileSync(
@@ -124,6 +135,37 @@ try {
   });
   assert.ok(
     Object.keys(bundle.metafile.inputs).every((path) => !path.includes(root)),
+  );
+  // The released SDK's page, bundled against that SDK and its own client-sdk
+  // dependency, none of them packed here.
+  const legacyBundle = await build({
+    absWorkingDir: temp,
+    entryPoints: ['legacy.ts'],
+    alias: { '@sempods/app-sdk': 'released-app-sdk' },
+    bundle: true,
+    platform: 'browser',
+    format: 'esm',
+    write: false,
+    metafile: true,
+  });
+  const legacyInputs = Object.keys(legacyBundle.metafile.inputs);
+  assert.ok(legacyInputs.every((path) => !path.includes(root)));
+  assert.ok(
+    legacyInputs.some((path) =>
+      path.startsWith('node_modules/released-app-sdk/dist/runtime/'),
+    ),
+  );
+  assert.ok(
+    legacyInputs.every((path) => !path.startsWith('node_modules/@sempods/')),
+  );
+  assert.equal(
+    JSON.parse(
+      await readFile(
+        join(temp, 'node_modules/released-app-sdk/package.json'),
+        'utf8',
+      ),
+    ).version,
+    released,
   );
   const presetBundle = await build({
     absWorkingDir: temp,
@@ -170,6 +212,10 @@ try {
   const hanging = [];
   let refreshes = 0;
   let overviewRefuse = false;
+  /** Refuses the next Pod read with an expired token, so the SDK renews. */
+  let refuseNext = false;
+  /** Which SDK the `mixed` app's pages load: the packed one or the released one. */
+  let mixedSdk = 'packed';
   /** A failing discovery status for the delayed Pod: 503 is transient, 404 is not. */
   let delayedOffline = 0;
   let delayedScope = 'tasks';
@@ -302,8 +348,18 @@ try {
           return;
         }
         res.end(
-          '<button id="alice">Alice</button><button id="bob">Bob</button><button id="login">Login</button><pre></pre><script type="module" src="/consumer.js"></script>',
+          '<button id="alice">Alice</button><button id="bob">Bob</button><button id="login">Login</button><pre></pre><script type="module" src="' +
+            (url.searchParams.get('identity') === 'mixed' &&
+            mixedSdk === 'released'
+              ? '/legacy.js'
+              : '/consumer.js') +
+            '"></script>',
         );
+        return;
+      }
+      if (url.pathname === '/legacy.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        res.end(legacyBundle.outputFiles[0].text);
         return;
       }
       if (
@@ -773,9 +829,10 @@ try {
             return;
           }
         }
-        if (refreshes === 0)
+        if (refreshes === 0 || refuseNext) {
+          refuseNext = false;
           json({}, 401, { 'www-authenticate': 'Bearer error="invalid_token"' });
-        else json([{ '@id': 'urn:fixture-task' }]);
+        } else json([{ '@id': 'urn:fixture-task' }]);
         return;
       }
       res.writeHead(404);
@@ -1379,6 +1436,190 @@ try {
   }
   console.log(
     'Packed re-authorization in Chromium: a denied consent, a back navigation, also from the back/forward cache, and staying on the page during a navigation that keeps loading keep the session and the router history state without a signed-out state or token request, and a tab opened from the one at the Pod uses the session while the callback completes the attempt passed.',
+  );
+
+  // Mixed versions (#393): the app updates or rolls back between the SDK
+  // that stored a re-authorization and the one its callback reaches. The
+  // released SDK leases the storage alone, so its pages never run beside the
+  // packed one; each step starts after the other page has left.
+  const mixedContext = await browser.newContext();
+  const mixedApp = origin + '/app?identity=mixed';
+  const mixedPage = async () => {
+    const tab = await mixedContext.newPage();
+    tab.on('pageerror', (error) => errors.push(error));
+    return tab;
+  };
+  /** Loads the app with the given SDK until its connection is active. */
+  const openMixed = async (tab, sdk) => {
+    mixedSdk = sdk;
+    await tab.goto(mixedApp);
+    await tab.waitForFunction(() => document.body.dataset.ready === 'true');
+    await tab.waitForFunction(
+      () =>
+        (window.legacy ?? window.fixture).runtime.getSnapshot()[0]?.session
+          .kind === 'active',
+    );
+  };
+  /** Starts a re-authorization that stays at the Pod; returns its consent URL. */
+  const leaveForPod = async (tab) => {
+    consent = 'open';
+    await Promise.all([
+      tab.waitForURL('**/authorize?**'),
+      tab.evaluate(() => {
+        const r = (window.legacy ?? window.fixture).runtime;
+        void r.beginAuthorization(r.getSnapshot()[0].id);
+      }),
+    ]);
+    return tab.url();
+  };
+  /** Consent granted: the Pod redirects to the callback, which `sdk` answers. */
+  const answer = async (tab, consentUrl, sdk) => {
+    mixedSdk = sdk;
+    await tab.goto(consentUrl);
+    await tab.waitForURL('**/app?identity=mixed');
+    await tab.waitForFunction(() => document.body.dataset.ready === 'true');
+    return tab.evaluate(() => (window.legacy ?? window.fixture).report);
+  };
+  /** The app's one stored record, as the browser holds it. */
+  const storedRecord = (tab) =>
+    tab.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const open = indexedDB.open('sempods:app-sdk:sessions');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const database = open.result;
+            const rows = database
+              .transaction('connections')
+              .objectStore('connections')
+              .getAll();
+            rows.onerror = () => reject(rows.error);
+            rows.onsuccess = () => {
+              database.close();
+              resolve(
+                rows.result
+                  .filter((row) => row.namespace.includes('identity=mixed'))
+                  .map((row) => row.value),
+              );
+            };
+          };
+        }),
+    );
+  /** A Pod read: its outcome and the bearer it was sent with. */
+  const podRead = async (tab) => {
+    const start = traffic.length;
+    const kind = await tab.evaluate(async () => {
+      const r = (window.legacy ?? window.fixture).runtime;
+      const read = await r
+        .bindPod(r.getSnapshot()[0].id)
+        .sparql.construct('CONSTRUCT {} WHERE {}');
+      return read.kind;
+    });
+    return {
+      kind,
+      bearers: traffic
+        .slice(start)
+        .filter((request) => request.path.endsWith('/_system/sparql/query'))
+        .map((request) => request.authorization),
+    };
+  };
+  const atPod = await mixedPage();
+  mixedSdk = 'released';
+  await atPod.goto(mixedApp);
+  await atPod.waitForFunction(() => document.body.dataset.ready === 'true');
+  await atPod.locator('#alice').click();
+  await atPod.waitForFunction(
+    () => window.legacy.runtime.getSnapshot()[0]?.session.kind === 'signed-out',
+  );
+  await Promise.all([
+    atPod.waitForURL('**/callback?**'),
+    atPod.locator('#login').click(),
+  ]);
+  await atPod.waitForURL('**/app?identity=mixed');
+  await atPod.waitForFunction(
+    () =>
+      document.body.dataset.ready === 'true' &&
+      window.legacy.runtime.getSnapshot()[0]?.session.kind === 'active',
+  );
+  // 1. Updated while at the Pod: the released SDK stored its attempt with
+  // the session as `previous`. The packed SDK uses that session at once,
+  // with its token, and the callback completes the attempt.
+  let consentUrl = await leaveForPod(atPod);
+  const [legacyAttempt] = await storedRecord(atPod);
+  assert.equal(legacyAttempt.kind, 'authorizing');
+  assert.ok(legacyAttempt.previous);
+  const beforeUpdate = { exchanges, refreshes };
+  const updated = await mixedPage();
+  await openMixed(updated, 'packed');
+  const updatedRead = await podRead(updated);
+  assert.equal(updatedRead.kind, 'ok');
+  assert.deepEqual(updatedRead.bearers, [
+    'Bearer ' + legacyAttempt.previous.credentials.accessToken,
+  ]);
+  assert.deepEqual({ exchanges, refreshes }, beforeUpdate);
+  const updatedReport = await answer(atPod, consentUrl, 'packed');
+  assert.equal(updatedReport.interaction, 'completed');
+  assert.equal(exchanges, beforeUpdate.exchanges + 1);
+  await updated.waitForFunction(() => {
+    const [c] = window.fixture.runtime.getSnapshot();
+    return c?.session.kind === 'active';
+  });
+  const [completed] = await storedRecord(atPod);
+  assert.equal(completed.kind, 'ready');
+  assert.equal(completed.previous, undefined);
+  assert.equal(completed.pending, undefined);
+  await updated.close();
+  // 2. The callback reaches the packed SDK before any of its pages listed
+  // the released SDK's record; the released SDK first restores the record
+  // the packed one stored.
+  await openMixed(atPod, 'released');
+  consentUrl = await leaveForPod(atPod);
+  const [direct] = await storedRecord(atPod);
+  assert.equal(direct.kind, 'authorizing');
+  assert.ok(direct.previous);
+  const beforeDirect = exchanges;
+  const directReport = await answer(atPod, consentUrl, 'packed');
+  assert.equal(directReport.interaction, 'completed');
+  assert.equal(exchanges, beforeDirect + 1);
+  await atPod.waitForFunction(
+    () => window.fixture.runtime.getSnapshot()[0]?.session.kind === 'active',
+  );
+  // 3. Rolled back while at the Pod: the released SDK restores the session
+  // the packed SDK stored its attempt beside, and its renewal drops the
+  // attempt it cannot read. The late callback then finds no attempt; the
+  // session stays, with the renewed token, and the code is never exchanged.
+  consentUrl = await leaveForPod(atPod);
+  const [beside] = await storedRecord(atPod);
+  assert.equal(beside.kind, 'ready');
+  assert.equal(beside.pending?.kind, 'open');
+  const rolledBack = await mixedPage();
+  await openMixed(rolledBack, 'released');
+  const beforeRollback = { exchanges, refreshes };
+  refuseNext = true;
+  assert.equal((await podRead(rolledBack)).kind, 'ok');
+  assert.equal(refreshes, beforeRollback.refreshes + 1);
+  const [rolledBackRecord] = await storedRecord(rolledBack);
+  assert.equal(rolledBackRecord.kind, 'ready');
+  assert.equal(rolledBackRecord.pending, undefined);
+  await rolledBack.close();
+  const lateReport = await answer(atPod, consentUrl, 'packed');
+  assert.equal(lateReport.interaction, 'failed');
+  assert.equal(lateReport.problem, 'attempt');
+  await atPod.waitForFunction(
+    () => window.fixture.runtime.getSnapshot()[0]?.session.kind === 'active',
+  );
+  const afterRollback = await podRead(atPod);
+  assert.equal(afterRollback.kind, 'ok');
+  assert.deepEqual(afterRollback.bearers, [
+    'Bearer ' + rolledBackRecord.credentials.accessToken,
+  ]);
+  assert.deepEqual(
+    { exchanges, refreshes },
+    { ...beforeRollback, refreshes: beforeRollback.refreshes + 1 },
+  );
+  await mixedContext.close();
+  console.log(
+    `Packed mixed versions in Chromium: with app-sdk ${released} from npm, an update while at the Pod restores the session stored as previous with its token and completes its callback, also as the first page to read it, and a rollback renews and drops the pending attempt, after which the late callback fails as attempt and the session stays.`,
   );
   const before = registrations;
   await page.goto(origin + '/app?identity=did');

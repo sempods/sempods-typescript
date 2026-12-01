@@ -398,6 +398,12 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   and restoring preserved sessions after widening the policy. Also covers
   editor composition, conditional saves, conflicts and an applied write
   whose answer is withheld at the test network boundary (no SDK resend).
+  Mixed SDK versions: a page bundled against the published
+  `@sempods/app-sdk@0.8.0` (the last release that stores a re-authorization
+  with its session as `previous`) shares its records with the packed SDK.
+  An update while at the Pod restores that session with its token and
+  completes the callback; a rollback renews, drops the pending attempt, and
+  the late callback fails with `attempt` while the session stays.
   A Pod issuing four-second tokens refuses expired ones with and without a
   Bearer challenge; the overview recipe renews expired tokens before dispatch,
   so the Pod never receives one, and a refused renewal ends in a visible
@@ -406,7 +412,8 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
 
 The consumer harness uses npm to install exact SDK tarballs and exact direct test
 versions; normal workspace development uses pinned pnpm. Consumer directories are
-removed after the run. Installing tools may use the registry; runtime fixtures
+removed after the run. Installing tools and the published SDK of the mixed-version check may use
+the registry; runtime fixtures
 and page traffic stay on loopback. Chromium is the automated browser target; see the
 [support matrix](../README.md#supported-environments) for the public support scope. Live Kotlin validation and independent human authoring remain follow-up work.
 The runnable TODO/Node examples and React authoring layer are described in

@@ -2016,7 +2016,7 @@ export function createBrowserRuntime(
     if (!(event as { persisted?: boolean } | undefined)?.persisted) return;
     const synced = Promise.all([...entries.values()].map(sync));
     // A consent round trip it missed usually shows as a changed
-    // `attemptEnded`; what no record shows (an SDK 0.9 tab dropping an
+    // `attemptEnded`; what no record shows (an SDK 0.8 tab dropping an
     // attempt, a change at the Pod) is read again here as well.
     void synced.then(() => {
       for (const e of entries.values())
@@ -3190,7 +3190,8 @@ export function createBrowserRuntime(
           ...runtimeFailure(outcome.error),
         };
       }
-      // Also one an SDK 0.9 tab started, noted only in this tab's storage.
+      // Also one an SDK 0.9.0-dev.3 tab started, noted only in this tab's
+      // storage.
       const silent =
         pending.value.silent === true ||
         silentNote === `attempt:${attempt.state}`;
