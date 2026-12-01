@@ -63,6 +63,14 @@ Changes against the registry output:
   cancels and stayed shown with the focus. An app class with its own
   `transition` replaces `transition-none` and brings that back
   (sempods/sempods-typescript#426).
+- `popover.tsx`, `select.tsx` and `combobox.tsx`: their popovers add
+  `transition-none` for the same reason. On a device with touch points, a
+  `DateChooser` or `Select` closed before React Aria revealed it stayed
+  shown with the focus; a `SuggestField` list closed while the on-screen
+  keyboard opened stayed shown, as React Aria places the list again for the
+  smaller screen and then reveals it. An app class with its own
+  `transition` brings that back here too
+  (sempods/sempods-typescript#452).
 - `dialog.tsx`: no entry or exit animation on the overlay and the modal. In
   WebKit, React Aria kept a modal that closed during its entry animation
   mounted for good (`data-entering` and `data-exiting` at once); in headless

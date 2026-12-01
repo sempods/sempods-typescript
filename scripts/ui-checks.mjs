@@ -6542,6 +6542,172 @@ async function menuDialogTouch({ browser, origin, engine }) {
 }
 
 /**
+ * The kit's other popovers on a touch screen (#452), as `menuDialogTouch`
+ * checks the menu's: a DateChooser (Popover), a Select and a SuggestField
+ * (Combobox), each tapped open and closed with Escape at once, leave and
+ * keep the focus on their trigger, in both colour schemes. In WebKit, and
+ * in Chromium except for the SuggestField, Escape must come before React
+ * Aria reveals the popover; there the old popovers stayed with
+ * `data-exiting`. The SuggestField's list closes
+ * as the on-screen keyboard opens; it stayed only in WebKit, where React
+ * Aria reveals it while the list's new placement still transitions.
+ */
+async function popoverTouch({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+    isMobile: engine !== 'firefox',
+  });
+  // Headless WebKit reports no touch points; an iPhone reports five. Only
+  // with touch points does React Aria defer a popover's reveal, by two
+  // frames, or for a text field until the on-screen keyboard opens; in
+  // WebKit it shows the list as soon as the screen shrinks, while the list's
+  // own transitions still run. On a Mac host React Aria also takes the page
+  // for an iPad.
+  if (engine === 'webkit')
+    await context.addInitScript(() =>
+      Object.defineProperty(window.Navigator.prototype, 'maxTouchPoints', {
+        get: () => 5,
+        configurable: true,
+      }),
+    );
+  /**
+   * Presses Escape from the page one frame after the popover is placed, a
+   * frame before React Aria reveals it. On a loaded runner a key from
+   * Playwright missed those two frames five times in a row.
+   */
+  const escapeInFrame = (slot) =>
+    page.evaluate((slot) => {
+      const press = () =>
+        requestAnimationFrame(() => {
+          const target = document.activeElement ?? document.body;
+          for (const type of ['keydown', 'keyup'])
+            target.dispatchEvent(
+              new window.KeyboardEvent(type, {
+                key: 'Escape',
+                code: 'Escape',
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+        });
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector(`[data-slot=${slot}]`)) return;
+        observer.disconnect();
+        press();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }, slot);
+  const kinds = {
+    popover: {
+      slot: 'popover-content',
+      trigger: page.getByRole('button', { name: /^Due:/ }),
+      open: (trigger) => trigger.tap(),
+      inFrame: true,
+    },
+    select: {
+      slot: 'select-content',
+      trigger: page.locator('[data-slot=select-trigger]'),
+      open: (trigger) => trigger.tap(),
+      inFrame: true,
+    },
+    combobox: {
+      slot: 'combobox-content',
+      trigger: page.getByRole('combobox', { name: 'Person' }),
+      // Typed at once, while React Aria still waits for the on-screen
+      // keyboard; then the keyboard opens: the screen loses 312px and React
+      // Aria places the list again before it shows it. Escape comes from
+      // Playwright right after.
+      open: async (trigger) => {
+        await trigger.tap();
+        await page.keyboard.type('a');
+        await page.getByRole('option', { name: 'Alice' }).waitFor();
+        await page.setViewportSize({ width: 375, height: 500 });
+      },
+      inFrame: false,
+    },
+  };
+  // With touch points React Aria shows a popover at least two frames after
+  // placing it and hides it until then with an inline opacity of 0.
+  // Firefox's touch points are not emulated; there the case is an ordinary
+  // Escape. Chromium reports the keyboard 150ms after the screen shrinks,
+  // when the list's transitions have ended; its SuggestField never stayed,
+  // so the race is not required there.
+  const mustRace = (kind) =>
+    engine === 'webkit' || (engine === 'chromium' && kind !== 'combobox');
+  /** One run; `raced` when Escape came before the reveal. */
+  const run = async (scheme, kind) => {
+    const { slot, trigger, open, inFrame } = kinds[kind];
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(origin + '/?screen=popovers');
+    await trigger.waitFor();
+    await settle(page);
+    await page.evaluate(
+      (slot) =>
+        window.addEventListener(
+          'keydown',
+          (event) => {
+            if (event.key !== 'Escape') return;
+            const el = document.querySelector(`[data-slot=${slot}]`);
+            document.body.dataset.raced = String(el?.style.opacity === '0');
+          },
+          true,
+        ),
+      slot,
+    );
+    if (inFrame) await escapeInFrame(slot);
+    await open(trigger);
+    if (inFrame)
+      await page.waitForFunction(() => 'raced' in document.body.dataset);
+    else await page.keyboard.press('Escape');
+    const raced =
+      (await page.evaluate(() => document.body.dataset.raced)) === 'true';
+    const closed = await gone(page.locator(`[data-slot=${slot}]`), 3000);
+    const back =
+      (await focusUntil(page, /true/, () =>
+        trigger.evaluate((el) => String(el === document.activeElement)),
+      )) === 'true';
+    return { raced, closed, back, focus: await focused(page) };
+  };
+  const results = [];
+  try {
+    for (const scheme of ['light', 'dark'])
+      for (const kind of Object.keys(kinds)) {
+        results.push(
+          await attemptOn(errors, `${kind}-touch-${scheme}`, async () => {
+            // Under load Escape can miss the reveal; a run that passed
+            // without landing before it runs again, up to five times. A run
+            // that failed ends the check.
+            const ok = (o) => o.closed && o.back;
+            let outcome;
+            let runs = 0;
+            do {
+              outcome = await run(scheme, kind);
+              runs++;
+            } while (
+              mustRace(kind) &&
+              !outcome.raced &&
+              ok(outcome) &&
+              runs < 5
+            );
+            return {
+              pass: (outcome.raced || !mustRace(kind)) && ok(outcome),
+              runs,
+              ...outcome,
+            };
+          }),
+        );
+      }
+  } finally {
+    await page.emulateMedia({ colorScheme: null });
+    results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+    await context.close();
+  }
+  return results;
+}
+
+/**
  * The README's "Not today" action (`?screen=date-choice`, #400): a
  * DateChoice in a ScreenDialog, with today fixed at 19 November 2026 and a
  * stored day of 25 November. A preset selects and closes at once; a typed or
@@ -6879,6 +7045,7 @@ export const suites = {
   checkbox,
   confirmation,
   menuDialog,
+  popoverTouch,
   viewTabs,
   viewStrip,
   ghost,
