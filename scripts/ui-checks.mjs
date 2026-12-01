@@ -5085,12 +5085,15 @@ async function contextQualifiers({ browser, origin }) {
 
 /**
  * SourceBadge in its four placements (#425), at 375px with a long Context
- * label: under a row's title, in details, in a grouped confirmation and as
- * the value of the README's destination control. In light and dark the
- * badges wrap inside the screen without sideways scroll, stay whole inside
- * the control, keep their text's contrast on each tint, and are passive (no
- * role, not focusable). In forced colours the tint gives way to the page's
- * colour while text and border stay.
+ * label and, once a second Pod is connected, a long Pod name: under a row's
+ * title, in details, directly in a flex row of a grouped confirmation and as
+ * the value of the README's destination control. With one Pod a badge names
+ * the Context only, with two every badge adds its Pod. In light and dark the
+ * badges wrap inside the screen without sideways scroll, keep their row's
+ * count on screen, stay whole inside the control, keep their text's
+ * contrast, paint two tints that differ from each other and from the page,
+ * and are passive (no role, not focusable). In forced colours the tint gives
+ * way to the page's colour while text and border stay.
  */
 async function sourceBadges({ browser, origin }) {
   const { context, page, errors } = await newPage(browser, {
@@ -5098,6 +5101,7 @@ async function sourceBadges({ browser, origin }) {
   });
   const long =
     'Gemeinsame Einkaufsliste für das Ferienhaus am See mit allen Gästen';
+  const family = 'Familie Mustermann-Schmidt aus der Gartenstraße';
   await page.route('**/_system/contexts/*', (route) => {
     const iri = route.request().url();
     return route.fulfill({
@@ -5109,102 +5113,139 @@ async function sourceBadges({ browser, origin }) {
         ],
         'https://schema.sempods.org/public': [{ '@value': false }],
         'http://www.w3.org/2000/01/rdf-schema#label': [
-          { '@value': iri.endsWith('/work') ? long : 'Privat' },
+          { '@value': iri.endsWith('/work') ? long : 'Haushalt' },
         ],
       },
     });
   });
+  const valueBadge = page.locator(
+    '[data-slot=select-trigger] [data-slot=source-badge]',
+  );
+  const measure = () =>
+    page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const paint = canvas.getContext('2d', { willReadFrequently: true });
+      // A colour as the browser paints it, whatever syntax it computes to.
+      const painted = (css) => {
+        paint.clearRect(0, 0, 1, 1);
+        paint.fillStyle = css;
+        paint.fillRect(0, 0, 1, 1);
+        return [...paint.getImageData(0, 0, 1, 1).data].join(',');
+      };
+      const all = [
+        ...document.querySelectorAll('main [data-slot=source-badge]'),
+      ];
+      const tinted = all.filter((b) => b.hasAttribute('data-tint'));
+      const rows = document.querySelectorAll('[aria-label=Rows] li').length;
+      const trigger = document.querySelector('[data-slot=select-trigger]');
+      const inTrigger = trigger?.querySelector('[data-slot=source-badge]');
+      const box = (el) => el.getBoundingClientRect();
+      const style = (el) => getComputedStyle(el);
+      const line = (b) => parseFloat(style(b).lineHeight);
+      return {
+        // Each Context in a row and in the confirmation, plus the details
+        // and the control's value.
+        count: tinted.length,
+        expected: rows * 2 + 2,
+        inside: tinted.every(
+          (b) => box(b).left >= 0 && box(b).right <= innerWidth,
+        ),
+        counts: [...document.querySelectorAll('[data-count]')].every(
+          (c) => box(c).right <= innerWidth,
+        ),
+        scroll: document.documentElement.scrollWidth - innerWidth,
+        wrapped: tinted.every(
+          (b) => b.textContent.length < 40 || box(b).height > line(b) * 1.5,
+        ),
+        texts: tinted.map((b) => b.textContent),
+        control: inTrigger
+          ? {
+              whole:
+                box(inTrigger).top >= box(trigger).top &&
+                box(inTrigger).bottom <= box(trigger).bottom &&
+                box(inTrigger).right <= box(trigger).right,
+              badge: box(inTrigger).toJSON(),
+              trigger: box(trigger).toJSON(),
+            }
+          : null,
+        passive: all.every(
+          (b) =>
+            !b.hasAttribute('role') &&
+            !b.hasAttribute('tabindex') &&
+            b.tabIndex === -1,
+        ),
+        placeholder: all.find((b) => !b.hasAttribute('data-tint'))?.textContent,
+        tints: [...new Set(tinted.map((b) => b.dataset.tint))],
+        backgrounds: tinted.map((b) => painted(style(b).backgroundColor)),
+        page: painted(style(document.body).backgroundColor),
+        text: tinted.map((b) => painted(style(b).color)),
+        pageText: painted(style(document.body).color),
+        borders: tinted.map((b) => [
+          style(b).borderTopStyle,
+          parseFloat(style(b).borderTopWidth),
+        ]),
+      };
+    });
   const results = [];
   try {
     await signIn(page, origin, '/?screen=contexts&part=sources&lang=de', {
       choose: false,
     });
-    const badges = page.locator('main [data-slot=source-badge][data-tint]');
-    // Two rows, the details, two areas and the control's value.
+    await valueBadge.getByText(long, { exact: true }).waitFor();
+    const one = await measure();
+    // One Pod: the Context's label alone, on every badge.
+    results.push({
+      id: 'source-badges-one-pod',
+      pass:
+        one.count === one.expected &&
+        one.count > 0 &&
+        one.texts.every((t) => t === long || t === 'Haushalt'),
+      texts: one.texts,
+    });
+    await page.getByRole('button', { name: 'Connect second Pod' }).click();
     await page
-      .locator('[data-slot=select-trigger] [data-slot=source-badge]')
-      .getByText(long, { exact: true })
+      .locator('main [data-slot=source-badge]')
+      .getByText(`${long} · ${family}`, { exact: true })
+      .first()
       .waitFor();
-    await until(page, async () => (await badges.count()) === 6);
-    const measure = () =>
-      page.evaluate((text) => {
-        const all = [
-          ...document.querySelectorAll('main [data-slot=source-badge]'),
-        ];
-        const tinted = all.filter((b) => b.hasAttribute('data-tint'));
-        const longOnes = tinted.filter((b) => b.textContent === text);
-        const trigger = document.querySelector('[data-slot=select-trigger]');
-        const inTrigger = trigger?.querySelector('[data-slot=source-badge]');
-        const line = parseFloat(getComputedStyle(longOnes[0]).lineHeight);
-        const box = (el) => el.getBoundingClientRect();
-        const style = (el) => getComputedStyle(el);
-        return {
-          count: tinted.length,
-          longCount: longOnes.length,
-          inside: tinted.every(
-            (b) => box(b).left >= 0 && box(b).right <= innerWidth,
-          ),
-          scroll: document.documentElement.scrollWidth - innerWidth,
-          wrapped: longOnes.every((b) => box(b).height > line * 1.5),
-          control: inTrigger
-            ? {
-                whole:
-                  box(inTrigger).top >= box(trigger).top &&
-                  box(inTrigger).bottom <= box(trigger).bottom &&
-                  box(inTrigger).right <= box(trigger).right,
-                text: inTrigger.textContent,
-                badge: box(inTrigger).toJSON(),
-                trigger: box(trigger).toJSON(),
-              }
-            : null,
-          passive: all.every(
-            (b) =>
-              !b.hasAttribute('role') &&
-              !b.hasAttribute('tabindex') &&
-              b.tabIndex === -1,
-          ),
-          placeholder: all.find((b) => !b.hasAttribute('data-tint'))
-            ?.textContent,
-          backgrounds: tinted.map((b) => style(b).backgroundColor),
-          page: style(document.body).backgroundColor,
-          text: tinted.map((b) => style(b).color),
-          pageText: style(document.body).color,
-          borders: tinted.map((b) => [
-            style(b).borderTopStyle,
-            parseFloat(style(b).borderTopWidth),
-          ]),
-        };
-      }, long);
     for (const scheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: scheme, forcedColors: 'none' });
       await settle(page);
       const measured = await measure();
       await page.addScriptTag({ content: contrastScript });
-      const failing = await page.evaluate(() =>
-        [...document.querySelectorAll('main [data-slot=source-badge]')]
-          .flatMap((b) => window.uiContrast(b))
-          .filter((r) => !r.pass),
+      const contrast = await page.evaluate(() =>
+        [...document.querySelectorAll('main [data-slot=source-badge]')].flatMap(
+          (b) => window.uiContrast(b),
+        ),
       );
+      const failing = contrast.filter((r) => !r.pass);
       results.push({
         id: `source-badges-${scheme}`,
         pass:
-          measured.count === 6 &&
-          measured.longCount >= 3 &&
+          measured.count === measured.expected &&
+          // Two Pods: every badge adds its Pod.
+          measured.texts.every(
+            (t) => t.endsWith(' · Privat') || t.endsWith(` · ${family}`),
+          ) &&
           measured.inside &&
+          measured.counts &&
           measured.scroll <= 0 &&
           measured.wrapped &&
           measured.control?.whole === true &&
-          measured.control.text === long &&
           measured.passive &&
           measured.placeholder === '…' &&
-          // Two Contexts, two different tints.
-          new Set(measured.backgrounds).size === 2 &&
-          measured.backgrounds.every((bg) => bg !== measured.page),
+          measured.backgrounds.every((bg) => bg !== measured.page) &&
+          // Each tint index paints its own colour; Contexts of one Pod differ.
+          new Set(measured.backgrounds).size === measured.tints.length &&
+          measured.tints.length >= 2,
         measured,
       });
       results.push({
         id: `source-badges-contrast-${scheme}`,
-        pass: failing.length === 0,
+        // Every badge's text was measured, and none falls short.
+        pass: contrast.length >= measured.count && failing.length === 0,
+        measured: contrast.length,
         failing,
       });
     }
@@ -5214,9 +5255,11 @@ async function sourceBadges({ browser, origin }) {
     results.push({
       id: 'source-badges-forced-colors',
       pass:
+        forced.count === forced.expected &&
+        forced.count > 0 &&
         // The page's colour, or none where an engine only matches the query.
         forced.backgrounds.every(
-          (bg) => bg === forced.page || /, 0\)$/.test(bg),
+          (bg) => bg === forced.page || bg.endsWith(',0'),
         ) &&
         forced.text.every((c) => c === forced.pageText) &&
         forced.borders.every(([kind, width]) => kind === 'solid' && width >= 1),

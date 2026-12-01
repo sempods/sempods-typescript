@@ -47,6 +47,10 @@ it('shows the source text in a passive, wrapping badge', () => {
   expect(badge.className).toContain('whitespace-normal');
   expect(badge.className).toContain('h-auto');
   expect(badge.className).not.toContain('whitespace-nowrap');
+  // In a flex row it shrinks rather than pushing a count off screen.
+  expect(badge.classList.contains('shrink')).toBe(true);
+  expect(badge.classList.contains('shrink-0')).toBe(false);
+  expect(badge.classList.contains('min-w-0')).toBe(true);
 });
 
 it('paints each tint index with its own written-out class', () => {

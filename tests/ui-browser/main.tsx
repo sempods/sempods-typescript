@@ -71,10 +71,9 @@
 // links, view-tabs.tsx, the view strip, view-strip.tsx, the confirmation,
 // confirm-dialog.tsx, the renamed rows, rename-row.tsx, the "Not today"
 // action, not-today.tsx, the delete actions, delete-actions.tsx, the
-// destination control, source-select.tsx, and the address model, places.ts, are the package
-// README's examples, which
-// the test writes next to this file as they are shipped; the package's
-// router moves between the places.
+// destination control, source-select.tsx, and the address model, places.ts,
+// are the package README's examples, which the test writes next to this
+// file as they are shipped; the package's router moves between the places.
 import {
   StrictMode,
   useEffect,

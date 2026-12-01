@@ -29,10 +29,11 @@ const tints = [
 ] as const;
 
 // The outline badge, but wrapping: a long Pod or Context name takes more
-// lines instead of being cut, so the corners are less round. Forced colours
-// drop the tint; text and border stay.
+// lines instead of being cut, so the corners are less round; in a flex row
+// it shrinks instead of pushing its neighbours out. Forced colours drop the
+// tint; text and border stay.
 const wrapping =
-  'h-auto min-h-5 max-w-full justify-start rounded-lg text-start whitespace-normal wrap-anywhere forced-colors:bg-transparent';
+  'h-auto min-h-5 max-w-full min-w-0 shrink justify-start rounded-lg text-start whitespace-normal wrap-anywhere forced-colors:bg-transparent';
 
 /**
  * Names where a row comes from in a view that combines Contexts or Pods:
@@ -59,12 +60,13 @@ export function SourceBadge({
         {placeholder}
       </Badge>
     );
+  const tint = source.tint % tints.length;
   return (
     <Badge
       variant="outline"
       data-slot="source-badge"
-      data-tint={source.tint}
-      className={cn(wrapping, tints[source.tint % tints.length], className)}
+      data-tint={tint}
+      className={cn(wrapping, tints[tint], className)}
       {...props}
     >
       {source.text}

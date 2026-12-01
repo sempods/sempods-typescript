@@ -133,6 +133,7 @@ system's light or dark mode:
 | `input`                             | Boundaries of fields and outlined controls; keep 3:1          |
 | `ring`                              | The focus outline; keep 3:1                                   |
 | `radius`                            | Corner radius; the scale `rounded-sm` … `rounded-4xl` follows |
+| `source-tint-0` … `source-tint-7`   | `SourceBadge`'s tints; by default mixed into `background`     |
 
 Text pairs need 4.5:1, icons, field boundaries and focus 3:1, in both modes.
 
@@ -1872,17 +1873,22 @@ props.
 ### A destination control with sources
 
 A "Save in" control in a combined view offers the writable Contexts
-(`sources.choices.filter((s) => s.writable && s.selectable)`). The kit's
-`SelectTrigger` keeps one line and clips its value, so let it grow:
+(`sources.choices.filter((s) => s.writable && s.selectable)`), grouped by
+Pod once there are several, as `ContextSwitch` groups them. Its value is the
+chosen source's badge. The kit's `SelectTrigger` keeps one line and clips its
+value: `data-[size=default]:h-auto` lets it grow, and `line-clamp-none` lifts
+the clamp, which also lays the value out as a block instead of a flex row,
+enough for one badge.
 
 ```tsx
 // source-select.tsx
-import { Label } from 'react-aria-components';
 import type { ContextSource } from '@sempods/app-sdk/react';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
   SourceBadge,
@@ -1897,32 +1903,54 @@ export function SaveIn({
   readonly value: string | null;
   readonly onChange: (key: string) => void;
 }) {
+  const pods = [...new Set(sources.map((s) => s.connectionId))];
+  const item = (source: ContextSource) => (
+    <SelectItem key={source.key} id={source.key} textValue={source.text}>
+      {source.text}
+    </SelectItem>
+  );
   return (
     <Select
-      selectedKey={value}
-      onSelectionChange={(key) => onChange(String(key))}
+      aria-label="Save in"
+      placeholder="Choose where to save"
+      value={value}
+      onChange={(key) => {
+        if (key !== null) onChange(String(key));
+      }}
     >
-      <Label>Save in</Label>
-      <SelectTrigger className="whitespace-normal data-[size=default]:h-auto data-[size=default]:min-h-8 *:data-[slot=select-value]:line-clamp-none">
+      <SelectTrigger className="whitespace-normal data-[size=default]:h-auto *:data-[slot=select-value]:line-clamp-none">
         <SelectValue>
-          {() => (
-            <SourceBadge
-              source={sources.find((s) => s.key === value) ?? null}
-            />
-          )}
+          {({ isPlaceholder, defaultChildren }) =>
+            isPlaceholder ? (
+              defaultChildren
+            ) : (
+              <SourceBadge
+                source={sources.find((s) => s.key === value) ?? null}
+              />
+            )
+          }
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
-        {sources.map((source) => (
-          <SelectItem key={source.key} id={source.key} textValue={source.text}>
-            {source.text}
-          </SelectItem>
-        ))}
+        {pods.length > 1
+          ? pods.map((pod) => {
+              const own = sources.filter((s) => s.connectionId === pod);
+              return (
+                <SelectGroup key={pod}>
+                  <SelectLabel>{own[0]?.podLabel}</SelectLabel>
+                  {own.map(item)}
+                </SelectGroup>
+              );
+            })
+          : sources.map(item)}
       </SelectContent>
     </Select>
   );
 }
 ```
+
+`aria-label` names the control; a visible label belongs beside it in the
+app's own layout.
 
 ## Markdown text
 
