@@ -22,6 +22,34 @@ import {
 const runtimes: BrowserRuntime[] = [];
 afterEach(() => runtimes.splice(0).forEach((r) => r.dispose()));
 
+// #433: reloading never helps; the console names both origins.
+it('stops before opening the store on another origin and names both origins', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const f = fixture();
+    f.runtime.dispose();
+    const openStore = vi.fn(f.options.openStore!);
+    const runtime = createBrowserRuntime({
+      ...f.options,
+      openStore,
+      location: () => 'https://elsewhere.example/',
+    });
+    runtimes.push(runtime);
+    expect(await runtime.initialize()).toEqual({
+      interaction: 'none',
+      storage: 'unavailable',
+      problem: 'configuration',
+      unreadable: [],
+    });
+    expect(openStore).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(
+      '[@sempods/app-sdk] This app is set up for https://app.example, not for https://elsewhere.example.',
+    );
+  } finally {
+    warn.mockRestore();
+  }
+});
+
 it('does not hold an ordinary startup open for a saved Pod whose discovery never settles', async () => {
   const f = fixture();
   runtimes.push(f.runtime);

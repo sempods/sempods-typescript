@@ -237,6 +237,12 @@ export interface UiMessages {
   readonly refresh: string;
   readonly busy: string;
   readonly storage: string;
+  /**
+   * The page is not on the origin the app is set up for (its redirect URI),
+   * so startup stopped before opening session storage; reloading never
+   * helps. Optional in the type (added in 0.9.1); `createLocale` fills it.
+   */
+  readonly wrongAddress?: string;
   readonly choosePod: string;
   readonly noTarget: string;
   readonly readOnly: string;
@@ -433,6 +439,7 @@ export const englishMessages: SdkMessages = {
     busy: 'Open in another tab. Close that tab and reload here.',
     storage:
       'Session storage could not be opened. Reload the page to try again.',
+    wrongAddress: 'This app is not set up for this address.',
     choosePod: 'Choose a pod',
     noTarget: 'Choose a pod and a context to continue.',
     readOnly: 'You can read this context, but cannot change it.',
@@ -616,6 +623,7 @@ export const germanMessages: SdkMessages = {
     busy: 'In einem anderen Tab geöffnet. Schließe diesen Tab und lade hier neu.',
     storage:
       'Der Sitzungsspeicher konnte nicht geöffnet werden. Lade die Seite neu, um es erneut zu versuchen.',
+    wrongAddress: 'Diese App ist nicht für diese Adresse eingerichtet.',
     choosePod: 'Pod auswählen',
     noTarget: 'Wähle einen Pod und einen Kontext aus.',
     readOnly: 'Du kannst diesen Kontext lesen, aber nicht ändern.',

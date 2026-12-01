@@ -425,6 +425,36 @@ it.each([
   expect(f.runtime.getSnapshot()[0]!.podUrl).toBe(pod);
 });
 
+// #433: opened on another origin than the app is set up for.
+it.each([
+  ['en', 'This app is not set up for this address.', 'Reload'],
+  ['de', 'Diese App ist nicht für diese Adresse eingerichtet.', 'Neu laden'],
+] as const)(
+  'names a wrong address instead of storage and offers no reload (%s)',
+  async (language, text, reload) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = fixture();
+    f.runtime.dispose();
+    const runtime = createBrowserRuntime({
+      ...f.options,
+      location: () => 'https://elsewhere.example/',
+    });
+    cleanups.push(() => runtime.dispose());
+    render(
+      <SempodsProvider runtime={runtime} language={language}>
+        <AppAccess appName="Shopping" />
+      </SempodsProvider>,
+    );
+    expect(await screen.findByText(text)).toBeTruthy();
+    const gate = document.querySelector<HTMLElement>(
+      '[data-sempods-ui="gate"]',
+    )!;
+    expect(gate.dataset.reason).toBe('startup-failed');
+    expect(within(gate).queryByRole('button', { name: reload })).toBeNull();
+    expect(gate.textContent).not.toMatch(/storage|Sitzungsspeicher/i);
+  },
+);
+
 // #432: a host with a port is no URI scheme; explicit local HTTP stays.
 it.each([
   ['pod.example:8443/alice/', 'https://pod.example:8443/alice'],
