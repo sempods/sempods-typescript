@@ -801,6 +801,9 @@ explicit Pod read (`BoundPod.sparql.select`/`construct`, `find` or `findFlat`, a
   `priority: 'current'` stays. Do not restart a read to change its priority:
   `loading` covers both waiting and running reads, and a restart aborts a
   running request, whose slot an abort-ignoring transport keeps.
+- A loader's transient repeat (`retry`, #436) is a new request: it waits for
+  a slot like any new read, behind those already waiting, with the loader's
+  priority at that time.
 - A waiting read that is cancelled (`signal`, `cancel()`, unmount, a `reload()`
   that supersedes it) or invalidated (changed grants, sign-out, disconnect)
   leaves the queue at once and is never sent.

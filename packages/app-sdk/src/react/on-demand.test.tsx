@@ -604,7 +604,7 @@ it('refreshes a completed Pod result after optional grants change without touchi
   expect(descriptions(f)).toHaveLength(0);
 });
 
-it('keeps a refused Pod operation failed after changed grants until explicit reload', async () => {
+it('reads a refused Pod operation once more after changed grants (#436)', async () => {
   const f = await returned(
     fixture({ preferences: null, scopes: { optional: ['ai'] } }),
   );
@@ -650,9 +650,8 @@ it('keeps a refused Pod operation failed after changed grants until explicit rel
   });
   expect(reader.getSnapshot().revision).toBeGreaterThan(revision);
   expect(f.runtime.bindPod(f.id)).toBe(reader);
-  expect(screen.getByTestId('overview').textContent).toBe('failed');
-  expect(calls).toBe(1); // The other read's 401 is invalidated by changed grants.
-  fireEvent.click(screen.getByText('Read again'));
+  // The other read's 401 is invalidated by changed grants; the refused load
+  // asks once under the new grants, without an explicit reload (0.10.0).
   await screen.findByText('[{"@id":"urn:changed-grants"}]');
   expect(calls).toBe(2);
   expect(f.count('/_system/contexts')).toBe(0);
