@@ -959,7 +959,7 @@ describe('a re-authorization pending beside its session (#393)', () => {
     });
   });
 
-  it('reads a record of SDK 0.6 to 0.9 as its session with the attempt pending', async () => {
+  it('reads a record of SDK 0.6 to 0.8 as its session with the attempt pending', async () => {
     const { pending, next, store, transitions } = await reauthorizing();
     if (pending.value.kind !== 'ready') throw new Error('Expected ready');
     const { binding, credentials: kept } = pending.value;
