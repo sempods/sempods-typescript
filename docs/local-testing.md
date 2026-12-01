@@ -165,6 +165,49 @@ Queries are sent as `POST` to the Pod's `/_system/sparql/query`; sign-in (client
 registration, token exchange) and token renewal also use `POST`. Treat any other
 `POST` to the Pod as a possible write and find its caller.
 
+## Demo modes and tests without a Pod
+
+To render an app's real components on synthetic data, with no Pod and no
+sign-in, give them a memory Pod from `@sempods/app-sdk/testing` instead of a
+handle cast to `BoundPod`. It reads, cancels, invalidates and waits for
+`podReadLimit` exactly as the runtime's `BoundPod`, and the real client
+decodes its answers, so a change to the SDK reaches the demo as it reaches the
+app. The store is the app's own: `query` answers each SELECT and CONSTRUCT in
+the format `accept` names. With [Oxigraph](https://www.npmjs.com/package/oxigraph):
+
+```ts
+import { createMemoryPod } from '@sempods/app-sdk/testing';
+
+const store = new Store(demoQuads()); // the app's synthetic quads
+const pod = createMemoryPod({
+  latency: () => 150 + Math.random() * 350, // keeps spinners honest
+  query: ({ query, accept }) =>
+    // Like the Pod: a query without GRAPH reads all graphs.
+    store.query(query, {
+      results_format: accept,
+      use_default_graph_as_union: true,
+    }) as string,
+});
+```
+
+- Pass it where the app passes a `BoundPod`: `usePodLoad(pod, read)` and
+  `createViewLoader(pod, read)`. The explicit-handle form of `usePodLoad`
+  needs no `SempodsProvider`, so a demo needs no runtime; its active-Pod form
+  still does.
+- To show a refusal or a failure, return a `Response`: `403` is a
+  `refused` result, `503` a transient failure; a thrown error is a request
+  that got no answer. The function sees each query, so it can also refuse
+  what a Pod refuses.
+- To exercise a loader's recovery, call `changeGrants()` (the revision
+  increases, running reads end `invalidated`), `setReadable(false)` and back,
+  or `retire()` (the handle no longer stands for its connection).
+- `podReadLimit` takes the runtime's limits and `priority` rules.
+- `find` and `findFlat` are not emulated and fail with `501`; Context reads
+  and writes (`BoundView`) are not part of it.
+
+Keep a demo out of the production build, for example behind a development
+flag; the SDK has no Oxigraph dependency, the app installs its store itself.
+
 ## When a step fails
 
 | Symptom                                    | Check first                                                                                                      |

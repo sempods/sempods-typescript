@@ -1346,6 +1346,10 @@ function Source(props: {
   ([bounded Pod reads](browser-runtime.md#bounded-pod-reads)).
   [Resource cards](resource-cards.md) is a complete recipe for this: cards
   with pictures from every reading connection.
+- The explicit form needs no `SempodsProvider`, unlike the active-Pod form:
+  a demo or a test can pass a memory Pod from `@sempods/app-sdk/testing`
+  without a runtime ([demo modes and tests](local-testing.md#demo-modes-and-tests-without-a-pod)).
+  Without a provider, `null` is `unavailable`.
 
 #### Search across Pods
 
