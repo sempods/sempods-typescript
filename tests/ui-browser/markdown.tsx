@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AppAccess, TargetScreen } from '@sempods/app-sdk/react';
-import { Input } from '@sempods/app-ui';
+import { Dialog, DialogHeader, DialogTitle, Input } from '@sempods/app-ui';
 import { MarkdownField, MarkdownView } from '@sempods/app-ui/markdown';
 import { TaskNotes } from './task-notes';
 
@@ -43,17 +43,20 @@ const LONG = Array.from(
  * notes as a `MarkdownField`, followed by a button. `notes=empty` starts the
  * notes empty, `notes=short` with “Buy milk”, `notes=marks` with marks between letters, `notes=boundary` with bold next to a space, `notes=linebreak` with a link over two lines, `notes=long` with a long draft, `write` in the write
  * presentation. The draft and the number of changes the field reported are
- * on the page. With `part=editor`, after sign-in, the README's
+ * on the page. With `dialog`, an open dialog holds the reading view and the
+ * field, without the title (#427). With `part=editor`, after sign-in, the README's
  * `task-notes.tsx` edits the fixture's plumber task in its source Context.
  */
 export function MarkdownGate({
   part,
   notes,
   write,
+  dialog,
 }: {
   readonly part: string | null;
   readonly notes: string | null;
   readonly write: boolean;
+  readonly dialog: boolean;
 }) {
   if (part === 'editor')
     return (
@@ -68,15 +71,17 @@ export function MarkdownGate({
         </TargetScreen>
       </main>
     );
-  return <MarkdownForm notes={notes} write={write} />;
+  return <MarkdownForm notes={notes} write={write} dialog={dialog} />;
 }
 
 function MarkdownForm({
   notes,
   write,
+  dialog,
 }: {
   readonly notes: string | null;
   readonly write: boolean;
+  readonly dialog: boolean;
 }) {
   const [title, setTitle] = useState('Call the plumber');
   const [value, setValue] = useState(
@@ -91,6 +96,40 @@ function MarkdownForm({
       })[notes ?? ''] ?? SAMPLE,
   );
   const [changes, setChanges] = useState(0);
+  const field = (
+    <MarkdownField
+      label="Notes"
+      value={value}
+      defaultPresentation={write ? 'write' : 'read'}
+      onChange={(source) => {
+        setChanges((n) => n + 1);
+        setValue(source);
+      }}
+    />
+  );
+  const output = (
+    <output data-draft={JSON.stringify(value)} data-changes={changes} />
+  );
+  if (dialog)
+    return (
+      <main className="gate-main">
+        <Dialog
+          isOpen
+          showCloseButton={false}
+          isDismissable={false}
+          className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        >
+          <DialogHeader>
+            <DialogTitle>Call the plumber</DialogTitle>
+          </DialogHeader>
+          <section aria-label="Task details">
+            <MarkdownView source={SAMPLE} />
+          </section>
+          {field}
+        </Dialog>
+        {output}
+      </main>
+    );
   return (
     <main className="gate-main">
       <section aria-label="Task details">
@@ -103,18 +142,10 @@ function MarkdownForm({
           Title
           <Input value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
-        <MarkdownField
-          label="Notes"
-          value={value}
-          defaultPresentation={write ? 'write' : 'read'}
-          onChange={(source) => {
-            setChanges((n) => n + 1);
-            setValue(source);
-          }}
-        />
+        {field}
         <button type="button">After the notes</button>
       </form>
-      <output data-draft={JSON.stringify(value)} data-changes={changes} />
+      {output}
     </main>
   );
 }

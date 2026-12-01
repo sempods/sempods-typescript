@@ -361,7 +361,11 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     light and dark; and the README's `task-notes.tsx` in an SDK editor:
     switching writes nothing and leaves Save and Discard disabled, and a
     text typed with a line break and a list is saved as standard Markdown
-    and opens again rendered.
+    and opens again rendered. In a 375px dialog under the app's stylesheet
+    and under a host without Preflight (#427), the reading view, the
+    toolbar and the writer, rich with a long draft and source, keep within
+    the field and the field within the dialog, and the focused writer keeps
+    room for its focus ring.
 
   Sizes and contrast are measured with reduced motion, so a zoom or fade that
   headless WebKit on Linux stretches over seconds cannot catch an overlay

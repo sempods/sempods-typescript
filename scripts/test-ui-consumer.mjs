@@ -253,7 +253,8 @@ export default { root: 'app', plugins: [tailwindcss()], build: { outDir: 'dist',
   );
   const dist = join(app, 'dist');
   // A host without Preflight (#392): its stylesheet, built after the app
-  // into the same directory as /no-preflight.css, for the ghost checks.
+  // into the same directory as /no-preflight.css, for the ghost and Markdown
+  // dialog checks.
   await writeFile(
     join(temp, 'vite.no-preflight.mjs'),
     `import tailwindcss from '@tailwindcss/vite';

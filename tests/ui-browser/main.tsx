@@ -54,7 +54,8 @@
 // RemoveButton with its default icon beside the bulk action's DeleteIcon,
 // and a RemoveButton whose children replace the icon (#389).
 // With `?screen=markdown`, the page is the Markdown entry: a reading view
-// and a form with a MarkdownField; with `&part=editor`, after sign-in, the
+// and a form with a MarkdownField; with `&dialog`, the reading view and the
+// field in an open dialog (#427); with `&part=editor`, after sign-in, the
 // README's task notes (task-notes.tsx) in an SDK editor (#395).
 // With `?screen=solid`, the page is filled primary controls on curved edges
 // beside the variants that keep their surface inside the border (#440).
@@ -495,6 +496,7 @@ function App() {
           part={markdownSettings.get('part')}
           notes={markdownSettings.get('notes')}
           write={markdownSettings.has('write')}
+          dialog={markdownSettings.has('dialog')}
         />
       ) : gateSettings ? (
         <GateSettingsScreen settings={appSettings} />

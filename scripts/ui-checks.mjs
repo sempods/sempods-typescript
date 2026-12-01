@@ -10390,6 +10390,120 @@ async function markdown({ browser, origin, engine }) {
     }
   }
 
+  // In a 375px dialog (#427), under the app's stylesheet and under a host
+  // without Preflight, where boxes keep the native content-box sizing: the
+  // reading view, the toolbar and the writer, rich with a long draft and
+  // source, stay within the field and the field within the dialog, and the
+  // focused writer keeps room for its focus ring inside its clip.
+  {
+    const { context, page, errors } = await newPage(browser, {
+      viewport: { width: 375, height: 740 },
+    });
+    try {
+      for (const [mode, query] of [
+        ['rich', '&dialog&write&notes=long'],
+        ['source', '&dialog&write'],
+      ])
+        for (const host of ['app', 'none'])
+          results.push(
+            await attemptOn(
+              errors,
+              `markdown-dialog-fits-${mode}-${host}`,
+              async () => {
+                await page.goto(address(query));
+                await text(page).waitFor();
+                if (host === 'none')
+                  await page.evaluate(
+                    () =>
+                      new Promise((resolve, reject) => {
+                        const link = document.querySelector(
+                          'link[rel=stylesheet]',
+                        );
+                        link.addEventListener('load', resolve, { once: true });
+                        link.addEventListener('error', reject, { once: true });
+                        link.setAttribute('href', '/no-preflight.css');
+                      }),
+                  );
+                await text(page).focus();
+                await settle(page);
+                const m = await page.evaluate(() => {
+                  const edges = (el) => {
+                    const r = el.getBoundingClientRect();
+                    return [r.left, r.right];
+                  };
+                  const dialog = document.querySelector(
+                    '[data-slot=dialog-content]',
+                  );
+                  const ds = getComputedStyle(dialog);
+                  const [left, right] = edges(dialog);
+                  const field = document.querySelector(
+                    '[data-slot=markdown-field]',
+                  );
+                  const editor = document.activeElement;
+                  let clip = editor.parentElement;
+                  while (clip && getComputedStyle(clip).overflow !== 'hidden')
+                    clip = clip.parentElement;
+                  const toolbar = field.querySelector('[role=toolbar]');
+                  return {
+                    viewport: innerWidth,
+                    scroll: document.documentElement.scrollWidth,
+                    dialog: [left, right],
+                    content: [
+                      left +
+                        parseFloat(ds.borderLeftWidth) +
+                        parseFloat(ds.paddingLeft),
+                      right -
+                        parseFloat(ds.borderRightWidth) -
+                        parseFloat(ds.paddingRight),
+                    ],
+                    field: edges(field),
+                    reader: edges(
+                      document.querySelector(
+                        'section[aria-label="Task details"]',
+                      ),
+                    ),
+                    toolbar: toolbar && edges(toolbar),
+                    writer: editor.getAttribute('aria-label'),
+                    tag: editor.tagName.toLowerCase(),
+                    editor: edges(editor),
+                    clip: clip && edges(clip),
+                    ring: getComputedStyle(editor).boxShadow,
+                  };
+                });
+                const within = (inner, outer) =>
+                  inner[0] >= outer[0] - 0.5 && inner[1] <= outer[1] + 0.5;
+                const same = (a, b) =>
+                  Math.abs(a[0] - b[0]) <= 0.5 && Math.abs(a[1] - b[1]) <= 0.5;
+                // The kit's focus ring is 3px wide.
+                const ringed = [m.editor[0] - 3, m.editor[1] + 3];
+                return {
+                  pass:
+                    m.writer === 'Notes' &&
+                    m.tag === (mode === 'rich' ? 'div' : 'textarea') &&
+                    m.scroll <= m.viewport &&
+                    within(m.dialog, [0, m.viewport]) &&
+                    within(m.field, m.content) &&
+                    same(m.reader, m.field) &&
+                    same(m.editor, m.field) &&
+                    (mode === 'source' || within(m.toolbar, m.field)) &&
+                    m.ring !== 'none' &&
+                    m.clip !== null &&
+                    within(ringed, m.clip),
+                  ...m,
+                };
+              },
+            ),
+          );
+    } finally {
+      results.push({
+        id: 'markdown-dialog-page-errors',
+        pass: errors.length === 0,
+        errors,
+      });
+      await context.close();
+    }
+  }
+
   {
     const { context, page, errors } = await newPage(browser);
     try {

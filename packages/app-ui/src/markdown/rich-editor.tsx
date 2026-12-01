@@ -49,10 +49,11 @@ import { isCommand, ToolButton, ToolGroup } from './tools.js';
 
 /**
  * The text as `MarkdownView` draws it, in a box like the kit's text input:
- * the same paragraphs, headings, lists and links.
+ * the same paragraphs, headings, lists and links. Its full width includes
+ * its padding and border, also on a host without Tailwind's Preflight.
  */
 const CONTENT =
-  'min-h-40 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-base leading-relaxed text-start wrap-anywhere transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 ' +
+  'box-border min-h-40 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-base leading-relaxed text-start wrap-anywhere transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 ' +
   '[&_p]:my-3 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 ' +
   '[&_h1]:my-3 [&_h2]:my-3 [&_h3]:my-3 [&_h4]:my-3 [&_h5]:my-3 [&_h6]:my-3 [&_:is(h1,h2,h3,h4,h5,h6)]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:leading-snug [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&_:is(h1,h2,h3,h4,h5,h6):first-child]:mt-0 ' +
   '[&_ul]:my-3 [&_ul]:list-disc [&_ul]:ps-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:ps-6 [&_li]:my-1 [&_li>p]:my-1 [&_li_ul]:my-1 [&_li_ol]:my-1 ' +
@@ -565,7 +566,7 @@ export default function RichEditor({
     return (
       <div
         aria-busy="true"
-        className="min-h-40 rounded-lg border border-input dark:bg-input/30"
+        className="box-border min-h-40 rounded-lg border border-input dark:bg-input/30"
       />
     );
   const bar = (
