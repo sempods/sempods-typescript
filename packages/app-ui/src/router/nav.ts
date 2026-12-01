@@ -353,11 +353,13 @@ async function decide(s: Session) {
     return;
   }
   // Staying: back to the shown entry, keeping the history intact; its
-  // popstate is at the shown address and asks nothing. An entry without the
-  // router's position that the browser does not measure either shows the
-  // shown address again in place.
+  // popstate is at the shown address and asks nothing. An entry the router
+  // cannot tell apart from the shown one shows the shown entry again in
+  // place: one without the router's position that the browser does not
+  // measure, or one that repeats the shown position, as an adopted entry
+  // can when the browser does not tell its index.
   const target = positionOf() ?? measured(s);
-  if (target === undefined)
+  if (target === undefined || (target === s.position && !showing(s)))
     history.replaceState(stamp(s, s.state), '', own(s.shown));
   else if (target !== s.position) history.go(s.position - target);
 }

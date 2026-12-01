@@ -575,6 +575,36 @@ it('shows each value past a foreign entry at the same address', async () => {
   ]);
 });
 
+// Without the Navigation API, an adopted entry can repeat a later entry's
+// position; a declined Back onto it must not leave the browser there.
+it.each([
+  ['the same address with another value', { page: 'task' }, { edition: 8 }],
+  ['another address', { page: 'other' }, undefined],
+])(
+  'stays after a declined Back onto an entry that repeats the position: %s',
+  async (_, place, value) => {
+    render(<Frame />);
+    act(() => nav.go({ page: 'task' }, { state: { edition: 7 } }));
+    await act(async () => history.pushState(null, '', '/task'));
+    act(() => nav.go(place, { state: value }));
+    const shownEntry = state();
+    // The foreign entry is adopted with the next position, the later one's.
+    await traverse(-2);
+    await traverse(1);
+    expect(state().position).toBe(shownEntry.position);
+    await traverse(1);
+    asking = true;
+    await traverse(-1);
+    await act(async () => ask!(false));
+    expect([address(), shown(), nav.state, state()]).toEqual([
+      '/' + place.page,
+      place.page,
+      value,
+      shownEntry,
+    ]);
+  },
+);
+
 it('keeps `nav` when a replace writes an equal value', () => {
   render(<Frame />);
   act(() => nav.go({ page: 'task' }, { state: { edition: 5 } }));
