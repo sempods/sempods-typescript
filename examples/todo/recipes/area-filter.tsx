@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   UnresolvedNotices,
   UpdateNotice,
@@ -25,9 +25,8 @@ import {
 
 /** A row as the app read it: its Context, and its connection unless the active one. */
 export type AreaRow = ContextUpdateItem<Task>;
-/** What the view shows: every area, or one by its exact Pod and Context. */
-export type Area =
-  'all' | { readonly podUrl: string; readonly context: string };
+/** What the view shows: every area, or one source by its `key`. */
+export type Area = 'all' | string;
 
 /**
  * A view-only area filter over a combined task overview (#443): a header
@@ -38,16 +37,18 @@ export type Area =
  *   operation needs one; `useContextSources` names the areas without taking
  *   `AppAccess`'s chooser.
  * - **Options** come from the catalogues, not from the rows: empty and
- *   read-only Contexts are listed too, grouped by Pod. Every option's text
- *   is `source.text`, so equal labels on two Pods read apart.
+ *   read-only Contexts are listed too, grouped by Pod once there are
+ *   several. Every option's text is `source.text`, so equal labels on two
+ *   Pods read apart. A source is identified by its `key` (connection and
+ *   Context), so two connections to one Pod stay apart too.
  * - **One predicate** narrows every list of the view, its counts and its
- *   bulk action to the visible rows. A filtered area that goes away returns
- *   the view to All, with a status line, never to another area.
+ *   bulk action to the visible rows. A filtered area that goes away sets the
+ *   view back to All, with a status line, never to another area.
  * - **Links** name a task's source exactly (Pod address, Context, task) and
- *   resolve only to that source.
+ *   resolve only to that source (`linkedSource`).
  * - **Creating** asks for a concrete writable destination: the filter's area
- *   when it is writable, else a choice. On another connection, `select`
- *   (`useApp().selectTarget`) first makes that Pod and Context the active
+ *   when it is writable, else a choice. On another connection,
+ *   `useApp().selectTarget` first makes that Pod and Context the active
  *   target, guarded, as the one explicit operation that moves it.
  *
  * `rows` are the overview's rows, for example `usePodList` items or rows of
@@ -58,27 +59,31 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
   const sources = useContextSources();
   const overview = useContextUpdate(taskFields);
   const [area, setArea] = useState<Area>('all');
+  const [gone, setGone] = useState(false);
   const chosen =
     area === 'all'
       ? null
-      : (sources.choices.find(
-          (s) => s.podUrl === area.podUrl && s.contextIri === area.context,
-        ) ?? null);
-  // A filtered area that can no longer be read shows every area again.
-  const gone = area !== 'all' && !chosen;
-  const visible = rows.filter((row) => {
-    if (!chosen) return true;
-    const source = sources.of(row);
-    return source?.key === chosen.key;
-  });
+      : (sources.choices.find((s) => s.key === area) ?? null);
+  // A filtered area that can no longer be read shows every area again, and
+  // stays on All if it comes back.
+  if (area !== 'all' && !chosen) {
+    setArea('all');
+    setGone(true);
+  }
+  const visible = chosen
+    ? rows.filter((row) => sources.of(row)?.key === chosen.key)
+    : rows;
   const open = visible.filter((row) => !overview.for(row).data.done);
   const done = visible.filter((row) => overview.for(row).data.done);
   return (
     <section aria-label="Tasks">
       <AreaChoice
         sources={sources}
-        value={gone ? null : chosen}
-        onChange={setArea}
+        value={chosen}
+        onChange={(next) => {
+          setGone(false);
+          setArea(next);
+        }}
       />
       {gone && (
         <p role="status">That area is no longer available; showing all.</p>
@@ -100,7 +105,7 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
       {/* Notices of rows the filter hides stay reachable. */}
       <UnresolvedNotices of={overview} shown={visible} />
       <ClearDone rows={done} overview={overview} sources={sources} />
-      <NewTask sources={sources} chosen={gone ? null : chosen} />
+      <NewTask sources={sources} chosen={chosen} />
     </section>
   );
 }
@@ -115,34 +120,32 @@ function AreaChoice({
   readonly value: ContextSource | null;
   readonly onChange: (area: Area) => void;
 }) {
-  const byKey = new Map(sources.choices.map((s) => [s.key, s]));
+  const { messages: m } = useSdkLocale();
+  const option = (source: ContextSource) => (
+    <option key={source.key} value={source.key}>
+      {source.writable ? source.text : `${source.text} · ${m.controls.canRead}`}
+    </option>
+  );
   return (
     <label className="grid gap-1.5">
       Area
+      {/* A native select is enough for a filter; a destination control
+          that shows the badge is the app-ui README's `source-select.tsx`. */}
       <select
         className="min-h-11"
         value={value?.key ?? 'all'}
-        onChange={(event) => {
-          const source = byKey.get(event.target.value);
-          onChange(
-            source
-              ? { podUrl: source.podUrl, context: source.contextIri }
-              : 'all',
-          );
-        }}
+        onChange={(event) => onChange(event.target.value)}
       >
         <option value="all">All areas</option>
-        {sources.pods.map((pod) => (
-          <optgroup key={pod.connectionId} label={pod.label}>
-            {sources.choices
-              .filter((s) => s.connectionId === pod.connectionId)
-              .map((source) => (
-                <option key={source.key} value={source.key}>
-                  {source.writable ? source.text : `${source.text} (read only)`}
-                </option>
-              ))}
-          </optgroup>
-        ))}
+        {sources.pods.length > 1
+          ? sources.pods.map((pod) => (
+              <optgroup key={pod.connectionId} label={pod.label}>
+                {sources.choices
+                  .filter((s) => s.connectionId === pod.connectionId)
+                  .map(option)}
+              </optgroup>
+            ))
+          : sources.choices.map(option)}
       </select>
     </label>
   );
@@ -165,20 +168,28 @@ function TaskRows({
       {rows.map((item) => {
         const row = overview.for(item);
         const source = sources.of(item);
+        // In All areas the same title can be in two areas: name it.
+        const name =
+          withSource && source
+            ? `${row.data.title} · ${source.text}`
+            : row.data.title;
         return (
           <li
             key={`${item.connection ?? ''}\n${item.context} ${item.snapshot.iri}`}
           >
             <div className="flex min-h-11 items-center gap-3">
               <Checkbox
-                aria-label={row.data.title}
+                aria-label={name}
                 isSelected={row.data.done}
                 isDisabled={!row.canMutate}
                 onChange={(isDone) => void row.update({ done: isDone })}
               />
               <span className="grid min-w-0 gap-1">
                 {source ? (
-                  <a href={taskLink(source, item.snapshot.iri)}>
+                  <a
+                    href={taskLink(source, item.snapshot.iri)}
+                    aria-label={name}
+                  >
                     {row.data.title}
                   </a>
                 ) : (
@@ -209,6 +220,7 @@ function ClearDone({
   readonly overview: ContextUpdate<Task>;
   readonly sources: ContextSourceList;
 }) {
+  const { format } = useSdkLocale();
   const { removal, running, run, result } = useRemoveRows();
   const [asking, setAsking] = useState<{
     readonly rows: readonly Remove[];
@@ -233,6 +245,10 @@ function ClearDone({
       readOnly: rows.length - writable.length,
     };
   };
+  // The question goes once an area it names can no longer be read.
+  const listed = new Set(sources.choices.map((s) => s.key));
+  if (asking && !asking.areas.every(({ source }) => listed.has(source.key)))
+    setAsking(null);
   return (
     <>
       <ActionButton
@@ -249,7 +265,11 @@ function ClearDone({
           onClose={() => setAsking(null)}
           onDelete={() => void run(asking.rows)}
         >
-          <dl className="m-0 grid gap-1">
+          {/* Many areas scroll here, so Cancel and Delete stay on screen. */}
+          <dl
+            className="m-0 grid max-h-[40dvh] gap-1 overflow-y-auto rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            tabIndex={0}
+          >
             {asking.areas.map(({ source, count }) => (
               <div
                 key={source.key}
@@ -258,7 +278,9 @@ function ClearDone({
                 <dt className="min-w-0">
                   <SourceBadge source={source} />
                 </dt>
-                <dd className="m-0 shrink-0 tabular-nums">{count}</dd>
+                <dd className="m-0 shrink-0 tabular-nums">
+                  {format.number(count)}
+                </dd>
               </div>
             ))}
           </dl>
@@ -287,6 +309,9 @@ function ClearDone({
 /**
  * Creates in a concrete writable destination: the filter's area when it is
  * writable, else the one chosen here. Nothing falls back to another area.
+ * Once a task is typed, its destination stays when the filter changes, and
+ * while its catalogue reloads, so the draft does too; the creation itself
+ * says when it cannot be sent.
  */
 function NewTask({
   sources,
@@ -297,12 +322,21 @@ function NewTask({
 }) {
   const app = useApp();
   const { activeId } = useAppState();
-  const writable = sources.choices.filter((s) => s.writable && s.selectable);
+  const writable = sources.choices.filter((s) => s.writable);
   const [picked, setPicked] = useState<string | null>(null);
-  const fixed = chosen?.writable && chosen.selectable ? chosen : null;
-  const destination =
-    fixed ?? writable.find((source) => source.key === picked) ?? null;
-  const [switchFailed, setSwitchFailed] = useState(false);
+  // While a task is typed, its destination stays: the filter no longer
+  // moves it, so changing the view never discards a draft.
+  const [drafting, setDrafting] = useState<string | null>(null);
+  const find = (key: string | null) =>
+    writable.find((source) => source.key === key) ?? null;
+  const fixed = find(drafting) ?? (chosen?.writable ? chosen : null);
+  const destination = fixed ?? find(picked);
+  // Selecting another Pod's area: pending, or why it did not happen.
+  const [opening, setOpening] = useState<{
+    readonly key: string;
+    readonly failed: boolean;
+  } | null>(null);
+  const attempt = opening?.key === destination?.key ? opening : null;
   return (
     <section aria-label="New task">
       {fixed ? (
@@ -327,22 +361,37 @@ function NewTask({
         </label>
       )}
       {destination && destination.connectionId === activeId ? (
-        <TaskForm key={destination.key} destination={destination} />
+        <TaskForm
+          key={destination.key}
+          destination={destination}
+          onDraft={(typed) => setDrafting(typed ? destination.key : null)}
+        />
       ) : destination ? (
         <>
-          {/* Another Pod: creating there makes it the active target first. */}
+          {/* Another Pod: creating there makes it the active target first,
+              under the leave policy. */}
           <ActionButton
             variant="secondary"
+            isDisabled={!destination.selectable}
+            isPending={attempt !== null && !attempt.failed}
             onPress={() => {
-              setSwitchFailed(false);
-              void app
-                .selectTarget(destination)
-                .then((r) => setSwitchFailed(r.kind !== 'selected'));
+              const key = destination.key;
+              setOpening({ key, failed: false });
+              void app.selectTarget(destination).then(
+                (result) =>
+                  // Declined: the person chose to stay; nothing to report.
+                  setOpening(
+                    result.kind === 'selected' || result.kind === 'declined'
+                      ? null
+                      : { key, failed: true },
+                  ),
+                () => setOpening({ key, failed: true }),
+              );
             }}
           >
             {`Add in ${destination.text}`}
           </ActionButton>
-          {switchFailed && (
+          {attempt?.failed && (
             <p role="status">That area could not be opened for adding.</p>
           )}
         </>
@@ -351,12 +400,21 @@ function NewTask({
   );
 }
 
-function TaskForm({ destination }: { readonly destination: ContextSource }) {
+function TaskForm({
+  destination,
+  onDraft,
+}: {
+  readonly destination: ContextSource;
+  /** Whether a task is typed here, so its destination stays. */
+  readonly onDraft: (typed: boolean) => void;
+}) {
   const creation = useCreation(taskFields, {
     initial: emptyTask,
     collection: 'tasks',
     context: destination.contextIri,
   });
+  const typed = creation.draft.title !== '';
+  useEffect(() => onDraft(typed), [onDraft, typed]);
   return (
     <form
       onSubmit={(event) => {
@@ -390,24 +448,71 @@ export function taskLink(source: ContextSource, task: string) {
   })}`;
 }
 
+/** Why a link's task cannot be shown here. */
+export type LinkProblem =
+  /** The link lacks its Pod, Context or task. */
+  | 'invalid'
+  /** That Pod is still restoring or reading its Contexts: wait. */
+  | 'pending'
+  /** No connection to that Pod reads it now. */
+  | 'not-connected'
+  /** That Pod does not list the Context for this app. */
+  | 'unreadable';
+
 /**
- * The source a link names, among the connected Pods, or why it cannot be
- * shown: no such Pod is connected, or that Pod does not list the Context.
- * A link never falls back to another area.
+ * The source a link names, among every connection to its Pod, or why it
+ * cannot be shown. A link never falls back to another area or Pod.
  */
 export function linkedSource(
   sources: ContextSourceList,
   search: string,
 ):
   | { readonly source: ContextSource; readonly task: string }
-  | { readonly problem: 'invalid' | 'not-connected' | 'unreadable' } {
+  | { readonly problem: LinkProblem } {
   const params = new URLSearchParams(search);
   const pod = params.get('pod');
   const context = params.get('context');
   const task = params.get('task');
   if (!pod || !context || !task) return { problem: 'invalid' };
-  const group = sources.pods.find((p) => p.podUrl === pod);
-  if (!group) return { problem: 'not-connected' };
-  const source = sources.of({ connection: group.connectionId, context });
-  return source ? { source, task } : { problem: 'unreadable' };
+  const groups = sources.pods.filter((p) => p.podUrl === pod);
+  for (const group of groups) {
+    const source = sources.of({ connection: group.connectionId, context });
+    if (source) return { source, task };
+  }
+  if (
+    groups.some((g) => ['restoring', 'unknown', 'loading'].includes(g.status))
+  )
+    return { problem: 'pending' };
+  if (groups.some((g) => g.status === 'ready' || g.status === 'failed'))
+    return { problem: 'unreadable' };
+  return { problem: 'not-connected' };
+}
+
+/** A link's task, or why it cannot be shown, in the app's words. */
+export function LinkedTask({
+  sources,
+  search,
+}: {
+  readonly sources: ContextSourceList;
+  readonly search: string;
+}) {
+  const linked = linkedSource(sources, search);
+  if ('source' in linked)
+    return (
+      <p className="m-0">
+        Linked task in <SourceBadge source={linked.source} />
+      </p>
+    );
+  return (
+    <p role="status">
+      {
+        {
+          invalid: 'This link does not name a task.',
+          pending: 'Opening the linked task …',
+          'not-connected': 'Connect the Pod this link names to open its task.',
+          unreadable: 'This app cannot read the area this link names.',
+        }[linked.problem]
+      }
+    </p>
+  );
 }

@@ -1180,7 +1180,9 @@ above:
 - **Options come from the catalogues**, `sources.pods` and `sources.choices`,
   not from the rows: empty and read-only Contexts are listed too, grouped by
   Pod, and every option reads `source.text`, so equal labels on two Pods
-  read apart. Mark read-only ones as `ContextSwitch` does.
+  read apart. Mark read-only ones with the SDK's `controls.canRead`. A
+  native select is enough for a filter; a control that shows the badge
+  itself is app-ui's destination control.
 - **One predicate** narrows every list, its counts and its bulk action to
   the visible rows: a row is visible when `sources.of(row)` is the chosen
   source. A bulk action captures only visible rows (see
@@ -1195,7 +1197,9 @@ above:
   is not connected or a Context it does not list is said so.
 - **Creating** asks for a concrete writable destination: the filtered area
   when it is writable, else a "Save in" choice among writable, selectable
-  sources, never an implicit fallback. On the active connection,
+  sources, never an implicit fallback. Once a task is typed, its
+  destination stays when the filter changes, so the view never discards a
+  draft. On the active connection,
   `useCreation` with `context` creates there and leaves the selection alone.
   On another connection, `useApp().selectTarget(source)` first makes that
   Pod and Context the active target, guarded, with at most one question:

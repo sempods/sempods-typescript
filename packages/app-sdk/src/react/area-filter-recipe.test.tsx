@@ -16,6 +16,7 @@ import { listSubjects } from '@sempods/client-sdk/edit';
 import {
   SempodsProvider,
   useContextSources,
+  useDraftGuard,
   type ContextSourceList,
 } from '@sempods/app-sdk/react';
 import {
@@ -28,6 +29,7 @@ import { taskFields } from '../../../../examples/todo/src/domain.js';
 import type { BrowserRuntime } from '../runtime/types.js';
 import {
   catalogue,
+  deferred,
   personal,
   pod,
   resourceIri,
@@ -65,10 +67,15 @@ const labels: Record<string, string> = {
 type Stored = { title: string; done: boolean; version: number };
 
 let setRows: (rows: readonly AreaRow[]) => void;
+let setDirty: (dirty: boolean) => void;
 let sources: ContextSourceList;
 function Host() {
   const [rows, set] = useState<readonly AreaRow[]>([]);
   setRows = set;
+  // Another unsaved draft of the app, which a Pod change asks about.
+  const [dirty, setOwn] = useState(false);
+  setDirty = setOwn;
+  useDraftGuard(dirty, () => setOwn(false));
   sources = useContextSources();
   return <AreaOverview rows={rows} />;
 }
@@ -78,10 +85,13 @@ async function setup() {
   const { f, runtime, other } = await twoPods((r) => void runtimes.push(r));
   const alice = f.id;
   const bob = other.id;
-  const bobAreas = { list: [shop, garden] };
+  const bobAreas = {
+    list: [shop, garden],
+    answer: null as (() => Promise<Response>) | null,
+  };
   f.setCatalogue(async (url) =>
     url.startsWith(bobUrl)
-      ? catalogue(bobAreas.list, bobAreas.list, bobUrl)
+      ? (bobAreas.answer?.() ?? catalogue(bobAreas.list, bobAreas.list, bobUrl))
       : catalogue([work, personal], [work]),
   );
   f.setDescriptions(async (url) =>
@@ -134,6 +144,8 @@ async function setup() {
     );
   });
   const writes: string[] = [];
+  // Writes of these resources reach the Pod, but their answer is lost.
+  const unconfirmed = new Set<string>();
   f.setResource(async (url, init) => {
     const context = new URL(url).searchParams.get('context')!;
     const iri = resourceIri(url);
@@ -148,6 +160,7 @@ async function setup() {
       `${method} ${labels[context]} ${context.startsWith(bobUrl) ? 'bob' : 'alice'}`,
     );
     if (method === 'PUT' && !t) return new Response(null, { status: 201 });
+    if (unconfirmed.has(iri)) return new Response(null, { status: 202 });
     if (!t) return new Response(null, { status: 404 });
     if (method === 'DELETE') items!.delete(iri);
     return new Response(null, { status: 204 });
@@ -177,13 +190,20 @@ async function setup() {
     ...(await read(bob, garden)),
   ];
   act(() => setRows(rows));
-  await waitFor(() => expect(options()).toContain('Tasks · pod.example/bob'));
-  return { runtime, alice, bob, writes, bobAreas };
+  await waitFor(() =>
+    expect(options()).toEqual(
+      expect.arrayContaining([
+        'Tasks · pod.example/alice',
+        'Tasks · pod.example/bob',
+      ]),
+    ),
+  );
+  return { runtime, alice, bob, writes, bobAreas, unconfirmed };
 }
 
 const area = () => screen.getByLabelText('Area') as HTMLSelectElement;
 const options = () =>
-  [...area().options].map((o) => o.textContent?.replace(/ \(read only\)$/, ''));
+  [...area().options].map((o) => o.textContent?.replace(/ · Read only$/, ''));
 const choose = (text: string) => {
   const option = [...area().options].find((o) =>
     o.textContent?.startsWith(text),
@@ -193,8 +213,13 @@ const choose = (text: string) => {
 const titles = () =>
   screen
     .queryAllByRole('checkbox')
-    .map((box) => box.getAttribute('aria-label'))
+    .map((box) => box.getAttribute('aria-label')?.split(' · ')[0])
     .sort();
+/** The badges under the rows' titles. */
+const rowBadges = () =>
+  [...document.querySelectorAll('li [data-slot=source-badge]')].map(
+    (b) => b.textContent,
+  );
 
 it('starts on All areas, lists every readable area by its source and filters without selecting', async () => {
   const { runtime } = await setup();
@@ -215,15 +240,24 @@ it('starts on All areas, lists every readable area by its source and filters wit
   expect(
     [...area().options].find((o) => o.textContent?.startsWith('Home'))
       ?.textContent,
-  ).toBe('Home · pod.example/alice (read only)');
+  ).toBe('Home · pod.example/alice · Read only');
   expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
   expect(screen.getByRole('heading', { name: 'Open (2)' })).toBeTruthy();
-  // All areas: each row names its source.
-  expect(screen.getAllByText('Tasks · pod.example/bob').length).toBeGreaterThan(
-    0,
-  );
+  // All areas: each row names its source, by badge and in its name.
+  expect(rowBadges().sort()).toEqual([
+    'Home · pod.example/alice',
+    'Tasks · pod.example/alice',
+    'Tasks · pod.example/alice',
+    'Tasks · pod.example/bob',
+    'Tasks · pod.example/bob',
+  ]);
+  expect(
+    screen.getByRole('checkbox', { name: 'Soap · Tasks · pod.example/bob' }),
+  ).toBeTruthy();
   choose('Tasks · pod.example/alice');
   expect(titles()).toEqual(['Bread', 'Milk']);
+  // One area: the header names it, the rows do not repeat it.
+  expect(rowBadges()).toEqual([]);
   expect(screen.getByRole('heading', { name: 'Open (1)' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Done (1)' })).toBeTruthy();
   choose('Garden');
@@ -309,24 +343,76 @@ it("creates in the filter's writable area, and in another Pod's only after selec
       runtime.getSnapshot().find((c) => c.id === alice)?.selectedContext,
     ).toBe(work),
   );
-  await screen.findByLabelText('Title');
+  const own = await screen.findByLabelText('Title');
+  await waitFor(() => expect((own as HTMLInputElement).disabled).toBe(false));
+  fireEvent.change(own, { target: { value: 'Butter' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+  await waitFor(() =>
+    expect(writes).toEqual(['PUT Tasks bob', 'PUT Tasks alice']),
+  );
   // The filter stays as it was.
   expect(area().selectedOptions[0]?.textContent).toBe(
     'Tasks · pod.example/alice',
   );
 });
 
-it('returns to All areas when the filtered area goes away', async () => {
+it('keeps a draft while its area reloads', async () => {
+  const { runtime, bob, bobAreas } = await setup();
+  choose('Tasks · pod.example/bob');
+  const field = await screen.findByLabelText('Title');
+  await waitFor(() => expect((field as HTMLInputElement).disabled).toBe(false));
+  fireEvent.change(field, { target: { value: 'Rake' } });
+  bobAreas.answer = () => Promise.resolve(new Response(null, { status: 500 }));
+  await act(() => runtime.loadContexts(bob).catch(() => {}));
+  await waitFor(() =>
+    expect(sources.pods.find((p) => p.connectionId === bob)?.status).toBe(
+      'failed',
+    ),
+  );
+  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
+    'Rake',
+  );
+});
+
+it('returns to All areas when the filtered area goes away, and stays there', async () => {
   const { runtime, bob, bobAreas } = await setup();
   choose('Garden');
+  expect(titles()).toEqual([]);
   bobAreas.list = [shop];
   await act(() => runtime.loadContexts(bob));
   await screen.findByText('That area is no longer available; showing all.');
+  expect(area().value).toBe('all');
   expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
+  // The area comes back: the view does not narrow again by itself.
+  bobAreas.list = [shop, garden];
+  await act(() => runtime.loadContexts(bob));
+  await waitFor(() => expect(options()).toContain('Garden · pod.example/bob'));
+  expect(area().value).toBe('all');
+  expect(titles()).toHaveLength(5);
+  choose('Tasks · pod.example/bob');
+  expect(
+    screen.queryByText('That area is no longer available; showing all.'),
+  ).toBeNull();
+});
+
+it('keeps the notice of a row the filter hides', async () => {
+  const { unconfirmed, writes } = await setup();
+  unconfirmed.add('urn:eggs');
+  const eggs = screen.getByRole('checkbox', {
+    name: 'Eggs · Tasks · pod.example/bob',
+  });
+  await waitFor(() => expect((eggs as HTMLInputElement).disabled).toBe(false));
+  fireEvent.click(eggs);
+  expect(await screen.findByText(/The result is unconfirmed/)).toBeTruthy();
+  expect(writes).toHaveLength(1);
+  choose('Tasks · pod.example/alice');
+  expect(titles()).toEqual(['Bread', 'Milk']);
+  // Outside the lists, with its recovery.
+  expect(screen.getByText(/The result is unconfirmed/)).toBeTruthy();
 });
 
 it('links a task by its exact source and resolves only that source', async () => {
-  await setup();
+  const { runtime, bob, bobAreas } = await setup();
   const tasks = sources.choices.find(
     (s) => s.podUrl === bobUrl && s.contextIri === shop,
   )!;
@@ -348,14 +434,67 @@ it('links a task by its exact source and resolves only that source', async () =>
   });
   expect(
     linkedSource(sources, params('https://pod.example/carol', shop)),
-  ).toEqual({
-    problem: 'not-connected',
-  });
+  ).toEqual({ problem: 'not-connected' });
   expect(linkedSource(sources, '?pod=' + encodeURIComponent(pod))).toEqual({
     problem: 'invalid',
   });
+  // While that Pod reads its Contexts, an unlisted one is not yet known.
+  const later = params(bobUrl, bobUrl + '/_system/contexts/later');
+  const held = deferred<Response>();
+  bobAreas.answer = () => held.promise;
+  act(() => void runtime.loadContexts(bob).catch(() => {}));
+  await waitFor(() =>
+    expect(linkedSource(sources, later)).toEqual({ problem: 'pending' }),
+  );
+  bobAreas.answer = null;
+  await act(async () =>
+    held.resolve(catalogue([shop, garden], [shop, garden], bobUrl)),
+  );
+  await waitFor(() =>
+    expect(linkedSource(sources, later)).toEqual({ problem: 'unreadable' }),
+  );
   // Every row links to its own source.
-  expect(screen.getByRole('link', { name: 'Soap' }).getAttribute('href')).toBe(
-    link,
+  expect(
+    screen
+      .getByRole('link', { name: 'Soap · Tasks · pod.example/bob' })
+      .getAttribute('href'),
+  ).toBe(link);
+});
+
+it('reports nothing when the person declines to leave a draft for another Pod', async () => {
+  const { runtime, alice, writes } = await setup();
+  act(() => setDirty(true));
+  choose('Tasks · pod.example/alice');
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Add in Tasks · pod.example/alice' }),
+  );
+  const question = await screen.findByRole('alertdialog');
+  fireEvent.click(
+    within(question).getByRole('button', { name: 'Keep editing' }),
+  );
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(
+    runtime.getSnapshot().find((c) => c.id === alice)?.selectedContext ?? null,
+  ).toBeNull();
+  // Declined is the person's choice, not a failure.
+  expect(
+    screen.queryByText('That area could not be opened for adding.'),
+  ).toBeNull();
+  expect(
+    screen.getByRole('button', { name: 'Add in Tasks · pod.example/alice' }),
+  ).toBeTruthy();
+  expect(writes).toEqual([]);
+});
+
+it('keeps a typed task when the filter shows another area and comes back', async () => {
+  await setup();
+  choose('Tasks · pod.example/bob');
+  const field = await screen.findByLabelText('Title');
+  await waitFor(() => expect((field as HTMLInputElement).disabled).toBe(false));
+  fireEvent.change(field, { target: { value: 'Rake' } });
+  choose('Garden');
+  choose('Tasks · pod.example/bob');
+  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
+    'Rake',
   );
 });
