@@ -87,11 +87,13 @@ async function setup() {
   const bob = other.id;
   const bobAreas = {
     list: [shop, garden],
+    writable: null as string[] | null,
     answer: null as (() => Promise<Response>) | null,
   };
   f.setCatalogue(async (url) =>
     url.startsWith(bobUrl)
-      ? (bobAreas.answer?.() ?? catalogue(bobAreas.list, bobAreas.list, bobUrl))
+      ? (bobAreas.answer?.() ??
+        catalogue(bobAreas.list, bobAreas.writable ?? bobAreas.list, bobUrl))
       : catalogue([work, personal], [work]),
   );
   f.setDescriptions(async (url) =>
@@ -373,6 +375,67 @@ it('keeps a draft while its area reloads', async () => {
     'Rake',
   );
 });
+
+it.each([
+  [
+    'becomes read-only',
+    (areas: { writable: string[] | null }) => void (areas.writable = [garden]),
+  ],
+  [
+    'is no longer listed',
+    (areas: { list: string[] }) => void (areas.list = [garden]),
+  ],
+] as const)(
+  'keeps a typed task while its area %s, and sends it once the area takes it again',
+  async (_case, revoke) => {
+    const { runtime, bob, bobAreas, writes } = await setup();
+    choose('Tasks · pod.example/bob');
+    const field = await screen.findByLabelText('Title');
+    await waitFor(() =>
+      expect((field as HTMLInputElement).disabled).toBe(false),
+    );
+    fireEvent.change(field, { target: { value: 'Rake' } });
+    revoke(bobAreas as never);
+    await act(() => runtime.loadContexts(bob));
+    await screen.findByText(
+      'This area cannot take new tasks right now; the task waits here.',
+    );
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
+      'Rake',
+    );
+    expect(screen.getByText('Save in').textContent).toContain(
+      'Tasks · pod.example/bob',
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: 'Add task' }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true),
+    );
+    // Access comes back: the same draft, sendable again.
+    bobAreas.list = [shop, garden];
+    bobAreas.writable = null;
+    await act(() => runtime.loadContexts(bob));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          'This area cannot take new tasks right now; the task waits here.',
+        ),
+      ).toBeNull(),
+    );
+    expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
+      'Rake',
+    );
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: 'Add task' }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+    await waitFor(() => expect(writes).toEqual(['PUT Tasks bob']));
+  },
+);
 
 it('returns to All areas when the filtered area goes away, and stays there', async () => {
   const { runtime, bob, bobAreas } = await setup();

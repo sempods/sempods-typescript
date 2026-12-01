@@ -309,9 +309,9 @@ function ClearDone({
 /**
  * Creates in a concrete writable destination: the filter's area when it is
  * writable, else the one chosen here. Nothing falls back to another area.
- * Once a task is typed, its destination stays when the filter changes, and
- * while its catalogue reloads, so the draft does too; the creation itself
- * says when it cannot be sent.
+ * Once a task is typed, its destination is held: a filter change, a reload
+ * or lost write access never moves it or discards the draft, and the
+ * creation itself keeps it from being sent while the area cannot take it.
  */
 function NewTask({
   sources,
@@ -324,22 +324,30 @@ function NewTask({
   const { activeId } = useAppState();
   const writable = sources.choices.filter((s) => s.writable);
   const [picked, setPicked] = useState<string | null>(null);
-  // While a task is typed, its destination stays: the filter no longer
-  // moves it, so changing the view never discards a draft.
-  const [drafting, setDrafting] = useState<string | null>(null);
+  // While a task is typed, its destination is held as a value: neither the
+  // filter nor the catalogue moves it (a reload, lost write access, the
+  // area unlisted), so the view never discards a draft. The creation itself
+  // keeps it from being sent while the area cannot take it.
+  const [draftKey, setDraftKey] = useState<string | null>(null);
+  const [held, setHeld] = useState<ContextSource | null>(null);
   const onDraft = useCallback(
     (key: string, typed: boolean) =>
-      setDrafting((current) =>
+      setDraftKey((current) =>
         typed ? key : current === key ? null : current,
       ),
     [],
   );
+  const listed = draftKey
+    ? (sources.choices.find((source) => source.key === draftKey) ?? null)
+    : null;
+  // The latest listing of the held area, for its name.
+  if (listed && listed !== held) setHeld(listed);
+  const kept = draftKey && held?.key === draftKey ? (listed ?? held) : null;
   const find = (key: string | null) =>
     writable.find((source) => source.key === key) ?? null;
-  // A new destination must be selectable now; a kept one (typed into, or
-  // picked) stays while its catalogue reloads.
-  const fixed =
-    find(drafting) ?? (chosen?.writable && chosen.selectable ? chosen : null);
+  // A new destination must be writable and selectable now; one picked
+  // earlier stays while its catalogue reloads.
+  const fixed = kept ?? (chosen?.writable && chosen.selectable ? chosen : null);
   const destination = fixed ?? find(picked);
   const offered = writable.filter(
     (source) => source.selectable || source.key === picked,
@@ -353,9 +361,16 @@ function NewTask({
   return (
     <section aria-label="New task">
       {fixed ? (
-        <p className="m-0">
-          Save in <SourceBadge source={fixed} />
-        </p>
+        <>
+          <p className="m-0">
+            Save in <SourceBadge source={fixed} />
+          </p>
+          {kept && !listed?.writable && (
+            <p role="status">
+              This area cannot take new tasks right now; the task waits here.
+            </p>
+          )}
+        </>
       ) : (
         <label className="grid gap-1.5">
           Save in

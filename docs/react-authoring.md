@@ -1200,8 +1200,9 @@ above:
 - **Creating** asks for a concrete writable destination: the filtered area
   when it is writable, else a "Save in" choice among writable, selectable
   sources, never an implicit fallback. Once a task is typed, its
-  destination stays when the filter changes or its catalogue reloads, so
-  the view never discards a draft. On the active connection,
+  destination is held: a filter change, a reload or lost write access
+  never moves it or discards the draft, and the creation keeps it from
+  being sent while the area cannot take it. On the active connection,
   `useCreation` with `context` creates there and leaves the selection alone.
   On another connection, `useApp().selectTarget(source)` first makes that
   Pod and Context the active target, guarded, with at most one question:
