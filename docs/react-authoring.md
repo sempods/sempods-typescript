@@ -1179,7 +1179,7 @@ above:
   `contextSelection="on-demand"`.
 - **Options come from the catalogues**, `sources.pods` and `sources.choices`,
   not from the rows: empty and read-only Contexts are listed too, grouped by
-  Pod, and every option reads `source.text`, so equal labels on two Pods
+  Pod once there are several, and every option reads `source.text`, so equal labels on two Pods
   read apart. Mark read-only ones with the SDK's `controls.canRead`. A
   native select is enough for a filter; a control that shows the badge
   itself is app-ui's destination control.
@@ -1193,13 +1193,15 @@ above:
 - **A filtered area that goes away** (access lost, Pod signed out) returns
   the view to All with a status line, never to another area.
 - **Links** name a task's source exactly (Pod address, Context IRI, task
-  IRI) and resolve only to that source among the connected Pods; a Pod that
-  is not connected or a Context it does not list is said so.
+  IRI) and resolve only to that source among every connection to that Pod.
+  While the Pod restores or reads its Contexts the link waits; a Pod that is
+  not connected, failed to list its Contexts or does not list that one is
+  said so.
 - **Creating** asks for a concrete writable destination: the filtered area
   when it is writable, else a "Save in" choice among writable, selectable
   sources, never an implicit fallback. Once a task is typed, its
-  destination stays when the filter changes, so the view never discards a
-  draft. On the active connection,
+  destination stays when the filter changes or its catalogue reloads, so
+  the view never discards a draft. On the active connection,
   `useCreation` with `context` creates there and leaves the selection alone.
   On another connection, `useApp().selectTarget(source)` first makes that
   Pod and Context the active target, guarded, with at most one question:

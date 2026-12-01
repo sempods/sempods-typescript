@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   UnresolvedNotices,
   UpdateNotice,
@@ -327,10 +327,23 @@ function NewTask({
   // While a task is typed, its destination stays: the filter no longer
   // moves it, so changing the view never discards a draft.
   const [drafting, setDrafting] = useState<string | null>(null);
+  const onDraft = useCallback(
+    (key: string, typed: boolean) =>
+      setDrafting((current) =>
+        typed ? key : current === key ? null : current,
+      ),
+    [],
+  );
   const find = (key: string | null) =>
     writable.find((source) => source.key === key) ?? null;
-  const fixed = find(drafting) ?? (chosen?.writable ? chosen : null);
+  // A new destination must be selectable now; a kept one (typed into, or
+  // picked) stays while its catalogue reloads.
+  const fixed =
+    find(drafting) ?? (chosen?.writable && chosen.selectable ? chosen : null);
   const destination = fixed ?? find(picked);
+  const offered = writable.filter(
+    (source) => source.selectable || source.key === picked,
+  );
   // Selecting another Pod's area: pending, or why it did not happen.
   const [opening, setOpening] = useState<{
     readonly key: string;
@@ -352,7 +365,7 @@ function NewTask({
             onChange={(event) => setPicked(event.target.value || null)}
           >
             <option value="">Choose an area</option>
-            {writable.map((source) => (
+            {offered.map((source) => (
               <option key={source.key} value={source.key}>
                 {source.text}
               </option>
@@ -364,7 +377,7 @@ function NewTask({
         <TaskForm
           key={destination.key}
           destination={destination}
-          onDraft={(typed) => setDrafting(typed ? destination.key : null)}
+          onDraft={onDraft}
         />
       ) : destination ? (
         <>
@@ -391,6 +404,9 @@ function NewTask({
           >
             {`Add in ${destination.text}`}
           </ActionButton>
+          {!destination.selectable && (
+            <p role="status">That area is reloading; try again shortly.</p>
+          )}
           {attempt?.failed && (
             <p role="status">That area could not be opened for adding.</p>
           )}
@@ -405,8 +421,8 @@ function TaskForm({
   onDraft,
 }: {
   readonly destination: ContextSource;
-  /** Whether a task is typed here, so its destination stays. */
-  readonly onDraft: (typed: boolean) => void;
+  /** Whether a task is typed for this destination, so it stays. */
+  readonly onDraft: (key: string, typed: boolean) => void;
 }) {
   const creation = useCreation(taskFields, {
     initial: emptyTask,
@@ -414,7 +430,10 @@ function TaskForm({
     context: destination.contextIri,
   });
   const typed = creation.draft.title !== '';
-  useEffect(() => onDraft(typed), [onDraft, typed]);
+  const { key } = destination;
+  useEffect(() => onDraft(key, typed), [onDraft, key, typed]);
+  // A form that goes keeps no destination.
+  useEffect(() => () => onDraft(key, false), [onDraft, key]);
   return (
     <form
       onSubmit={(event) => {
@@ -452,8 +471,10 @@ export function taskLink(source: ContextSource, task: string) {
 export type LinkProblem =
   /** The link lacks its Pod, Context or task. */
   | 'invalid'
-  /** That Pod is still restoring or reading its Contexts: wait. */
+  /** That Pod is still restoring, reading its Contexts or signing in: wait. */
   | 'pending'
+  /** That Pod's Contexts could not be read; its retry may help. */
+  | 'failed'
   /** No connection to that Pod reads it now. */
   | 'not-connected'
   /** That Pod does not list the Context for this app. */
@@ -479,12 +500,12 @@ export function linkedSource(
     const source = sources.of({ connection: group.connectionId, context });
     if (source) return { source, task };
   }
-  if (
-    groups.some((g) => ['restoring', 'unknown', 'loading'].includes(g.status))
-  )
+  const status = (...kinds: string[]) =>
+    groups.some((g) => kinds.includes(g.status));
+  if (status('restoring', 'unknown', 'loading', 'leaving'))
     return { problem: 'pending' };
-  if (groups.some((g) => g.status === 'ready' || g.status === 'failed'))
-    return { problem: 'unreadable' };
+  if (status('ready')) return { problem: 'unreadable' };
+  if (status('failed')) return { problem: 'failed' };
   return { problem: 'not-connected' };
 }
 
@@ -509,6 +530,7 @@ export function LinkedTask({
         {
           invalid: 'This link does not name a task.',
           pending: 'Opening the linked task …',
+          failed: 'The areas of the Pod this link names could not be read.',
           'not-connected': 'Connect the Pod this link names to open its task.',
           unreadable: 'This app cannot read the area this link names.',
         }[linked.problem]

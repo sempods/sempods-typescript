@@ -493,6 +493,13 @@ it('keeps a typed task when the filter shows another area and comes back', async
   await waitFor(() => expect((field as HTMLInputElement).disabled).toBe(false));
   fireEvent.change(field, { target: { value: 'Rake' } });
   choose('Garden');
+  // The typed task keeps its destination, not the filter's empty area.
+  expect(screen.getByText('Save in').textContent).toContain(
+    'Tasks · pod.example/bob',
+  );
+  expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
+    'Rake',
+  );
   choose('Tasks · pod.example/bob');
   expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
     'Rake',
