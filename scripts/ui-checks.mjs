@@ -6298,7 +6298,7 @@ async function confirmation({ browser, origin, engine }) {
  * once the focus is back on its button, takes the focus, moves with the arrow
  * keys, closes with Escape and hands the focus back to its button; at 375px,
  * in both colour schemes. A menu closed without a dialog still plays its exit
- * animation.
+ * animation. `menuDialogTouch` repeats the reopening on a touch screen.
  */
 async function menuDialog({ browser, origin, engine }) {
   const tab = tabKey(engine);
@@ -6441,6 +6441,70 @@ async function menuDialog({ browser, origin, engine }) {
   } finally {
     await page.emulateMedia({ colorScheme: null });
     results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+    await context.close();
+  }
+  results.push(...(await menuDialogTouch({ browser, origin, engine })));
+  return results;
+}
+
+/**
+ * On a touch screen (#426), a menu tapped open again after its dialog was
+ * dismissed, or tapped open on its own, and closed with Escape at once,
+ * before its popover is placed: the popover leaves and the focus returns to
+ * the menu's button, in both colour schemes. In Chromium the old popover
+ * stayed with `data-exiting` and kept the focus.
+ */
+async function menuDialogTouch({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+    isMobile: engine !== 'firefox',
+  });
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  const popover = page.locator('[data-slot=dropdown-menu-content]');
+  const results = [];
+  try {
+    for (const scheme of ['light', 'dark'])
+      for (const how of ['after-dialog', 'plain']) {
+        results.push(
+          await attemptOn(errors, `menu-touch-${how}-${scheme}`, async () => {
+            await page.emulateMedia({ colorScheme: scheme });
+            await page.goto(origin + '/?screen=menu-confirm');
+            await menu.waitFor();
+            await settle(page);
+            if (how === 'after-dialog') {
+              // Dismiss the dialog without waiting for the menu's exit.
+              await menu.tap();
+              await page
+                .getByRole('menuitem', { name: 'Delete bought items' })
+                .tap();
+              await page
+                .getByRole('dialog', { name: 'Delete bought items?' })
+                .getByRole('button', { name: 'Cancel' })
+                .tap();
+            }
+            await menu.tap();
+            await page.getByRole('menuitem', { name: 'Rename list' }).waitFor();
+            await page.keyboard.press('Escape');
+            const closed = await gone(popover, 3000);
+            const back = await focusUntil(page, /Menu/, focused);
+            const expanded = await menu.getAttribute('aria-expanded');
+            return {
+              pass: closed && back === 'button "Menu"' && expanded !== 'true',
+              closed,
+              back,
+              expanded,
+            };
+          }),
+        );
+      }
+  } finally {
+    await page.emulateMedia({ colorScheme: null });
+    results.push({
+      id: 'menu-touch-no-page-errors',
+      pass: errors.length === 0,
+      errors,
+    });
     await context.close();
   }
   return results;

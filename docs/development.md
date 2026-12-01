@@ -165,7 +165,10 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     the menu opened again at once by pointer, or by Enter once the focus is
     back on its button, holds the focus, moves with the arrow keys, closes with
     Escape and returns the focus to its button; Escape and an action without a
-    dialog still play the menu's exit animation;
+    dialog still play the menu's exit animation; on a touch screen (#426) the
+    menu tapped open again after its dialog was dismissed, or tapped open on
+    its own, and closed with Escape before its popover is placed leaves and
+    returns the focus to its button;
   - `ScreenDialog` full screen with safe-area insets, emulated through the
     DevTools protocol in Chromium only (other engines report a skip): Close
     below a 47px top inset, the last action after scrolling above a 34px

@@ -51,6 +51,12 @@ function DropdownMenu({
   const [opening, setOpening] = React.useState({ isOpen, count: 0 });
   if (opening.isOpen !== isOpen)
     setOpening({ isOpen, count: opening.count + (isOpen ? 1 : 0) });
+  // `duration-100` times the keyframes, but alone it leaves every property
+  // transitioning, so the opacity and position React Aria sets before placing
+  // the popover became transitions. Closed before it was placed, as on a
+  // touch screen right after it opened, the popover waited for transitions
+  // that React Aria then cancels, and stayed shown with the focus (#426).
+  // `transition-none` keeps the keyframes.
   return (
     <PopoverPrimitive
       key={opening.count}
@@ -59,7 +65,7 @@ function DropdownMenu({
       offset={offset}
       crossOffset={crossOffset}
       className={cn(
-        'z-50 w-(--trigger-width) min-w-32 origin-(--trigger-anchor-point) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 outline-none data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:overflow-hidden data-exiting:fade-out-0 data-exiting:zoom-out-95 data-[placement=bottom]:slide-in-from-top-2 data-[placement=left]:slide-in-from-right-2 data-[placement=right]:slide-in-from-left-2 data-[placement=top]:slide-in-from-bottom-2',
+        'z-50 w-(--trigger-width) min-w-32 origin-(--trigger-anchor-point) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 transition-none duration-100 outline-none data-entering:animate-in data-entering:fade-in-0 data-entering:zoom-in-95 data-exiting:animate-out data-exiting:overflow-hidden data-exiting:fade-out-0 data-exiting:zoom-out-95 data-[placement=bottom]:slide-in-from-top-2 data-[placement=left]:slide-in-from-right-2 data-[placement=right]:slide-in-from-left-2 data-[placement=top]:slide-in-from-bottom-2',
         className,
       )}
     >
