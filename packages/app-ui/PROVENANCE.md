@@ -41,6 +41,13 @@ Changes against the registry output:
 - `button.tsx`: the `ghost` variant rests on `bg-transparent`, so a host
   without Tailwind's Preflight does not show the browser's button face behind
   it (sempods/sempods-typescript#392).
+- `button.tsx`: the `default` variant paints its surface under its border
+  too (`bg-clip-border`; the registry clips every variant at the padding
+  edge), so with the solid actions, where border and surface share the
+  action colour, no lighter arc shows between them on a curved edge. A theme
+  with a translucent action border now shows the surface beneath it. The
+  other variants keep their surface inside the border
+  (sempods/sempods-typescript#440).
 - `button.tsx`: a menu trigger (`aria-haspopup="true"`) gets no focus ring
   or border change of its own; its one keyboard indicator is the focus
   outline, drawn from React Aria's `data-focus-visible`

@@ -6787,6 +6787,7 @@ export const suites = {
   viewTabs,
   viewStrip,
   ghost,
+  solid,
   notices,
   dateChoice,
   editorFooter,
@@ -7382,6 +7383,210 @@ async function ghost({ browser, origin, engine }) {
       });
     }
   } finally {
+    results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+    await context.close();
+  }
+  return results;
+}
+
+/**
+ * Filled primary controls on curved edges (#440) on `?screen=solid`: the
+ * default `Button` and `LinkButton`, `ActionButton` in every shape and an
+ * `ActionLink` paint their surface under the border too, so with the solid
+ * actions, where both share one colour, no lighter arc shows between them on
+ * a circle or a rounded rectangle, in light and dark. The outline,
+ * secondary, ghost and destructive variants keep their surface inside the
+ * border. Rest, hover, keyboard focus and disabled stay apart, and the
+ * inverted actions keep their border apart from their surface.
+ */
+async function solid({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser, {
+    reducedMotion: 'reduce',
+  });
+  const filled = [
+    'Solid button',
+    'Solid link button',
+    'Solid pill',
+    'Solid small round',
+    'Solid round',
+    'Solid large round',
+    'Solid action link',
+    'Solid disabled',
+  ];
+  const inside = [
+    'Outline button',
+    'Secondary pill',
+    'Ghost round',
+    'Destructive button',
+  ];
+  const control = (name) =>
+    page.getByRole(/link/.test(name) ? 'link' : 'button', {
+      name,
+      exact: true,
+    });
+  const look = (name) =>
+    control(name).evaluate((el) => {
+      const s = getComputedStyle(el);
+      return {
+        clip: s.backgroundClip,
+        background: s.backgroundColor,
+        border: s.borderTopColor,
+        shadow: s.boxShadow,
+        opacity: s.opacity,
+      };
+    });
+  /**
+   * The pixels from 1.5 to 4px inside the control's outer edge, beside the
+   * antialiased edge itself, that differ from its surface 6px inside at the
+   * start of its middle line, measured in a screenshot.
+   */
+  const seam = async (name) => {
+    const box = await control(name).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        radius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
+      };
+    });
+    const clip = {
+      x: Math.floor(box.x),
+      y: Math.floor(box.y),
+      width: Math.ceil(box.x + box.width) - Math.floor(box.x),
+      height: Math.ceil(box.y + box.height) - Math.floor(box.y),
+    };
+    const png = await page.screenshot({ clip, animations: 'disabled' });
+    return page.evaluate(
+      async ({ data, box, clip }) => {
+        const image = document.createElement('img');
+        image.src = 'data:image/png;base64,' + data;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        const scale = image.naturalWidth / clip.width;
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const at = (x, y) => {
+          const i =
+            (Math.floor(y * scale) * canvas.width + Math.floor(x * scale)) * 4;
+          return [...pixels.data.slice(i, i + 3)];
+        };
+        const hw = box.width / 2;
+        const hh = box.height / 2;
+        const r = Math.min(box.radius, hw, hh);
+        // Signed distance of a point to the rounded outer edge, inside > 0.
+        const depth = (x, y) => {
+          const qx = Math.abs(x - hw) - (hw - r);
+          const qy = Math.abs(y - hh) - (hh - r);
+          return (
+            r -
+            Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) -
+            Math.min(Math.max(qx, qy), 0)
+          );
+        };
+        const offsetX = box.x - clip.x;
+        const offsetY = box.y - clip.y;
+        const surface = at(offsetX + 6.5, offsetY + hh);
+        let worst = 0;
+        let checked = 0;
+        const step = 1 / scale;
+        for (let y = step / 2; y < clip.height; y += step)
+          for (let x = step / 2; x < clip.width; x += step) {
+            const d = depth(x - offsetX, y - offsetY);
+            if (d < 1.5 || d > 4) continue;
+            checked++;
+            const p = at(x, y);
+            worst = Math.max(
+              worst,
+              ...p.map((c, i) => Math.abs(c - surface[i])),
+            );
+          }
+        return { surface, worst, checked };
+      },
+      { data: png.toString('base64'), box, clip },
+    );
+  };
+  const tab = tabKey(engine);
+  const results = [];
+  try {
+    for (const scheme of ['light', 'dark'])
+      for (const actions of ['solid', 'inverted']) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.goto(origin + `/?screen=solid&actions=${actions}`);
+        await control('Solid button').waitFor();
+        await page.mouse.move(1, 1);
+        await settle(page);
+        results.push(
+          await attemptOn(
+            errors,
+            `solid-paint-${actions}-${scheme}`,
+            async () => {
+              const looks = {};
+              for (const name of [...filled, ...inside])
+                looks[name] = await look(name);
+              const seams = {};
+              // Where border and surface share a colour, nothing between them.
+              if (actions === 'solid')
+                for (const name of filled) seams[name] = await seam(name);
+              return {
+                pass:
+                  filled.every((name) => looks[name].clip === 'border-box') &&
+                  inside.every((name) => looks[name].clip === 'padding-box') &&
+                  // An arc differs by 20 (disabled) to 75 levels from the
+                  // surface; text rendering beside a corner by up to 5.
+                  Object.values(seams).every(
+                    (s) => s.checked > 0 && s.worst <= 10,
+                  ) &&
+                  // Inverted: the page-coloured surface inside its own border.
+                  (actions === 'solid' ||
+                    looks['Solid button'].border !==
+                      looks['Solid button'].background),
+                looks,
+                seams,
+              };
+            },
+          ),
+        );
+        results.push(
+          await attemptOn(
+            errors,
+            `solid-states-apart-${actions}-${scheme}`,
+            async () => {
+              const rest = await look('Solid button');
+              await control('Solid button').hover();
+              await settle(page);
+              const hover = await look('Solid button');
+              await page.mouse.move(1, 1);
+              await page.locator('body').click({ position: { x: 1, y: 1 } });
+              await page.keyboard.press(tab);
+              await settle(page);
+              const focused = await control('Solid button').evaluate(
+                (el) => el === document.activeElement,
+              );
+              const focus = await look('Solid button');
+              const disabled = await look('Solid disabled');
+              return {
+                pass:
+                  hover.background !== rest.background &&
+                  focused &&
+                  focus.shadow !== 'none' &&
+                  focus.shadow !== rest.shadow &&
+                  disabled.opacity === '0.5',
+                rest,
+                hover,
+                focus,
+                disabled,
+              };
+            },
+          ),
+        );
+      }
+  } finally {
+    await page.emulateMedia({ colorScheme: null });
     results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
     await context.close();
   }

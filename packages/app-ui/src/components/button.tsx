@@ -14,7 +14,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'border-2 border-action-border bg-action text-action-foreground hover:bg-[color-mix(in_oklch,var(--action),var(--action-foreground)_12%)]',
+          'border-2 border-action-border bg-action bg-clip-border text-action-foreground hover:bg-[color-mix(in_oklch,var(--action),var(--action-foreground)_12%)]',
         outline:
           'border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
         secondary:

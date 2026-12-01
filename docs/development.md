@@ -262,6 +262,14 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     focused by keyboard and open they paint the same surface, outline and
     ring under both, in light, dark and forced colors (there without the
     outline's colour, which follows the text);
+  - filled primary controls on curved edges (#440) on `?screen=solid`: the
+    default `Button` and `LinkButton`, `ActionButton` in every shape and an
+    `ActionLink` paint their surface under the border, so with the solid
+    actions no pixel 1.5 to 4px inside the edge of a screenshot differs from
+    the surface, also when disabled, in light and dark; the outline,
+    secondary, ghost and destructive variants keep theirs inside the
+    border; hover, keyboard focus and disabled stay apart, and the inverted
+    actions keep their border apart from their surface;
   - rows renamed in place (#394): the README's shopping list (`rename-row.tsx`)
     with `InlineTextEdit` and the row's `useFieldUpdate` command, renamed by
     keyboard with the focus back on the name; Escape and Cancel write

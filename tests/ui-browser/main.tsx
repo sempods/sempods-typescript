@@ -54,6 +54,8 @@
 // With `?screen=markdown`, the page is the Markdown entry: a reading view
 // and a form with a MarkdownField; with `&part=editor`, after sign-in, the
 // README's task notes (task-notes.tsx) in an SDK editor (#395).
+// With `?screen=solid`, the page is filled primary controls on curved edges
+// beside the variants that keep their surface inside the border (#440).
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
 // the quick edit, quick-edit.tsx, the workspace, workspace.tsx, the view
@@ -128,6 +130,7 @@ import { ShoppingList } from './rename-row';
 import { RenameMenuGate } from './rename-menu';
 import { DateChoiceGate } from './date-choice';
 import { MarkdownGate } from './markdown';
+import { SolidGate } from './solid-actions';
 
 Object.assign(window, { checkTheme, readTheme });
 
@@ -287,6 +290,7 @@ const strip = settings.get('screen') === 'strip';
 const confirmation = settings.get('screen') === 'confirm';
 const menuConfirm = settings.get('screen') === 'menu-confirm';
 const ghosts = settings.get('screen') === 'ghost';
+const solids = settings.get('screen') === 'solid';
 const notices = settings.get('screen') === 'notices';
 // Beside `AppAccess` and its own prompt stack, reading a Pod without a token.
 const noticesBeside = notices && settings.has('beside');
@@ -447,6 +451,8 @@ function App() {
         <StripGate long={settings.get('counts') === 'long'} />
       ) : ghosts ? (
         <GhostGate />
+      ) : solids ? (
+        <SolidGate />
       ) : deletes ? (
         <DeleteGate />
       ) : renaming ? (
