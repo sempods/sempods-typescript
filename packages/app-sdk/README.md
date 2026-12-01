@@ -14,15 +14,16 @@ To integrate the SDK into an existing React app, use the complete
 
 Choose the entry that fits your UI:
 
-| Entry                    | What it supplies                                                                     | React required? |
-| ------------------------ | ------------------------------------------------------------------------------------ | --------------- |
-| `@sempods/app-sdk`       | Browser runtime, bound readers/views, headless authoring, locale and EN/DE messages  | No              |
-| `@sempods/app-sdk/react` | Provider, access controls, loaders, typed lists/forms and editor/recovery components | Yes, React 19   |
+| Entry                      | What it supplies                                                                         | React required? |
+| -------------------------- | ---------------------------------------------------------------------------------------- | --------------- |
+| `@sempods/app-sdk`         | Browser runtime, bound readers/views, headless authoring, locale and EN/DE messages      | No              |
+| `@sempods/app-sdk/react`   | Provider, access controls, loaders, typed lists/forms and editor/recovery components     | Yes, React 19   |
+| `@sempods/app-sdk/testing` | `createMemoryPod`: an in-memory `BoundPod` over the app's own store, for demos and tests | No              |
 
 The package depends on `@sempods/client-sdk` and uses its production client.
 For portable Node scripts or protocol operations without browser sessions, use
 [client-sdk](https://github.com/sempods/sempods-typescript/blob/v0.9.0/packages/client-sdk/README.md).
-Both entries provide ESM and TypeScript declarations. Importing the package or
+All entries provide ESM and TypeScript declarations. Importing the package or
 constructing a runtime starts no requests, navigation or storage.
 
 ## A browser host
