@@ -52,9 +52,12 @@ export interface LoaderOptions {
    * `transient`: how often a read that failed transiently
    * (`isTransientFailure` of `@sempods/client-sdk`: no answer, or `408`,
    * `429`, `500`, `502`, `503`, `504`) is sent again before the loader shows
-   * `failed`; at most 3, default 0. It is read at each (re)load. The loader
-   * waits about 1, 4 and 16 seconds first and stays `loading` (with
-   * `previous` under `retain`) meanwhile. The repeat calls the callback again
+   * `failed`; at most 3, default 0. It is read at each failure. The budget
+   * belongs to one read cycle: `reload()`, a grant change and the one
+   * recovery after `invalidated` start their own. The loader waits about 1,
+   * 4 and 16 seconds first and stays `loading` (with `previous` under
+   * `retain`) meanwhile; a grant change during that pause reads at once and
+   * spends no recovery retry, since nothing is in flight. The repeat calls the callback again
    * with the same `signal`, so with `podReadLimit` it waits for a slot like
    * any new read, with the loader's current priority. A refusal or any other
    * failure is never repeated; `reload()`, a grant change, cancel, dispose
@@ -67,10 +70,9 @@ const MAX_TRANSIENT = 3;
 /** The wait before the n-th repeat, ±20 %: a failing Pod gets time to recover. */
 const BACKOFF = [1000, 4000, 16000] as const;
 function transientBudget(options: LoaderOptions) {
-  const asked = Math.trunc(options.retry?.transient ?? 0);
-  return Number.isFinite(asked)
-    ? Math.min(MAX_TRANSIENT, Math.max(0, asked))
-    : 0;
+  const asked = options.retry?.transient ?? 0;
+  if (Number.isNaN(asked)) return 0;
+  return Math.min(MAX_TRANSIENT, Math.max(0, Math.trunc(asked)));
 }
 /** Resolves `true` after `ms`, or `false` at once when `signal` aborts. */
 function pause(ms: number, signal: AbortSignal) {
@@ -264,6 +266,9 @@ export function createLoader<T, H extends BoundView | BoundPod>(
           )
             throw error;
           const wait = BACKOFF[repeats]! * (0.8 + Math.random() * 0.4);
+          // Nothing is in flight while it pauses: a grant change meanwhile
+          // restarts it without spending the recovery retry.
+          admission = 'queued';
           // Superseded while it waits: the superseding run reports.
           if (!(await pause(wait, signal)) || stale()) return;
           // The repeat is a new request: one that only waits for a slot

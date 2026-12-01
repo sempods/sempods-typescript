@@ -309,3 +309,60 @@ it('a failed Context load and a cancelled Pod load wait for reload when the revi
   expect(cancelled.getSnapshot()).toEqual({ kind: 'cancelled' });
   cancelled.dispose();
 });
+
+it('a grant change during a pause spends no recovery retry, also after a recovery', async () => {
+  const { view, change } = handle('pod');
+  const { read, answers } = reads();
+  const loader = createViewLoader(view, read, { retry: { transient: 1 } });
+  void loader.reload();
+  // A grant change while the first read runs: its one recovery.
+  change({ revision: 2 });
+  expect(read).toHaveBeenCalledTimes(2);
+  answers[1]!.reject(status(503));
+  await settle();
+  // Pausing before the repeat: nothing in flight, so not a recovery.
+  change({ revision: 3 });
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(loader.getSnapshot()).toEqual({ kind: 'loading' });
+  answers[2]!.reject(status(503));
+  await settle();
+  change({ revision: 4 });
+  expect(read).toHaveBeenCalledTimes(4);
+  answers[3]!.resolve({ kind: 'ok', body: 'rows' });
+  await settle();
+  expect(loader.getSnapshot()).toEqual({ kind: 'ready', data: 'rows' });
+  loader.dispose();
+});
+
+it('leaves no timer behind when a pause ends by cancel or dispose', async () => {
+  for (const stop of ['cancel', 'dispose'] as const) {
+    const { view } = handle('pod');
+    const { read, answers } = reads();
+    const loader = createViewLoader(view, read, { retry: { transient: 1 } });
+    void loader.reload();
+    answers[0]!.reject(status(503));
+    await settle();
+    expect(vi.getTimerCount()).toBe(1);
+    loader[stop]();
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
+    loader.dispose();
+  }
+});
+
+it('takes an unbounded or fractional budget as at most three whole repeats', async () => {
+  const { view } = handle('pod');
+  for (const [transient, calls] of [
+    [Number.POSITIVE_INFINITY, 4],
+    [1.9, 2],
+  ] as const) {
+    const { read } = reads();
+    read.mockImplementation(() => Promise.reject(status(503)));
+    const loader = createViewLoader(view, read, { retry: { transient } });
+    const done = loader.reload();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await done;
+    expect(read).toHaveBeenCalledTimes(calls);
+    loader.dispose();
+  }
+});

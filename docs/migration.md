@@ -4,6 +4,29 @@ Use this guide when moving an older frontend onto app-sdk, changing a deployment
 identity or updating a preview SDK. It describes a deliberate migration, not an
 automatic conversion of legacy app data or stored credentials.
 
+## From 0.9.0 to 0.10.0
+
+Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to
+the same version where the app uses it.
+
+### A failed Pod load reads again when the grants change
+
+Before 0.10.0 a Pod load (`usePodLoad`, `createViewLoader(pod, …)`) that
+failed, a `403` included, stayed `failed` until `reload()`, also after the
+Pod's grants changed. Now a grant change reads it once more under the new
+grants, as it already refreshed ready data; under the same grants nothing
+repeats a refusal. Remove app code that called `reload()` on failed Pod loads
+when `pod.getSnapshot().revision` changed. A load that still fails under the
+new grants stays `failed`, with the same notice. Context loads are unchanged.
+
+### Repeat transient read failures
+
+To repeat a read that got no answer or a `408`, `429`, `500`, `502`, `503` or
+`504` (such as a Pod's store timeout under load), pass `retry: { transient: 1 }`
+to `useLoad`, `usePodLoad`, `useList` or `createViewLoader` instead of an own
+`reload()` after such a failure; `isTransientFailure` of `@sempods/client-sdk`
+replaces an own check. See [load states](react-authoring.md#load-states).
+
 ## From 0.8.0 to 0.9.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to

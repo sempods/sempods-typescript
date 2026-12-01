@@ -684,3 +684,34 @@ it('a transient repeat (#436) waits for a slot like a new read, with the loaderâ
     vi.useRealTimers();
   }
 });
+
+it('a normal transient repeat (#436) waits behind reads that waited before it', async () => {
+  const f = await session({ perPod: 1 });
+  const t = transport(f, { first: () => new Response(null, { status: 503 }) });
+  const x = createViewLoader(
+    f.reader,
+    (pod, signal) => pod.sparql.construct(query('x'), { signal }),
+    { retry: { transient: 1 } },
+  );
+  loaders.push(x);
+  void x.reload();
+  await sent(t, ['x']);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    t.answer('x');
+    void f.reader.sparql.construct(query('blocker'));
+    await sent(t, ['x', 'blocker']);
+    const y = loader(f.reader, 'y');
+    void y.reload();
+    await flush();
+    await vi.advanceTimersByTimeAsync(1300);
+    t.answer('blocker');
+    await sent(t, ['x', 'blocker', 'y']);
+    t.answer('y');
+    await sent(t, ['x', 'blocker', 'y', 'x']);
+    t.answer('x');
+    await vi.waitFor(() => expect(id(x)).toBe('urn:x'));
+  } finally {
+    vi.useRealTimers();
+  }
+});

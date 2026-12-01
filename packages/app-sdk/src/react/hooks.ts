@@ -235,9 +235,10 @@ export interface LoadOptions {
   /**
    * Repeats a read that failed transiently, up to `transient` times (at most
    * 3), before `failed` shows; see `LoaderOptions` of `createViewLoader`.
-   * Refusals are never repeated. It may change between renders.
+   * Refusals are never repeated. It may change between renders and is read
+   * at each failure.
    */
-  readonly retry?: { readonly transient: number };
+  readonly retry?: { readonly transient: number } | undefined;
 }
 /**
  * `priority: 'current'` for what the person looks at now, such as the selected
