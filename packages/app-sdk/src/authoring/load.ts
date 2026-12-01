@@ -1,4 +1,4 @@
-import type { QueryResult } from '@sempods/client-sdk';
+import { isTransientFailure, type QueryResult } from '@sempods/client-sdk';
 import type { BoundPod, BoundRead, BoundView } from '../runtime/view.js';
 import { watchAdmission } from '../runtime/admission-notice.js';
 
@@ -8,10 +8,11 @@ import { watchAdmission } from '../runtime/admission-notice.js';
  * changed access revision while the read runs, become `unavailable` (one
  * same-target retry). Any other result, such as `refused`, becomes `failed`
  * with that result as `error`; a thrown error becomes `failed` with the thrown
- * value. After settling, lost read access makes a loader `unavailable` unless
- * it is `cancelled`, which stays until reload; a later revision change starts
- * a fresh cycle for a ready Pod loader, while a ready Context loader keeps its
- * data.
+ * value, after the repeats `retry` allows for a transient one. After settling,
+ * lost read access makes a loader `unavailable` unless it is `cancelled`,
+ * which stays until reload; a later revision change starts a fresh cycle for
+ * a ready or failed Pod loader, while a Context loader keeps its data or
+ * failure.
  */
 export type LoadState<T> =
   | {
@@ -47,6 +48,44 @@ export function shownData<T>(state: LoadState<T>): T | undefined {
  */
 export interface LoaderOptions {
   readonly retain?: boolean;
+  /**
+   * `transient`: how often a read that failed transiently
+   * (`isTransientFailure` of `@sempods/client-sdk`: no answer, or `408`,
+   * `429`, `500`, `502`, `503`, `504`) is sent again before the loader shows
+   * `failed`; at most 3, default 0. It is read at each (re)load. The loader
+   * waits about 1, 4 and 16 seconds first and stays `loading` (with
+   * `previous` under `retain`) meanwhile. The repeat calls the callback again
+   * with the same `signal`, so with `podReadLimit` it waits for a slot like
+   * any new read, with the loader's current priority. A refusal or any other
+   * failure is never repeated; `reload()`, a grant change, cancel, dispose
+   * and lost read access end a waiting repeat before it sends anything.
+   */
+  readonly retry?: { readonly transient: number } | undefined;
+}
+/** Repeats a loader allows for transient failures (`LoaderOptions.retry`). */
+const MAX_TRANSIENT = 3;
+/** The wait before the n-th repeat, ±20 %: a failing Pod gets time to recover. */
+const BACKOFF = [1000, 4000, 16000] as const;
+function transientBudget(options: LoaderOptions) {
+  const asked = Math.trunc(options.retry?.transient ?? 0);
+  return Number.isFinite(asked)
+    ? Math.min(MAX_TRANSIENT, Math.max(0, asked))
+    : 0;
+}
+/** Resolves `true` after `ms`, or `false` at once when `signal` aborts. */
+function pause(ms: number, signal: AbortSignal) {
+  return new Promise<boolean>((resolve) => {
+    if (signal.aborted) return resolve(false);
+    const stop = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop);
+      resolve(true);
+    }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
 }
 export type ViewRead<T> = (
   view: BoundView,
@@ -89,8 +128,10 @@ interface PodLoader<T> extends ViewLoader<T> {
  * the first read (`useLoad` and `usePodLoad` do this after creating it).
  * The callback receives exactly the supplied handle type. Recovery reuses that
  * handle and callback; a Context read never falls back to a Pod read.
- * Changed grants refresh ready Pod data; failed operations wait for explicit
- * reload or a new handle rather than automatically repeating a refusal.
+ * Changed grants refresh ready and failed Pod data: a read refused under the
+ * old grants is asked once under the new ones. Under the same grants a
+ * failure waits for an explicit reload or a new handle; only a transient one
+ * is repeated, as `retry` allows.
  * A Pod loader's `setPriority` changes the priority of its waiting reads in
  * place, without restarting them.
  */
@@ -207,9 +248,30 @@ export function createLoader<T, H extends BoundView | BoundPod>(
     waiting = false;
     running = true;
     emit({ kind: 'loading', ...retained(access.revision) });
+    const stale = () =>
+      disposed || cancelled || ticket !== serial || signal.aborted;
     try {
-      const result = await read(view, signal);
-      if (disposed || cancelled || ticket !== serial || signal.aborted) return;
+      let result: BoundRead<QueryResult<T>>;
+      for (let repeats = 0; ; repeats++) {
+        try {
+          result = await read(view, signal);
+          break;
+        } catch (error) {
+          if (
+            stale() ||
+            !isTransientFailure(error) ||
+            repeats >= transientBudget(options)
+          )
+            throw error;
+          const wait = BACKOFF[repeats]! * (0.8 + Math.random() * 0.4);
+          // Superseded while it waits: the superseding run reports.
+          if (!(await pause(wait, signal)) || stale()) return;
+          // The repeat is a new request: one that only waits for a slot
+          // spends no recovery retry.
+          admission = 'unknown';
+        }
+      }
+      if (stale()) return;
       const now = view.getSnapshot();
       if (
         result.kind === 'invalidated' ||
@@ -251,11 +313,13 @@ export function createLoader<T, H extends BoundView | BoundPod>(
       !cancelled &&
       (waiting ||
         (next.revision !== previous.revision &&
-          (running || (!('contextIri' in view) && state.kind === 'ready'))))
+          (running ||
+            (pod && (state.kind === 'ready' || state.kind === 'failed')))))
     ) {
-      // A completed Pod result belongs to its grants; a new access change starts
-      // a fresh bounded cycle. Context write-only changes retain displayed data.
-      if (state.kind === 'ready') retries = 0;
+      // A completed Pod result belongs to its grants, and so does a refusal
+      // or failure: a new access change starts a fresh bounded cycle. Context
+      // write-only changes retain displayed data and keep a failure.
+      if (state.kind === 'ready' || state.kind === 'failed') retries = 0;
       void run(spends());
     }
     // Retained Pod data belongs to its grants, also while a failed refresh

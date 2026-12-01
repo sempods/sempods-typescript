@@ -932,8 +932,9 @@ To read through several connections at once, pass each one's handle instead:
   requests in this mode, also with remembered or preset Contexts. `AppAccess`
   hides for usable Pod access and leaves the overview mounted.
 - A Pod `403` is `failed`, without catalogue recovery, until an explicit
-  `reload()`; a grant change refreshes only ready results. Reauthorization
-  creates a new handle and loader.
+  `reload()` or the next grant change: changed grants refresh ready results
+  and read a failed one again once. Reauthorization creates a new handle and
+  loader.
 - `TargetScreen` demands the active connection's catalogue as soon as it
   mounts, also before login completes. Then `AppAccess` offers the chooser and
   **Check access**; settled catalogues are reused without retry loops. Opening
@@ -1331,7 +1332,8 @@ function Source(props: {
   same.
 - Sign-out, a session that ends or lost read access withdraws that source's
   data (`unavailable`), also from a handle the app kept; changed grants
-  refresh ready data. `null` is `loading` until startup settles, then
+  refresh ready data and read failed data again once. `null` is `loading`
+  until startup settles, then
   `unavailable`.
 - Which connections to read is the app's choice: filter `useConnections()`
   further, for example to the Pods the person enabled. Each source shows
@@ -2281,6 +2283,7 @@ host runtime and provider, without `AppAccess` in every widget.
 | `refused` (`401` or `403`)                                     | `failed`; `error` is the result, e.g. `{ kind: 'refused', status: 403 }` |
 | another kind (an unwrapped `not-found` is a type error)        | `failed`; `error` is the result                                          |
 | a thrown error, such as an `SdkError`                          | `failed`; `error` is the thrown value                                    |
+| a transient thrown error, with `retry`                         | sent again after a pause, still `loading`; `failed` once spent           |
 
 - `reload()` starts a new cycle, `cancel()` stops one; late results are
   ignored even if a reader ignores abort. A new target starts a new loader;
@@ -2288,9 +2291,20 @@ host runtime and provider, without `AppAccess` in every widget.
 - Before a Context read reports `403` the runtime
   [reloads the catalogue](browser-runtime.md#subscribe-and-bind): no longer
   readable gives `unavailable`, otherwise `failed`. An unrenewable `401` is
-  `failed`. Nothing repeats a refusal; offer `reload()`. `sdkFailure(error)`
-  from `@sempods/client-sdk` gives an `SdkError`'s reason. A guard stop arrives
-  as `invalidated`.
+  `failed`. Nothing repeats a refusal under the same grants; offer
+  `reload()`. When a Pod's grants change, a failed Pod load (a refusal
+  included) reads once more under the new grants; a Context load keeps its
+  failure. `sdkFailure(error)` from `@sempods/client-sdk` gives an
+  `SdkError`'s reason. A guard stop arrives as `invalidated`.
+- `retry: { transient: 1 }` (at most 3, default 0) repeats a read that failed
+  transiently, as `isTransientFailure(error)` from `@sempods/client-sdk`
+  tells: no answer, or `408`, `429`, `500`, `502`, `503`, `504`, such as a
+  Pod's store timeout under load. The loader waits about 1, 4 and 16 seconds
+  first and stays `loading` (with `previous` under `retain`); only the last
+  failure shows. With `podReadLimit` the repeat waits for a slot like a new
+  read, with the loader's current priority. `reload()`, `cancel()`, changed
+  grants and lost read access end a waiting repeat. A refusal or another
+  failure is never repeated, and writes are never sent again.
 - With `retain` a reload shows `{ kind: 'loading', previous }` and a failed
   refresh `{ kind: 'failed', error, previous }` (unconfirmed by that read).
   Retained data is only what a read returned; another connection,

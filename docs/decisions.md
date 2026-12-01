@@ -329,6 +329,13 @@ it from the client's building blocks until a second use shows its shape
 
 The runtime binds a view to one connection and context for one target lifetime;
 a target or access change invalidates pending reads, and loaders retry once.
+A Pod result belongs to its grants, and so does a Pod refusal: changed grants
+refresh a ready Pod load and read a failed one once more, while a Context
+load keeps its failure (its revision also moves for write-only changes).
+Under the same grants nothing repeats a refusal. Only a transient read
+failure (no answer, `408`, `429`, `500`, `502`, `503`, `504`) is sent again,
+when the app asks for it (`retry`, at most three times, after growing pauses
+and through `podReadLimit` like a new read); writes never are.
 Losing read access clears server data but keeps drafts; losing write access
 disables writes. React screens get a provider, a composable `AppAccess` login/recovery
 surface and hooks over a framework-free controller. The app owns its frame and
@@ -353,7 +360,11 @@ a page out of the back/forward cache. Apps may opt out (`unloadPrompt`); draft
 persistence across reloads is not part of the SDK.
 
 _Why:_ recovery should be the default behaviour of the building blocks, not
-code every app writes again.
+code every app writes again. A refusal under new grants is a new question,
+asked once per change, so it is not a repeat; apps did that themselves
+(#436). A transient repeat stays an opt-in with a small bound: the Pod's
+store timeout comes from load, and a loader that repeats at once would add
+to it.
 
 ## A known-Pod preset is configuration, not authority
 

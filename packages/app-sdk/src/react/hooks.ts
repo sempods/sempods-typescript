@@ -232,6 +232,12 @@ export interface LoadOptions {
    * data, which belongs to the old inputs. Use a string or number.
    */
   readonly key?: unknown;
+  /**
+   * Repeats a read that failed transiently, up to `transient` times (at most
+   * 3), before `failed` shows; see `LoaderOptions` of `createViewLoader`.
+   * Refusals are never repeated. It may change between renders.
+   */
+  readonly retry?: { readonly transient: number };
 }
 /**
  * `priority: 'current'` for what the person looks at now, such as the selected
@@ -265,7 +271,8 @@ export function usePodLoad<T>(
  * per connection, with the same loader as the active-Pod form: one loader per
  * handle, so another handle (connection or authorization) starts fresh and
  * never shows the old one's data. Session end, disconnect and lost read access
- * withdraw its result; changed grants refresh ready data. `null` is `loading`
+ * withdraw its result; changed grants refresh ready data and read failed data
+ * once more. `null` is `loading`
  * until startup settles, then `unavailable`. Each call is independent: one
  * source's failure, retry or cancel never touches another. The hook never
  * binds, and never reads another Pod or Context.
@@ -302,14 +309,20 @@ function useBoundLoad<T, H extends BoundView | BoundPod>(
   view: H | null,
   read: (handle: H, signal: AbortSignal) => ReturnType<ViewRead<T>>,
   empty: LoadState<T> = loading,
-  { retain = false, key, priority }: PodLoadOptions = {},
+  { retain = false, key, priority, retry }: PodLoadOptions = {},
 ) {
   const latest = useCommitted(read);
-  // The loader reads it at each (re)load.
-  const loaderOptions = useRef({ retain });
+  // The loader reads them at each (re)load.
+  const loaderOptions = useRef<{
+    retain: boolean;
+    retry: LoadOptions['retry'];
+  }>({ retain, retry });
+  const transient = retry?.transient;
   useInsertionEffect(() => {
     loaderOptions.current.retain = retain;
-  }, [retain]);
+    loaderOptions.current.retry =
+      transient === undefined ? undefined : { transient };
+  }, [retain, transient]);
   const [active, setActive] = useState<{
     view: H;
     loader: ReturnType<typeof createLoader<T, H>>;
@@ -402,6 +415,7 @@ export function useList<D>(
   );
   const load = useBoundLoad(view, read, loading, {
     retain: options.retain ?? true,
+    ...(options.retry ? { retry: options.retry } : {}),
   });
   // Until the read for a changed definition or type has started, the rows on
   // screen belong to the previous definition and cannot be mutated with the
