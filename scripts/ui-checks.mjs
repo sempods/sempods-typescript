@@ -6542,6 +6542,133 @@ async function menuDialogTouch({ browser, origin, engine }) {
 }
 
 /**
+ * The kit's other popovers on a touch screen (#452), as `menuDialogTouch`
+ * checks the menu's: a DateChooser (Popover), a Select and a SuggestField
+ * (Combobox), each tapped open and closed with Escape at once, leave and
+ * keep the focus on their trigger, in both colour schemes. In Chromium and
+ * WebKit Escape must come before React Aria reveals the popover; there the
+ * old popovers stayed with `data-exiting`. The SuggestField's list closes
+ * as the on-screen keyboard opens; it stayed only in WebKit, where React
+ * Aria reveals it while the list's new placement still transitions.
+ */
+async function popoverTouch({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+    isMobile: engine !== 'firefox',
+  });
+  // Headless WebKit reports no touch points; an iPhone reports five. With
+  // them React Aria waits for the keyboard as on iOS, where it shows the
+  // list as soon as the screen shrinks, while the list's own transitions
+  // still run.
+  if (engine === 'webkit')
+    await context.addInitScript(() =>
+      Object.defineProperty(window.Navigator.prototype, 'maxTouchPoints', {
+        get: () => 5,
+        configurable: true,
+      }),
+    );
+  const kinds = {
+    popover: {
+      slot: 'popover-content',
+      trigger: page.getByRole('button', { name: /^Due:/ }),
+      open: async (trigger) => {
+        await trigger.tap();
+        await page.getByRole('grid').waitFor();
+      },
+    },
+    select: {
+      slot: 'select-content',
+      trigger: page.locator('[data-slot=select-trigger]'),
+      open: async (trigger) => {
+        await trigger.tap();
+        await page.getByRole('option', { name: 'High' }).waitFor();
+      },
+    },
+    combobox: {
+      slot: 'combobox-content',
+      trigger: page.getByRole('combobox', { name: 'Person' }),
+      // Typed at once, while React Aria still waits for the on-screen
+      // keyboard; then the keyboard opens: the screen loses 312px and React
+      // Aria places the list again before it shows it.
+      open: async (trigger) => {
+        await trigger.tap();
+        await page.keyboard.type('a');
+        await page.getByRole('option', { name: 'Alice' }).waitFor();
+        await page.setViewportSize({ width: 375, height: 500 });
+      },
+    },
+  };
+  // With touch points React Aria shows a popover at least two frames after
+  // placing it and hides it until then with an inline opacity of 0.
+  // Firefox's touch points are not emulated; there the case is an ordinary
+  // Escape.
+  const mustRace = engine !== 'firefox';
+  /** One run; `raced` when Escape came before the reveal. */
+  const run = async (scheme, kind) => {
+    const { slot, trigger, open } = kinds[kind];
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(origin + '/?screen=popovers');
+    await trigger.waitFor();
+    await settle(page);
+    await page.evaluate(
+      (slot) =>
+        window.addEventListener(
+          'keydown',
+          (event) => {
+            if (event.key !== 'Escape') return;
+            const el = document.querySelector(`[data-slot=${slot}]`);
+            document.body.dataset.raced = String(el?.style.opacity === '0');
+          },
+          true,
+        ),
+      slot,
+    );
+    await open(trigger);
+    await page.keyboard.press('Escape');
+    const raced =
+      (await page.evaluate(() => document.body.dataset.raced)) === 'true';
+    const closed = await gone(page.locator(`[data-slot=${slot}]`), 3000);
+    const back =
+      (await focusUntil(page, /true/, () =>
+        trigger.evaluate((el) => String(el === document.activeElement)),
+      )) === 'true';
+    return { raced, closed, back, focus: await focused(page) };
+  };
+  const results = [];
+  try {
+    for (const scheme of ['light', 'dark'])
+      for (const kind of Object.keys(kinds)) {
+        results.push(
+          await attemptOn(errors, `${kind}-touch-${scheme}`, async () => {
+            // Under load Escape can miss the reveal; a run that passed
+            // without landing before it runs again, up to five times. A run
+            // that failed ends the check.
+            const ok = (o) => o.closed && o.back;
+            let outcome;
+            let runs = 0;
+            do {
+              outcome = await run(scheme, kind);
+              runs++;
+            } while (mustRace && !outcome.raced && ok(outcome) && runs < 5);
+            return {
+              pass: (outcome.raced || !mustRace) && ok(outcome),
+              runs,
+              ...outcome,
+            };
+          }),
+        );
+      }
+  } finally {
+    await page.emulateMedia({ colorScheme: null });
+    results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+    await context.close();
+  }
+  return results;
+}
+
+/**
  * The README's "Not today" action (`?screen=date-choice`, #400): a
  * DateChoice in a ScreenDialog, with today fixed at 19 November 2026 and a
  * stored day of 25 November. A preset selects and closes at once; a typed or
@@ -6879,6 +7006,7 @@ export const suites = {
   checkbox,
   confirmation,
   menuDialog,
+  popoverTouch,
   viewTabs,
   viewStrip,
   ghost,

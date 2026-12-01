@@ -170,6 +170,14 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     its own, and closed with Escape at once leaves and returns the focus to
     its button; in Chromium Escape must come before React Aria reveals the
     popover, with up to five runs to land there;
+  - the kit's other popovers on `?screen=popovers` on a touch screen (#452),
+    in light and dark: a `DateChooser`, a `Select` and a `SuggestField`,
+    each tapped open and closed with Escape at once, leave and keep the
+    focus on their trigger; the `SuggestField` list is typed open and the
+    on-screen keyboard emulated as a viewport 312px lower; WebKit reports
+    five touch points, as an iPhone does, so React Aria takes its iOS path;
+    in Chromium and WebKit Escape must come before React Aria reveals the
+    popover, with up to five runs to land there;
   - `ScreenDialog` full screen with safe-area insets, emulated through the
     DevTools protocol in Chromium only (other engines report a skip): Close
     below a 47px top inset, the last action after scrolling above a 34px

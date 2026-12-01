@@ -54,6 +54,8 @@
 // With `?screen=markdown`, the page is the Markdown entry: a reading view
 // and a form with a MarkdownField; with `&part=editor`, after sign-in, the
 // README's task notes (task-notes.tsx) in an SDK editor (#395).
+// With `?screen=popovers`, the page is the kit's other popovers: a
+// DateChooser, a Select and a SuggestField (#452).
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
 // the quick edit, quick-edit.tsx, the workspace, workspace.tsx, the view
@@ -127,6 +129,7 @@ import { NoticesGate } from './notices';
 import { ShoppingList } from './rename-row';
 import { RenameMenuGate } from './rename-menu';
 import { DateChoiceGate } from './date-choice';
+import { PopoversGate } from './popovers';
 import { MarkdownGate } from './markdown';
 
 Object.assign(window, { checkTheme, readTheme });
@@ -300,6 +303,7 @@ const renameSettings =
 const renaming = renameSettings.get('screen') === 'rename';
 const dateChoice = settings.get('screen') === 'date-choice';
 const deletes = settings.get('screen') === 'delete';
+const popovers = settings.get('screen') === 'popovers';
 // The sign-in callback returns to the Markdown editor it started from.
 if (settings.get('screen') === 'markdown')
   sessionStorage.setItem('markdown-gate', settings.toString());
@@ -470,6 +474,8 @@ function App() {
         />
       ) : dateChoice ? (
         <DateChoiceGate />
+      ) : popovers ? (
+        <PopoversGate />
       ) : markdown ? (
         <MarkdownGate
           part={markdownSettings.get('part')}
