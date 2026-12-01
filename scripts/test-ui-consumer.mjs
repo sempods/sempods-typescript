@@ -8,7 +8,7 @@
 // against its own Pod and browser instance.
 //
 // Usage: node scripts/test-ui-consumer.mjs [--browsers=chromium,webkit,firefox]
-//        [--only=contexts,contextQualifiers,gate,roundtrip,interaction,integration,contrast,routing,theme,compact,insets,workspace,search,accessSettings,startup,addPod,checkbox,confirmation,menuDialog,popoverTouch,viewTabs,viewStrip,ghost,editorFooter,dateChoice,rename,deleteIcon,markdown]
+//        [--only=contexts,contextQualifiers,gate,roundtrip,interaction,integration,contrast,routing,theme,compact,insets,workspace,search,accessSettings,startup,addPod,checkbox,confirmation,menuDialog,popoverTouch,viewTabs,viewStrip,ghost,solid,editorFooter,dateChoice,rename,deleteIcon,markdown]
 //        [--lanes=<suites at once per browser, default 1>]
 //        [--evidence=<directory for JSON results>] [--keep]
 import assert from 'node:assert/strict';
@@ -253,7 +253,8 @@ export default { root: 'app', plugins: [tailwindcss()], build: { outDir: 'dist',
   );
   const dist = join(app, 'dist');
   // A host without Preflight (#392): its stylesheet, built after the app
-  // into the same directory as /no-preflight.css, for the ghost checks.
+  // into the same directory as /no-preflight.css, for the ghost and Markdown
+  // dialog checks.
   await writeFile(
     join(temp, 'vite.no-preflight.mjs'),
     `import tailwindcss from '@tailwindcss/vite';

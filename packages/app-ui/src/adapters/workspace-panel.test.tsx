@@ -235,3 +235,46 @@ it('lets the first Escape close the panel while its SuggestField does not sugges
   });
   expect(closed).toHaveBeenCalledTimes(1);
 });
+
+it('keeps SDK notices above it only as a bottom sheet on phones (#429)', async () => {
+  // The layout follows `(width < 40rem)`; jsdom has no matchMedia.
+  let narrow = true;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      get matches() {
+        return query === '(width < 40rem)' && narrow;
+      },
+      media: query,
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) =>
+        listeners.delete(listener),
+    })),
+  );
+  try {
+    render(<Workspace />);
+    await press(toggle());
+    expect(region()!.hasAttribute('data-sempods-notices-avoid')).toBe(true);
+    // Turned to landscape: a side panel, which leaves notices at the bottom.
+    narrow = false;
+    await act(async () => listeners.forEach((listener) => listener()));
+    expect(region()!.hasAttribute('data-sempods-notices-avoid')).toBe(false);
+    narrow = true;
+    await act(async () => listeners.forEach((listener) => listener()));
+    expect(region()!.hasAttribute('data-sempods-notices-avoid')).toBe(true);
+    // Unmounting lets go of the media query.
+    cleanup();
+    expect(listeners.size).toBe(0);
+  } finally {
+    cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('marks no avoided region without media queries', async () => {
+  render(<Workspace />);
+  await press(toggle());
+  expect(region()!.hasAttribute('data-sempods-notices-avoid')).toBe(false);
+});

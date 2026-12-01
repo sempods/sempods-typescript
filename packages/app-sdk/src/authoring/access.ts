@@ -17,6 +17,12 @@ export interface AccessPrompt {
   /** Opaque. Stable while its cause lasts; a new cause gets a new id. */
   readonly id: string;
   readonly severity: 'blocking' | 'action' | 'info';
+  /**
+   * `startup-failed` is `startupError` (offers `reload`), or, without one and
+   * without actions, a page on another origin than the `redirectUri`
+   * (`startup.problem === 'configuration'` with `storage: 'unavailable'`;
+   * `controls.wrongAddress`).
+   */
   readonly reason:
     | 'startup-failed'
     | 'other-tab'
@@ -243,6 +249,13 @@ export function createAccessTracker() {
         actions,
       });
     if (f.startupError !== undefined) global('startup-failed', ['reload']);
+    // Set up for another address before the store opened (#433): reloading
+    // never helps, and storage was never tried.
+    else if (
+      f.startup?.problem === 'configuration' &&
+      f.startup.storage === 'unavailable'
+    )
+      global('startup-failed', []);
     else if (f.startup?.storage === 'busy') global('other-tab', ['reload']);
     // Without sign-in, nothing is stored on purpose.
     else if (f.startup?.storage === 'unavailable' && f.signIn !== 'none')

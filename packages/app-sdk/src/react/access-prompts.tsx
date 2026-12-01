@@ -48,7 +48,11 @@ export function usePromptText(prompt: AccessPromptFact): string | null {
   const c = state.connections.find((entry) => entry.id === prompt.connectionId);
   switch (prompt.reason) {
     case 'startup-failed':
-      return error(state.startupError);
+      // Without a startup error, the app is set up for another address.
+      return state.startupError === undefined &&
+        state.startup?.problem === 'configuration'
+        ? (m.controls.wrongAddress ?? m.controls.failure)
+        : error(state.startupError);
     case 'other-tab':
       return m.controls.busy;
     case 'storage':

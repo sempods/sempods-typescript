@@ -270,7 +270,7 @@ export function MarkdownField({
                 fallback={
                   <div
                     aria-busy="true"
-                    className="min-h-40 rounded-lg border border-input px-2.5 py-2"
+                    className="box-border min-h-40 rounded-lg border border-input px-2.5 py-2"
                   >
                     <MarkdownView source={value} headingLevel={headingLevel} />
                   </div>
@@ -309,7 +309,9 @@ export function MarkdownField({
                     value={value}
                     spellCheck
                     onChange={(event) => emit(event.target.value)}
-                    className="min-h-40 text-base leading-relaxed md:text-base"
+                    // Full width with its padding and border inside, also
+                    // on a host without Tailwind's Preflight.
+                    className="box-border min-h-40 text-base leading-relaxed md:text-base"
                   />
                   {/* Wide: the preview beside the source, as it is typed;
                       only there, so a narrow field parses nothing while

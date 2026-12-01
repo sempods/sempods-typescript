@@ -425,6 +425,58 @@ it.each([
   expect(f.runtime.getSnapshot()[0]!.podUrl).toBe(pod);
 });
 
+// #433: opened on another origin than the app is set up for.
+it.each([
+  ['en', 'This app is not set up for this address.', 'Reload'],
+  ['de', 'Diese App ist nicht für diese Adresse eingerichtet.', 'Neu laden'],
+] as const)(
+  'names a wrong address instead of storage and offers no reload (%s)',
+  async (language, text, reload) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = fixture();
+    f.runtime.dispose();
+    const runtime = createBrowserRuntime({
+      ...f.options,
+      location: () => 'https://elsewhere.example/',
+    });
+    cleanups.push(() => runtime.dispose());
+    render(
+      <SempodsProvider runtime={runtime} language={language}>
+        <AppAccess appName="Shopping" />
+      </SempodsProvider>,
+    );
+    expect(await screen.findByText(text)).toBeTruthy();
+    const gate = document.querySelector<HTMLElement>(
+      '[data-sempods-ui="gate"]',
+    )!;
+    expect(gate.dataset.reason).toBe('startup-failed');
+    expect(within(gate).queryByRole('button', { name: reload })).toBeNull();
+    expect(gate.textContent).not.toMatch(/storage|Sitzungsspeicher/i);
+  },
+);
+
+// #432: a host with a port is no URI scheme; explicit local HTTP stays.
+it.each([
+  ['pod.example:8443/alice/', 'https://pod.example:8443/alice'],
+  ['localhost:8090/demo', 'https://localhost:8090/demo'],
+  ['http://127.0.0.1:8080/alice/', 'http://127.0.0.1:8080/alice'],
+])('adds https:// only without a scheme: %s', async (value, expected) => {
+  const f = fixture({ development: 'loopback-http' });
+  cleanups.push(() => f.runtime.dispose());
+  render(
+    <SempodsProvider runtime={f.runtime}>
+      <AppAccess appName="Shopping" />
+    </SempodsProvider>,
+  );
+  const input = await screen.findByLabelText<HTMLInputElement>('Pod address');
+  fireEvent.change(input, { target: { value } });
+  await act(async () => fireEvent.submit(input.closest('form')!));
+  await waitFor(() => expect(f.navigate).toHaveBeenCalledTimes(1));
+  expect(f.runtime.getSnapshot()[0]!.podUrl).toBe(expected);
+  // The field keeps what the person typed.
+  expect(input.value).toBe(value);
+});
+
 it.each([
   'pod.example/alice?/',
   'pod.example/alice#/',
@@ -432,6 +484,9 @@ it.each([
   'pod.example/al ice/',
   'https://user@pod.example/alice/',
   'pod.example/notes/../alice/',
+  // #432: a scheme typo is no host with a port.
+  'http:8080/alice',
+  'https:8443/alice/',
 ])('keeps ambiguous Pod input rejected before requests: %s', async (value) => {
   const f = fixture();
   cleanups.push(() => f.runtime.dispose());
@@ -894,9 +949,89 @@ it('keeps the address of the one permitted Pod hidden when signing in again', as
   );
   expect(await screen.findByText('Sign in to use this pod.')).toBeTruthy();
   expect(runtime.getSnapshot()[0]!.session.kind).toBe('ended');
-  expect(screen.queryByText(pod.replace(/^https?:\/\//, ''))).toBeNull();
-  // Full addresses still exposes the destination.
-  expect(screen.getByText(pod)).toBeTruthy();
+  // Nor does saved-Pod management bring the address back (#438).
+  expect(screen.queryByText('Manage saved Pods')).toBeNull();
+  expect(document.body.textContent).not.toContain(
+    pod.replace(/^https?:\/\//, ''),
+  );
+});
+
+// #438: a saved record of the one permitted Pod adds no management, which
+// would show its address; the main action covers that Pod.
+it.each([
+  ['signed out', 'disconnect'],
+  ['ended without restore', 'rejected'],
+] as const)(
+  'shows no saved-Pod management with a hidden address (%s)',
+  async (_, trigger) => {
+    const f = fixture({ allowedPods: [pod] });
+    const signed = await f.login();
+    if (trigger === 'disconnect') await signed.runtime.disconnect(signed.id);
+    signed.runtime.dispose();
+    await settleLease();
+    // Reopened after the token expired, its refresh is refused: the session
+    // cannot be restored.
+    if (trigger === 'rejected') {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86_400_000);
+      f.setToken(async () =>
+        Response.json({ error: 'invalid_grant' }, { status: 400 }),
+      );
+    }
+    const runtime = createBrowserRuntime(f.options);
+    cleanups.push(() => runtime.dispose());
+    render(
+      <SempodsProvider runtime={runtime}>
+        <AppAccess
+          appName="Shopping"
+          podAddress="hidden"
+          podNames={{ [pod]: 'Personal' }}
+        />
+      </SempodsProvider>,
+    );
+    const button = await screen.findByRole('button', { name: 'Sign in' });
+    const session = runtime.getSnapshot()[0]!.session;
+    expect(session.kind).toBe(
+      trigger === 'disconnect' ? 'signed-out' : 'ended',
+    );
+    expect(session).not.toHaveProperty('restorable');
+    expect(screen.getByText('Personal')).toBeTruthy();
+    expect(screen.queryByText('Manage saved Pods')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Remove from this device' }),
+    ).toBeNull();
+    expect(document.body.textContent).not.toContain(
+      pod.replace(/^https?:\/\//, ''),
+    );
+    await act(async () => button.click());
+    await waitFor(() => expect(f.navigate).toHaveBeenCalledTimes(2));
+  },
+);
+
+it('keeps an address-free sign-out for a session with a hidden address', async () => {
+  const f = fixture({ allowedPods: [pod], scopes: { required: ['tasks'] } });
+  const logged = await f.login();
+  cleanups.push(() => logged.runtime.dispose());
+  render(
+    <SempodsProvider runtime={logged.runtime}>
+      <AppAccess
+        appName="Shopping"
+        podAddress="hidden"
+        podNames={{ [pod]: 'Personal' }}
+      />
+    </SempodsProvider>,
+  );
+  // Missing required scopes block: the person may decline to share more.
+  await screen.findByRole('button', { name: 'Change sharing' });
+  expect(screen.queryByText('Manage saved Pods')).toBeNull();
+  expect(document.body.textContent).not.toContain(
+    pod.replace(/^https?:\/\//, ''),
+  );
+  await act(async () =>
+    screen.getByRole('button', { name: 'Sign out' }).click(),
+  );
+  await waitFor(() =>
+    expect(logged.runtime.getSnapshot()[0]!.session.kind).toBe('signed-out'),
+  );
 });
 
 it.each([false, true])(

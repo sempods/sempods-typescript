@@ -8,10 +8,18 @@ import type { ConnectionsProps } from './access.js';
 import type { Connection } from '../runtime/types.js';
 import { defaultPod } from './access-presentation.js';
 
-/** Presentation convenience only; canonical/security validation stays in the runtime. */
+/**
+ * Presentation convenience only; canonical/security validation stays in the
+ * runtime. A host with a port (`pod.example:8443/alice`, `localhost:8090`) is
+ * no scheme: it gets `https://` too. Other `name:` text keeps its scheme, so
+ * `http://127.0.0.1:…` stays explicit and anything else, such as the typo
+ * `http:8080/alice`, is rejected there.
+ */
 export function enteredPod(value: string) {
   const text = value.trim().replace(/\/$/, '');
-  return /^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`;
+  return /^(?:https?:|[a-z][a-z\d+.-]*:(?!\d+(?:[/?#]|$)))/i.test(text)
+    ? text
+    : `https://${text}`;
 }
 
 /**
@@ -238,7 +246,9 @@ export function SignInConnections({
     }
   }
 
-  const management = saved.length > 0 && (
+  // With a hidden address, the main action covers the one permitted Pod;
+  // management would only bring its address back (#438).
+  const management = !hiddenAddress && saved.length > 0 && (
     <details className="sp-sign-in-management">
       <summary>{m.controls.manageSavedPods}</summary>
       <p className="sp-access-hint">{m.controls.forgetHint}</p>
@@ -389,6 +399,17 @@ export function SignInConnections({
         >
           {label}
         </button>
+        {/* Management is omitted with a hidden address (#438); a session
+            here still signs out, for example instead of sharing more. */}
+        {hiddenAddress && signedIn && targetConnection && (
+          <button
+            type="button"
+            disabled={unavailable}
+            onClick={() => void act(() => app.disconnect(targetConnection.id))}
+          >
+            {m.controls.disconnect}
+          </button>
+        )}
       </form>
       {hiddenAddress && c && saved.length === 0 && selected && (
         <details>

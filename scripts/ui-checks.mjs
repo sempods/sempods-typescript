@@ -3717,6 +3717,76 @@ async function workspace({ browser, origin, engine }) {
       const r = el.getBoundingClientRect();
       return { top: r.top, right: r.right, bottom: r.bottom, left: r.left };
     });
+  /** The SDK's update notice on `&notices`, kept until dismissed. */
+  const notice = page.locator(
+    '[data-sempods-ui="notices"]:not([data-placement]) > ul > li',
+  );
+  const showNotice = async () => {
+    await page.evaluate(() =>
+      window.workspaceNotices.show({
+        key: 'app-update',
+        text: 'A new version is ready. It is used once every window of this app has been closed.',
+        duration: 'until-dismissed',
+      }),
+    );
+    await notice.first().waitFor();
+    await settle(page);
+  };
+  /**
+   * The notice, the panel and what the person reaches at the panel's Close,
+   * its chips and the canvas between the header and the notice.
+   */
+  const layout = () =>
+    page.evaluate(() => {
+      const rect = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: r.top, right: r.right, bottom: r.bottom, left: r.left };
+      };
+      const at = (el) => {
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(
+          (r.left + r.right) / 2,
+          (r.top + r.bottom) / 2,
+        );
+      };
+      const item = document.querySelector(
+        '[data-sempods-ui="notices"]:not([data-placement]) > ul > li',
+      );
+      const region = document.querySelector(
+        '[data-sempods-ui=workspace-panel]',
+      );
+      const close = region?.querySelector('header button[aria-label=Close]');
+      const content = region?.children[1];
+      const canvas = document.querySelector('canvas[aria-label=Graph]');
+      const n = rect(item);
+      const c = rect(canvas);
+      const above = n && c ? (c.top + Math.min(n.top, c.bottom)) / 2 : 0;
+      return {
+        width: innerWidth,
+        height: innerHeight,
+        notice: n,
+        readable: item ? item.textContent.includes('A new version') : false,
+        panel: rect(region),
+        avoided: region?.hasAttribute('data-sempods-notices-avoid') ?? null,
+        close: close ? close.contains(at(close)) : null,
+        chips: region
+          ? [...region.querySelectorAll('[role=row], [role=option]')].every(
+              (chip) => chip.contains(at(chip)),
+            )
+          : null,
+        scrolls: content ? content.scrollHeight > content.clientHeight : null,
+        canvas:
+          c && n && above > c.top
+            ? document.elementFromPoint(c.left + 8, above)?.tagName
+            : null,
+      };
+    });
+  const inView = (m) =>
+    m.notice.top >= 0 &&
+    m.notice.left >= 0 &&
+    m.notice.right <= m.width &&
+    m.notice.bottom <= m.height;
   const checks = {
     // Opening moves the focus into the named region; Escape inside closes
     // it and returns the focus to the toggle.
@@ -3986,6 +4056,132 @@ async function workspace({ browser, origin, engine }) {
       } finally {
         await cdp.send('Emulation.setEmulatedMedia', { features: [] });
       }
+    },
+    // Phones (#429): an SDK notice stays readable above the bottom sheet,
+    // which keeps its Close, its chips, its scrolling and Escape, while the
+    // canvas above stays reachable; closing the sheet lets the notice down.
+    async 'workspace-panel-notices-phone'() {
+      await load(375, 667, '&notices');
+      await showNotice();
+      const alone = await layout();
+      await toggle.click();
+      await panel.waitFor();
+      await settle(page);
+      const open = await layout();
+      // Long content, as Explorer's list of areas: the sheet grows to 70%
+      // of the height and scrolls, the notice moves up with it.
+      const content = panel.locator(':scope > div');
+      await content.evaluate((el) => {
+        const list = document.createElement('div');
+        list.id = 'long-content';
+        list.style.height = '1200px';
+        el.append(list);
+      });
+      await settle(page);
+      const long = await layout();
+      await content.hover();
+      await page.mouse.wheel(0, 200);
+      await settle(page);
+      const scrolled = await content.evaluate((el) => el.scrollTop);
+      await page.evaluate(() =>
+        document.getElementById('long-content').remove(),
+      );
+      await settle(page);
+      // The canvas between the header and the notice takes a press, and
+      // the sheet stays.
+      const canvasBox = await box(canvas);
+      await page.mouse.click(
+        canvasBox.left + 8,
+        (canvasBox.top + open.notice.top) / 2,
+      );
+      const kept = await panel.isVisible();
+      // Escape in the sheet closes it; the notice goes back down.
+      await panel.focus();
+      await page.keyboard.press('Escape');
+      const closed = await hidden(panel);
+      await settle(page);
+      const after = await layout();
+      // Close by pointer, which a covering notice would intercept.
+      await toggle.click();
+      await panel.waitFor();
+      await settle(page);
+      await panel
+        .getByRole('button', { name: 'Close', exact: true })
+        .click({ timeout: 2000 });
+      const closedByPointer = await hidden(panel);
+      return {
+        pass:
+          alone.avoided === null &&
+          open.avoided === true &&
+          open.readable &&
+          inView(open) &&
+          open.notice.bottom <= open.panel.top + 0.5 &&
+          open.close === true &&
+          open.chips === true &&
+          open.canvas === 'CANVAS' &&
+          inView(long) &&
+          long.panel.top < open.panel.top &&
+          long.notice.bottom <= long.panel.top + 0.5 &&
+          long.close === true &&
+          long.scrolls === true &&
+          scrolled > 0 &&
+          kept &&
+          closed &&
+          Math.abs(after.notice.bottom - alone.notice.bottom) < 1 &&
+          closedByPointer,
+        alone,
+        open,
+        long,
+        scrolled,
+        after,
+      };
+    },
+    // From 640px the side panel leaves the notice where it was, also when
+    // a phone turns to landscape with the panel open, and a side panel
+    // that becomes the bottom sheet while open lifts it (#429).
+    async 'workspace-panel-notices-wide'() {
+      const same = (a, b) =>
+        ['top', 'right', 'bottom', 'left'].every(
+          (edge) => Math.abs(a[edge] - b[edge]) < 0.5,
+        );
+      const runs = [];
+      for (const [width, height] of [
+        [1280, 800],
+        [844, 390],
+      ]) {
+        await load(width, height, '&notices');
+        await showNotice();
+        const alone = await layout();
+        await toggle.click();
+        await panel.waitFor();
+        await settle(page);
+        const side = await layout();
+        await page.setViewportSize({ width: 375, height: 667 });
+        await settle(page);
+        const phone = await layout();
+        await page.setViewportSize({ width, height });
+        await settle(page);
+        const open = await layout();
+        runs.push({
+          width,
+          pass:
+            side.avoided === false &&
+            same(side.notice, alone.notice) &&
+            phone.avoided === true &&
+            inView(phone) &&
+            phone.notice.bottom <= phone.panel.top + 0.5 &&
+            phone.close === true &&
+            open.avoided === false &&
+            inView(open) &&
+            same(open.notice, alone.notice) &&
+            open.close === true,
+          alone,
+          side,
+          phone,
+          open,
+        });
+      }
+      return { pass: runs.every((r) => r.pass), runs };
     },
   };
   const results = [];
@@ -5480,9 +5676,10 @@ async function addPod({ browser, origin, engine }) {
  * The kit's Checkbox (#337) on `?screen=checkbox`: a 44px target around its
  * 20px box, Space and a press tick it, a solid focus outline for the
  * keyboard (also with forced colors),
- * a disabled box stays as it is, and its check mark does not rest on colour.
+ * a disabled box stays as it is, and its check mark does not rest on colour;
+ * then the same box inside a plain SDK editor (#441).
  */
-async function checkbox({ browser, origin }) {
+async function checkbox({ browser, origin, engine }) {
   const { context, page, errors } = await newPage(browser);
   const box = (name) => page.getByRole('checkbox', { name, exact: true });
   const checked = (name) => box(name).isChecked();
@@ -5605,6 +5802,130 @@ async function checkbox({ browser, origin }) {
     );
   } finally {
     results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+    await context.close();
+  }
+  results.push(...(await checkboxInEditor({ browser, origin, engine })));
+  return results;
+}
+
+/**
+ * The kit's Checkbox inside a plain SDK editor (#441) on
+ * `?screen=checkbox&part=editor` at 320px: the same 20px box, 44px target
+ * and room for the title and the row's action as in a creation form without
+ * an editor; a press at the target's edge and Space after keyboard focus,
+ * with its solid outline, tick it, while a native checkbox's label in the
+ * editor keeps the SDK's 44px target.
+ */
+async function checkboxInEditor({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 320, height: 800 },
+  });
+  const title = 'Call the plumber about the kitchen tap';
+  const row = (id) => page.getByTestId(id);
+  const box = (id) =>
+    row(id).getByRole('checkbox', { name: `Done: ${title}`, exact: true });
+  const results = [];
+  try {
+    await signIn(page, origin, '/?screen=checkbox&part=editor', {
+      choose: false,
+    });
+    await chooser(page).selectOption({ label: 'work' });
+    await box('editing').waitFor({ state: 'attached', timeout: 15000 });
+    await settle(page);
+    results.push(
+      await attemptOn(errors, 'editor-keeps-the-box-and-target', async () => {
+        const measure = (id) =>
+          row(id).evaluate((el) => {
+            const label = el.querySelector('[data-slot="checkbox"]');
+            const r = label.getBoundingClientRect();
+            const cx = r.x + r.width / 2;
+            const cy = r.y + r.height / 2;
+            const at = (x, y) =>
+              label.contains(document.elementFromPoint(x, y));
+            const action = el.querySelector('button').getBoundingClientRect();
+            return {
+              inEditor: Boolean(label.closest('[data-sempods-ui="editor"]')),
+              box: [r.width, r.height],
+              edges: [
+                at(cx - 21, cy),
+                at(cx + 21, cy),
+                at(cx, cy - 21),
+                at(cx, cy + 21),
+              ],
+              title: el.querySelector(':scope > span').getBoundingClientRect()
+                .width,
+              row: el.getBoundingClientRect().height,
+              actionInRow: action.right <= el.getBoundingClientRect().right,
+            };
+          });
+        const creation = await measure('creation');
+        const editing = await measure('editing');
+        const native = await page.getByTestId('native').evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return [r.width >= 44, r.height >= 44];
+        });
+        return {
+          pass:
+            !creation.inEditor &&
+            editing.inEditor &&
+            [creation, editing].every(
+              (m) =>
+                m.box[0] === 20 &&
+                m.box[1] === 20 &&
+                m.edges.every(Boolean) &&
+                m.actionInRow,
+            ) &&
+            editing.title === creation.title &&
+            editing.row === creation.row &&
+            native.every(Boolean),
+          creation,
+          editing,
+          native,
+        };
+      }),
+    );
+    results.push(
+      await attemptOn(errors, 'editor-box-ticks-by-press-and-key', async () => {
+        const before = await box('editing').isChecked();
+        const r = await row('editing')
+          .locator('[data-slot="checkbox"]')
+          .boundingBox();
+        await page.mouse.click(r.x + r.width / 2 + 20, r.y + r.height / 2);
+        const pressed = await box('editing').isChecked();
+        // Back from the row's action to the box by keyboard.
+        await row('editing').getByRole('button', { name: 'Plan' }).focus();
+        await page.keyboard.press(`Shift+${tabKey(engine)}`);
+        const focused = await page.evaluate(() =>
+          document.activeElement?.getAttribute('aria-label'),
+        );
+        const outline = await row('editing')
+          .locator('[data-slot="checkbox"]')
+          .evaluate((el) => {
+            const s = getComputedStyle(el);
+            return `${s.outlineStyle} ${s.outlineWidth}`;
+          });
+        await page.keyboard.press('Space');
+        const keyed = await box('editing').isChecked();
+        return {
+          pass:
+            pressed === !before &&
+            focused === `Done: ${title}` &&
+            outline === 'solid 2px' &&
+            keyed === before,
+          before,
+          pressed,
+          focused,
+          outline,
+          keyed,
+        };
+      }),
+    );
+  } finally {
+    results.push({
+      id: 'editor-no-page-errors',
+      pass: errors.length === 0,
+      errors,
+    });
     await context.close();
   }
   return results;
@@ -7049,6 +7370,7 @@ export const suites = {
   viewTabs,
   viewStrip,
   ghost,
+  solid,
   notices,
   dateChoice,
   editorFooter,
@@ -7644,6 +7966,210 @@ async function ghost({ browser, origin, engine }) {
       });
     }
   } finally {
+    results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+    await context.close();
+  }
+  return results;
+}
+
+/**
+ * Filled primary controls on curved edges (#440) on `?screen=solid`: the
+ * default `Button` and `LinkButton`, `ActionButton` in every shape and an
+ * `ActionLink` paint their surface under the border too, so with the solid
+ * actions, where both share one colour, no lighter arc shows between them on
+ * a circle or a rounded rectangle, in light and dark. The outline,
+ * secondary, ghost and destructive variants keep their surface inside the
+ * border. Rest, hover, keyboard focus and disabled stay apart, and the
+ * inverted actions keep their border apart from their surface.
+ */
+async function solid({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser, {
+    reducedMotion: 'reduce',
+  });
+  const filled = [
+    'Solid button',
+    'Solid link button',
+    'Solid pill',
+    'Solid small round',
+    'Solid round',
+    'Solid large round',
+    'Solid action link',
+    'Solid disabled',
+  ];
+  const inside = [
+    'Outline button',
+    'Secondary pill',
+    'Ghost round',
+    'Destructive button',
+  ];
+  const control = (name) =>
+    page.getByRole(/link/.test(name) ? 'link' : 'button', {
+      name,
+      exact: true,
+    });
+  const look = (name) =>
+    control(name).evaluate((el) => {
+      const s = getComputedStyle(el);
+      return {
+        clip: s.backgroundClip,
+        background: s.backgroundColor,
+        border: s.borderTopColor,
+        shadow: s.boxShadow,
+        opacity: s.opacity,
+      };
+    });
+  /**
+   * The pixels from 1.5 to 4px inside the control's outer edge, beside the
+   * antialiased edge itself, that differ from its surface 6px inside at the
+   * start of its middle line, measured in a screenshot.
+   */
+  const seam = async (name) => {
+    const box = await control(name).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        radius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
+      };
+    });
+    const clip = {
+      x: Math.floor(box.x),
+      y: Math.floor(box.y),
+      width: Math.ceil(box.x + box.width) - Math.floor(box.x),
+      height: Math.ceil(box.y + box.height) - Math.floor(box.y),
+    };
+    const png = await page.screenshot({ clip, animations: 'disabled' });
+    return page.evaluate(
+      async ({ data, box, clip }) => {
+        const image = document.createElement('img');
+        image.src = 'data:image/png;base64,' + data;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0);
+        const scale = image.naturalWidth / clip.width;
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const at = (x, y) => {
+          const i =
+            (Math.floor(y * scale) * canvas.width + Math.floor(x * scale)) * 4;
+          return [...pixels.data.slice(i, i + 3)];
+        };
+        const hw = box.width / 2;
+        const hh = box.height / 2;
+        const r = Math.min(box.radius, hw, hh);
+        // Signed distance of a point to the rounded outer edge, inside > 0.
+        const depth = (x, y) => {
+          const qx = Math.abs(x - hw) - (hw - r);
+          const qy = Math.abs(y - hh) - (hh - r);
+          return (
+            r -
+            Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) -
+            Math.min(Math.max(qx, qy), 0)
+          );
+        };
+        const offsetX = box.x - clip.x;
+        const offsetY = box.y - clip.y;
+        const surface = at(offsetX + 6.5, offsetY + hh);
+        let worst = 0;
+        let checked = 0;
+        const step = 1 / scale;
+        for (let y = step / 2; y < clip.height; y += step)
+          for (let x = step / 2; x < clip.width; x += step) {
+            const d = depth(x - offsetX, y - offsetY);
+            if (d < 1.5 || d > 4) continue;
+            checked++;
+            const p = at(x, y);
+            worst = Math.max(
+              worst,
+              ...p.map((c, i) => Math.abs(c - surface[i])),
+            );
+          }
+        return { surface, worst, checked };
+      },
+      { data: png.toString('base64'), box, clip },
+    );
+  };
+  const tab = tabKey(engine);
+  const results = [];
+  try {
+    for (const scheme of ['light', 'dark'])
+      for (const actions of ['solid', 'inverted']) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.goto(origin + `/?screen=solid&actions=${actions}`);
+        await control('Solid button').waitFor();
+        await page.mouse.move(1, 1);
+        await settle(page);
+        results.push(
+          await attemptOn(
+            errors,
+            `solid-paint-${actions}-${scheme}`,
+            async () => {
+              const looks = {};
+              for (const name of [...filled, ...inside])
+                looks[name] = await look(name);
+              const seams = {};
+              // Where border and surface share a colour, nothing between them.
+              if (actions === 'solid')
+                for (const name of filled) seams[name] = await seam(name);
+              return {
+                pass:
+                  filled.every((name) => looks[name].clip === 'border-box') &&
+                  inside.every((name) => looks[name].clip === 'padding-box') &&
+                  // An arc differs by 20 (disabled) to 75 levels from the
+                  // surface; text rendering beside a corner by up to 5.
+                  Object.values(seams).every(
+                    (s) => s.checked > 0 && s.worst <= 10,
+                  ) &&
+                  // Inverted: the page-coloured surface inside its own border.
+                  (actions === 'solid' ||
+                    looks['Solid button'].border !==
+                      looks['Solid button'].background),
+                looks,
+                seams,
+              };
+            },
+          ),
+        );
+        results.push(
+          await attemptOn(
+            errors,
+            `solid-states-apart-${actions}-${scheme}`,
+            async () => {
+              const rest = await look('Solid button');
+              await control('Solid button').hover();
+              await settle(page);
+              const hover = await look('Solid button');
+              await page.mouse.move(1, 1);
+              await page.locator('body').click({ position: { x: 1, y: 1 } });
+              await page.keyboard.press(tab);
+              await settle(page);
+              const focused = await control('Solid button').evaluate(
+                (el) => el === document.activeElement,
+              );
+              const focus = await look('Solid button');
+              const disabled = await look('Solid disabled');
+              return {
+                pass:
+                  hover.background !== rest.background &&
+                  focused &&
+                  focus.shadow !== 'none' &&
+                  focus.shadow !== rest.shadow &&
+                  disabled.opacity === '0.5',
+                rest,
+                hover,
+                focus,
+                disabled,
+              };
+            },
+          ),
+        );
+      }
+  } finally {
+    await page.emulateMedia({ colorScheme: null });
     results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
     await context.close();
   }
@@ -10315,6 +10841,120 @@ async function markdown({ browser, origin, engine }) {
     } finally {
       results.push({
         id: `markdown-switch-page-errors-${width}`,
+        pass: errors.length === 0,
+        errors,
+      });
+      await context.close();
+    }
+  }
+
+  // In a 375px dialog (#427), under the app's stylesheet and under a host
+  // without Preflight, where boxes keep the native content-box sizing: the
+  // reading view, the toolbar and the writer, rich with a long draft and
+  // source, stay within the field and the field within the dialog, and the
+  // focused writer keeps room for its focus ring inside its clip.
+  {
+    const { context, page, errors } = await newPage(browser, {
+      viewport: { width: 375, height: 740 },
+    });
+    try {
+      for (const [mode, query] of [
+        ['rich', '&dialog&write&notes=long'],
+        ['source', '&dialog&write'],
+      ])
+        for (const host of ['app', 'none'])
+          results.push(
+            await attemptOn(
+              errors,
+              `markdown-dialog-fits-${mode}-${host}`,
+              async () => {
+                await page.goto(address(query));
+                await text(page).waitFor();
+                if (host === 'none')
+                  await page.evaluate(
+                    () =>
+                      new Promise((resolve, reject) => {
+                        const link = document.querySelector(
+                          'link[rel=stylesheet]',
+                        );
+                        link.addEventListener('load', resolve, { once: true });
+                        link.addEventListener('error', reject, { once: true });
+                        link.setAttribute('href', '/no-preflight.css');
+                      }),
+                  );
+                await text(page).focus();
+                await settle(page);
+                const m = await page.evaluate(() => {
+                  const edges = (el) => {
+                    const r = el.getBoundingClientRect();
+                    return [r.left, r.right];
+                  };
+                  const dialog = document.querySelector(
+                    '[data-slot=dialog-content]',
+                  );
+                  const ds = getComputedStyle(dialog);
+                  const [left, right] = edges(dialog);
+                  const field = document.querySelector(
+                    '[data-slot=markdown-field]',
+                  );
+                  const editor = document.activeElement;
+                  let clip = editor.parentElement;
+                  while (clip && getComputedStyle(clip).overflow !== 'hidden')
+                    clip = clip.parentElement;
+                  const toolbar = field.querySelector('[role=toolbar]');
+                  return {
+                    viewport: innerWidth,
+                    scroll: document.documentElement.scrollWidth,
+                    dialog: [left, right],
+                    content: [
+                      left +
+                        parseFloat(ds.borderLeftWidth) +
+                        parseFloat(ds.paddingLeft),
+                      right -
+                        parseFloat(ds.borderRightWidth) -
+                        parseFloat(ds.paddingRight),
+                    ],
+                    field: edges(field),
+                    reader: edges(
+                      document.querySelector(
+                        'section[aria-label="Task details"]',
+                      ),
+                    ),
+                    toolbar: toolbar && edges(toolbar),
+                    writer: editor.getAttribute('aria-label'),
+                    tag: editor.tagName.toLowerCase(),
+                    editor: edges(editor),
+                    clip: clip && edges(clip),
+                    ring: getComputedStyle(editor).boxShadow,
+                  };
+                });
+                const within = (inner, outer) =>
+                  inner[0] >= outer[0] - 0.5 && inner[1] <= outer[1] + 0.5;
+                const same = (a, b) =>
+                  Math.abs(a[0] - b[0]) <= 0.5 && Math.abs(a[1] - b[1]) <= 0.5;
+                // The kit's focus ring is 3px wide.
+                const ringed = [m.editor[0] - 3, m.editor[1] + 3];
+                return {
+                  pass:
+                    m.writer === 'Notes' &&
+                    m.tag === (mode === 'rich' ? 'div' : 'textarea') &&
+                    m.scroll <= m.viewport &&
+                    within(m.dialog, [0, m.viewport]) &&
+                    within(m.field, m.content) &&
+                    same(m.reader, m.field) &&
+                    same(m.editor, m.field) &&
+                    (mode === 'source' || within(m.toolbar, m.field)) &&
+                    m.ring !== 'none' &&
+                    m.clip !== null &&
+                    within(ringed, m.clip),
+                  ...m,
+                };
+              },
+            ),
+          );
+    } finally {
+      results.push({
+        id: 'markdown-dialog-page-errors',
         pass: errors.length === 0,
         errors,
       });

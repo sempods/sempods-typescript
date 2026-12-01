@@ -6,7 +6,8 @@
 // explicit not-found pages, a calendar-date chooser inside the editor fields.
 // With `?dialog=compact`, a task address opens the compact quick edit
 // instead of the task dialog. With `?workspace`, the screen is the README's
-// workspace with its nonmodal filter panel instead of the tasks. With
+// workspace with its nonmodal filter panel instead of the tasks; with
+// `&notices` as well, the SDK's notification host shows beside it (#429). With
 // `?screen=search`, the page is a search bar with suggestions (SuggestField)
 // whose results the checks set through `window.searchGate`, as an app's
 // search would, with a photo or a type icon per suggestion and a notice
@@ -14,8 +15,10 @@
 // panel and searches only text that is no address and at least two
 // characters long, as an address bar does, and Ctrl/Cmd-K focuses and
 // selects it. With `?screen=checkbox`, the page is ticked rows with the
-// kit's Checkbox. The access gate offers the app's language and appearance
-// settings (`AppAccess` `settings`), applied in place. With
+// kit's Checkbox; with `&part=editor`, after sign-in, the same row in a
+// creation form and in a plain SDK editor (#441). The access gate offers
+// the app's language and appearance settings (`AppAccess` `settings`),
+// applied in place. With
 // `?screen=gate-settings`, sign-in is optional and the page is only the
 // gate with a fixed focus target; the checks end the gate's cause through
 // `window.gateRuntime`, as the app's own code could. With `?screen=add-pod`,
@@ -52,10 +55,13 @@
 // RemoveButton with its default icon beside the bulk action's DeleteIcon,
 // and a RemoveButton whose children replace the icon (#389).
 // With `?screen=markdown`, the page is the Markdown entry: a reading view
-// and a form with a MarkdownField; with `&part=editor`, after sign-in, the
+// and a form with a MarkdownField; with `&dialog`, the reading view and the
+// field in an open dialog (#427); with `&part=editor`, after sign-in, the
 // README's task notes (task-notes.tsx) in an SDK editor (#395).
 // With `?screen=popovers`, the page is the kit's other popovers: a
 // DateChooser, a Select and a SuggestField (#452).
+// With `?screen=solid`, the page is filled primary controls on curved edges
+// beside the variants that keep their surface inside the border (#440).
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
 // the quick edit, quick-edit.tsx, the workspace, workspace.tsx, the view
@@ -118,6 +124,7 @@ import { checkTheme, readTheme } from '@sempods/app-ui/theme-check';
 import { TaskDialog, taskFields } from './task-dialog';
 import { QuickEdit } from './quick-edit';
 import { Workspace } from './workspace';
+import { WorkspaceNotices } from './workspace-notices';
 import { ViewTabs } from './view-tabs';
 import { ViewStrip } from './view-strip';
 import { ConfirmDialog } from './confirm-dialog';
@@ -131,6 +138,8 @@ import { RenameMenuGate } from './rename-menu';
 import { DateChoiceGate } from './date-choice';
 import { PopoversGate } from './popovers';
 import { MarkdownGate } from './markdown';
+import { SolidGate } from './solid-actions';
+import { CheckboxEditorGate } from './checkbox-editor';
 
 Object.assign(window, { checkTheme, readTheme });
 
@@ -274,6 +283,7 @@ const language =
     : 'en';
 const compact = settings.get('dialog') === 'compact';
 const workspace = settings.has('workspace');
+const workspaceNotices = workspace && settings.has('notices');
 const search = settings.get('screen') === 'search';
 const addressBar = search && settings.get('mode') === 'address';
 const gateSettings = settings.get('screen') === 'gate-settings';
@@ -284,12 +294,20 @@ const addPod =
   settings.get('screen') === 'add-pod' ||
   (location.pathname === '/callback' &&
     sessionStorage.getItem('add-pod-gate') === '1');
-const checkboxes = settings.get('screen') === 'checkbox';
+// The sign-in callback returns to the checkbox rows it started from.
+if (settings.get('screen') === 'checkbox')
+  sessionStorage.setItem('checkbox-gate', settings.toString());
+const checkboxSettings =
+  location.pathname === '/callback'
+    ? new URLSearchParams(sessionStorage.getItem('checkbox-gate') ?? '')
+    : settings;
+const checkboxes = checkboxSettings.get('screen') === 'checkbox';
 const tabs = settings.get('screen') === 'tabs';
 const strip = settings.get('screen') === 'strip';
 const confirmation = settings.get('screen') === 'confirm';
 const menuConfirm = settings.get('screen') === 'menu-confirm';
 const ghosts = settings.get('screen') === 'ghost';
+const solids = settings.get('screen') === 'solid';
 const notices = settings.get('screen') === 'notices';
 // Beside `AppAccess` and its own prompt stack, reading a Pod without a token.
 const noticesBeside = notices && settings.has('beside');
@@ -444,13 +462,19 @@ function App() {
       ) : search ? (
         <SearchGate />
       ) : checkboxes ? (
-        <CheckboxGate />
+        checkboxSettings.get('part') === 'editor' ? (
+          <CheckboxEditorGate />
+        ) : (
+          <CheckboxGate />
+        )
       ) : tabs ? (
         <TabsGate />
       ) : strip ? (
         <StripGate long={settings.get('counts') === 'long'} />
       ) : ghosts ? (
         <GhostGate />
+      ) : solids ? (
+        <SolidGate />
       ) : deletes ? (
         <DeleteGate />
       ) : renaming ? (
@@ -481,6 +505,7 @@ function App() {
           part={markdownSettings.get('part')}
           notes={markdownSettings.get('notes')}
           write={markdownSettings.has('write')}
+          dialog={markdownSettings.has('dialog')}
         />
       ) : gateSettings ? (
         <GateSettingsScreen settings={appSettings} />
@@ -560,6 +585,7 @@ function Frame({
       {workspace ? (
         header && (
           <div className="gate-workspace">
+            {workspaceNotices && <WorkspaceNotices />}
             <Workspace />
             {/* After the panel in the tab order, so leaving it forward lands
                 in the page, not in the browser's own controls, where

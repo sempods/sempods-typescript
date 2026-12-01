@@ -103,6 +103,30 @@ describe('startup and pending', () => {
       blocking({ startup: { ...started, storage: 'unavailable' } }),
     ).toMatchObject({ reason: 'storage', actions: [] });
   });
+  // #433: set up for another origin, startup stopped before the store opened.
+  it('reports a configuration problem before the store opened, without reload', () => {
+    const blocking = (f: Partial<Facts>) => shape(derive(facts(f)).blocking);
+    expect(
+      blocking({
+        startup: {
+          ...started,
+          storage: 'unavailable',
+          problem: 'configuration',
+        },
+      }),
+    ).toEqual({
+      severity: 'blocking',
+      reason: 'startup-failed',
+      connectionId: null,
+      actions: [],
+    });
+    // Once the store opened, a configuration problem is no startup failure.
+    expect(
+      blocking({
+        startup: { ...started, storage: 'durable', problem: 'configuration' },
+      }),
+    ).toMatchObject({ reason: 'no-connection' });
+  });
   it('derives no other prompt beside a startup problem', () => {
     const state = derive(
       facts({

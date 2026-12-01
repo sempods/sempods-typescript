@@ -278,6 +278,20 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     focused by keyboard and open they paint the same surface, outline and
     ring under both, in light, dark and forced colors (there without the
     outline's colour, which follows the text);
+  - filled primary controls on curved edges (#440) on `?screen=solid`: the
+    default `Button` and `LinkButton`, `ActionButton` in every shape and an
+    `ActionLink` paint their surface under the border, so with the solid
+    actions no pixel 1.5 to 4px inside the edge of a screenshot differs from
+    the surface, also when disabled, in light and dark; the outline,
+    secondary, ghost and destructive variants keep theirs inside the
+    border; hover, keyboard focus and disabled stay apart, and the inverted
+    actions keep their border apart from their surface;
+  - the kit's `Checkbox` (#337) on `?screen=checkbox`: a 20px box in a 44px
+    target, ticked by a press at its edge and by Space with a solid focus
+    outline, also in forced colors; and at 320px inside a plain SDK editor
+    (#441) the same box, target and room for the row's title and action as
+    in a creation form, ticked by a press at the edge and by Space after
+    Shift+Tab, while a native checkbox's label there keeps the SDK's 44px;
   - rows renamed in place (#394): the README's shopping list (`rename-row.tsx`)
     with `InlineTextEdit` and the row's `useFieldUpdate` command, renamed by
     keyboard with the focus back on the name; Escape and Cancel write
@@ -363,7 +377,11 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     light and dark; and the README's `task-notes.tsx` in an SDK editor:
     switching writes nothing and leaves Save and Discard disabled, and a
     text typed with a line break and a list is saved as standard Markdown
-    and opens again rendered.
+    and opens again rendered. In a 375px dialog under the app's stylesheet
+    and under a host without Preflight (#427), the reading view, the
+    toolbar and the writer, rich with a long draft and source, keep within
+    the field and the field within the dialog, and the focused writer keeps
+    room for its focus ring.
 
   Sizes and contrast are measured with reduced motion, so a zoom or fade that
   headless WebKit on Linux stretches over seconds cannot catch an overlay
