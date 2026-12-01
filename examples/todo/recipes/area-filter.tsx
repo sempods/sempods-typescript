@@ -405,7 +405,7 @@ function NewTask({
             {`Add in ${destination.text}`}
           </ActionButton>
           {!destination.selectable && (
-            <p role="status">That area is reloading; try again shortly.</p>
+            <p role="status">That area is not available right now.</p>
           )}
           {attempt?.failed && (
             <p role="status">That area could not be opened for adding.</p>
@@ -504,8 +504,9 @@ export function linkedSource(
     groups.some((g) => kinds.includes(g.status));
   if (status('restoring', 'unknown', 'loading', 'leaving'))
     return { problem: 'pending' };
-  if (status('ready')) return { problem: 'unreadable' };
+  // A connection that failed to list its Contexts might list this one.
   if (status('failed')) return { problem: 'failed' };
+  if (status('ready')) return { problem: 'unreadable' };
   return { problem: 'not-connected' };
 }
 
