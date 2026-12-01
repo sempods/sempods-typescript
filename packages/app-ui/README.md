@@ -1860,7 +1860,7 @@ without it cached, the field writes Markdown instead.
   text, an image as its description only, and only `http:` and `https:`
   addresses become links, which open in a new tab on the person's press
   (`rel="noopener noreferrer"`); any other address stays text. `maxBlocks`
-  shows only its first blocks, as an excerpt (below).
+  shows only the source's first blocks, as an excerpt (below).
 - **`MarkdownField`** is the controlled field around it: the app passes
   `value` (the source, `''` for none) and `onChange`, which receives every
   change the person makes, as described below. Opening it, switching its
@@ -2018,11 +2018,12 @@ definition ends the document still resolves, and emphasis or a link is
 never cut. Later blocks are not rendered, so neither the keyboard nor a
 screen reader reaches them. `countMarkdownBlocks(source)` counts the blocks
 with the same parser, so the app knows during render whether there is more
-and supplies its own link to the full item. A first block that is too long
+and supplies its own link to the full item. It parses on every call, so
+keep its result for an unchanged source. A first block that is too long
 for a glance stays whole; clamp it with the app's own styles if needed.
 
 ```tsx
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { countMarkdownBlocks, MarkdownView } from '@sempods/app-ui/markdown';
 
 export function NoteGlance({
@@ -2033,10 +2034,11 @@ export function NoteGlance({
   /** The app's link to the full item. */
   readonly more: ReactNode;
 }) {
+  const hasMore = useMemo(() => countMarkdownBlocks(note) > 1, [note]);
   return (
     <>
       <MarkdownView source={note} maxBlocks={1} />
-      {countMarkdownBlocks(note) > 1 && more}
+      {hasMore && more}
     </>
   );
 }

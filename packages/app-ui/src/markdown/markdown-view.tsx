@@ -23,7 +23,8 @@ export interface MarkdownViewProps {
    * link reference definitions count as none and still resolve wherever
    * they stand, so the excerpt reads as the start of the full text. Later
    * blocks are not rendered at all. `countMarkdownBlocks` tells whether
-   * there are more. Omitted, the whole text shows.
+   * there are more. Omitted, the whole text shows; a value below 1 shows
+   * the first block.
    */
   readonly maxBlocks?: number;
   readonly className?: string;
@@ -208,11 +209,12 @@ export const MarkdownView = memo(function MarkdownView({
     () => ({ ...elements, ...headings(headingLevel) }),
     [headingLevel],
   );
-  // At least one block; a fraction counts down, infinity shows everything.
+  // At least one block, a fraction counted down; `Infinity` (or `NaN`)
+  // shows everything, as no limit does.
   const blocks =
-    maxBlocks !== undefined && Number.isFinite(maxBlocks)
-      ? Math.max(1, Math.floor(maxBlocks))
-      : undefined;
+    maxBlocks === undefined || !(maxBlocks < Infinity)
+      ? undefined
+      : Math.max(1, Math.floor(maxBlocks));
   const plugins = useMemo(
     () =>
       blocks === undefined

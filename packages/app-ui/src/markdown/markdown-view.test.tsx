@@ -164,7 +164,6 @@ describe('an excerpt of the first blocks', () => {
     const { container } = render(<MarkdownView source={note} maxBlocks={1} />);
     const view = container.querySelector('[data-slot=markdown-view]');
     expect(view?.children).toHaveLength(1);
-    expect(container.querySelector('ul, blockquote')).toBeNull();
     expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
@@ -194,16 +193,52 @@ describe('an excerpt of the first blocks', () => {
   });
 
   it('shows at least the first block', () => {
-    const { container } = render(<MarkdownView source={note} maxBlocks={0} />);
-    expect(
-      container.querySelector('[data-slot=markdown-view]')?.children,
-    ).toHaveLength(1);
+    for (const maxBlocks of [0, -3, -Infinity, 1.9]) {
+      const { container } = render(
+        <MarkdownView source={note} maxBlocks={maxBlocks} />,
+      );
+      expect(
+        container.querySelector('[data-slot=markdown-view]')?.children,
+      ).toHaveLength(1);
+      cleanup();
+    }
   });
 
-  it('counts embedded HTML and a rule as blocks, an empty text as none', () => {
+  it('parses again for a new limit', () => {
+    const { container, rerender } = render(
+      <MarkdownView source={note} maxBlocks={1} />,
+    );
+    expect(container.querySelector('ul')).toBeNull();
+    rerender(<MarkdownView source={note} maxBlocks={2} />);
+    expect(container.querySelectorAll('ul > li')).toHaveLength(2);
+    rerender(<MarkdownView source={note} />);
+    expect(container.querySelector('blockquote')).toBeTruthy();
+  });
+
+  it('cuts after embedded HTML, a rule or code as after any block', () => {
+    const source = '<b>bold</b>\n\n---\n\n    code\n\nLast';
+    const shown = (maxBlocks: number) => {
+      const { container } = render(
+        <MarkdownView source={source} maxBlocks={maxBlocks} />,
+      );
+      const result = {
+        text: container.textContent,
+        rule: container.querySelector('hr') !== null,
+        code: container.querySelector('pre') !== null,
+      };
+      cleanup();
+      return result;
+    };
+    expect(shown(1)).toEqual({ text: '<b>bold</b>', rule: false, code: false });
+    expect(shown(2)).toMatchObject({ rule: true, code: false });
+    expect(shown(3)).toMatchObject({ rule: true, code: true });
+    expect(shown(3).text).not.toContain('Last');
+    expect(countMarkdownBlocks(source)).toBe(4);
+  });
+
+  it('counts an empty text as no block', () => {
     expect(countMarkdownBlocks('')).toBe(0);
     expect(countMarkdownBlocks('  \n\n')).toBe(0);
-    expect(countMarkdownBlocks('<b>bold</b>\n\n---\n\n    code')).toBe(3);
     expect(countMarkdownBlocks('One\nline\n\nTwo')).toBe(2);
   });
 });
