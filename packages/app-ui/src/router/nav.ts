@@ -53,7 +53,9 @@ export interface NavGoOptions {
    * strings, finite numbers, booleans and `null`, without `undefined` or
    * cycles. The browser keeps a copy with the session history, and the
    * router compares values by their content; `go` throws a `TypeError` for
-   * any other value, such as a `Date`, before it asks or moves.
+   * any other value, such as a `Date`, before it asks or moves. It writes a
+   * JSON copy: as in JSON, symbol keys and extra properties of an array are
+   * left out.
    * Omitted, the entry has none, also with `replace`.
    */
   readonly state?: unknown;
@@ -212,7 +214,9 @@ function json(
 ): unknown {
   if (value === null || typeof value === 'string' || typeof value === 'boolean')
     return value;
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  // As in JSON, -0 is 0.
+  if (typeof value === 'number' && Number.isFinite(value))
+    return value === 0 ? 0 : value;
   if (!plain(value)) throw new TypeError(`${at} is not JSON-like data`);
   if (path.includes(value)) throw new TypeError(`${at} refers to itself`);
   const inner = [...path, value];

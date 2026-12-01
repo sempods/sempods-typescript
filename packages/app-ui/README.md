@@ -2057,8 +2057,9 @@ keeps such a value with the entry it writes, so Back, Forward, reload and a
 return from another page bring it back while the address stays the same:
 
 ```ts
-// Resolve a dated calendar entry to the article's canonical address.
-nav.go({ kind: 'article', id }, { replace: true, state: { edition: date } });
+// Resolve a dated calendar entry to the article's canonical address; the
+// edition is the entry's day as an ISO date string, such as '2026-12-01'.
+nav.go({ kind: 'article', id }, { replace: true, state: { edition: day } });
 
 // On the article's screen: the entry's edition, else the app's default.
 const edition = editionOf(nav.state) ?? latestEdition(id);
@@ -2080,7 +2081,8 @@ const edition = editionOf(nav.state) ?? latestEdition(id);
 - The value is JSON-like data: plain objects, arrays, strings, finite
   numbers, booleans and `null`, without `undefined` or cycles. `go` throws a
   `TypeError` for anything else, such as a `Date` (store its ISO string), and
-  writes a copy, so later changes to the object do not reach the entry. Keep
+  writes a JSON copy, so later changes to the object do not reach the entry;
+  as in JSON, symbol keys and extra properties of an array are left out. Keep
   it small: the browser stores it with the session history, also across
   reloads, so it holds no secrets or Pod data.
 

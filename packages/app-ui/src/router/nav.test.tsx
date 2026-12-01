@@ -529,6 +529,24 @@ it.each([
   expect(state()).toEqual({ position: at + 1, from: at });
 });
 
+it('accepts a JSON-like value with shared parts and writes its JSON copy', () => {
+  render(<Frame />);
+  const part = { n: -0 };
+  const value = Object.assign(Object.create(null) as object, {
+    a: part,
+    b: [part, part],
+  });
+  act(() => nav.go({ page: 'task' }, { state: value }));
+  expect(app()).toEqual({ a: { n: 0 }, b: [{ n: 0 }, { n: 0 }] });
+  expect(Object.is((app() as { a: { n: number } }).a.n, 0)).toBe(true);
+  // The same value by content, -0 included, is the shown entry's.
+  const length = history.length;
+  act(() =>
+    nav.go({ page: 'task' }, { state: { a: { n: 0 }, b: [part, part] } }),
+  );
+  expect(history.length).toBe(length);
+});
+
 it('writes the value as it was when `go` was called', async () => {
   render(<Frame />);
   asking = true;
