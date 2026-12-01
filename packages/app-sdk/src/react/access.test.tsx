@@ -425,6 +425,28 @@ it.each([
   expect(f.runtime.getSnapshot()[0]!.podUrl).toBe(pod);
 });
 
+// #432: a host with a port is no URI scheme; explicit local HTTP stays.
+it.each([
+  ['pod.example:8443/alice/', 'https://pod.example:8443/alice'],
+  ['localhost:8090/demo', 'https://localhost:8090/demo'],
+  ['http://127.0.0.1:8080/alice/', 'http://127.0.0.1:8080/alice'],
+])('adds https:// only without a scheme: %s', async (value, expected) => {
+  const f = fixture({ development: 'loopback-http' });
+  cleanups.push(() => f.runtime.dispose());
+  render(
+    <SempodsProvider runtime={f.runtime}>
+      <AppAccess appName="Shopping" />
+    </SempodsProvider>,
+  );
+  const input = await screen.findByLabelText<HTMLInputElement>('Pod address');
+  fireEvent.change(input, { target: { value } });
+  await act(async () => fireEvent.submit(input.closest('form')!));
+  await waitFor(() => expect(f.navigate).toHaveBeenCalledTimes(1));
+  expect(f.runtime.getSnapshot()[0]!.podUrl).toBe(expected);
+  // The field keeps what the person typed.
+  expect(input.value).toBe(value);
+});
+
 it.each([
   'pod.example/alice?/',
   'pod.example/alice#/',
@@ -432,6 +454,9 @@ it.each([
   'pod.example/al ice/',
   'https://user@pod.example/alice/',
   'pod.example/notes/../alice/',
+  // #432: a scheme typo is no host with a port.
+  'http:8080/alice',
+  'https:8443/alice/',
 ])('keeps ambiguous Pod input rejected before requests: %s', async (value) => {
   const f = fixture();
   cleanups.push(() => f.runtime.dispose());

@@ -1884,7 +1884,8 @@ affected row, where it stays until resolved.
 - **Manage saved Pods**, inside the dropdown, separates removal from sign-in.
   **Remove from this device** deletes the address and local session record,
   never Pod data. Errors and guarded leave decisions stay with the SDK.
-- Input may omit `https://`; surrounding whitespace and one trailing slash are
+- Input may omit `https://`, also before a host with a port
+  (`pod.example:8443/alice`); surrounding whitespace and one trailing slash are
   removed, other noncanonical input is rejected. Configured URLs must be
   canonical. Enter `http://127.0.0.1:…` explicitly for local HTTP.
 - The small help button reveals `controls.podHint` and `controls.loginHint`;

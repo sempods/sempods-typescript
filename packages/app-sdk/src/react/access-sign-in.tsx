@@ -8,10 +8,18 @@ import type { ConnectionsProps } from './access.js';
 import type { Connection } from '../runtime/types.js';
 import { defaultPod } from './access-presentation.js';
 
-/** Presentation convenience only; canonical/security validation stays in the runtime. */
+/**
+ * Presentation convenience only; canonical/security validation stays in the
+ * runtime. A host with a port (`pod.example:8443/alice`, `localhost:8090`) is
+ * no scheme: it gets `https://` too. Other `name:` text keeps its scheme, so
+ * `http://127.0.0.1:…` stays explicit and anything else, such as the typo
+ * `http:8080/alice`, is rejected there.
+ */
 export function enteredPod(value: string) {
   const text = value.trim().replace(/\/$/, '');
-  return /^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`;
+  return /^(?:https?:|[a-z][a-z\d+.-]*:(?!\d+(?:[/?#]|$)))/i.test(text)
+    ? text
+    : `https://${text}`;
 }
 
 /**
