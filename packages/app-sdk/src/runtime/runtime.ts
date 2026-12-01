@@ -2965,8 +2965,13 @@ export function createBrowserRuntime(
       const location = new URL(
         (options.location ?? (() => window.location.href))(),
       );
-      if (location.origin !== redirect!.origin)
+      if (location.origin !== redirect!.origin) {
+        // Reloading never helps: name both origins for the developer (#433).
+        console.warn(
+          `[@sempods/app-sdk] This app is set up for ${redirect!.origin}, not for ${location.origin}.`,
+        );
         throw new RuntimeError('configuration');
+      }
       callback = location.pathname === redirect!.pathname;
       locks =
         options.locks === undefined

@@ -32,6 +32,10 @@ const report = await runtime.initialize();
 
 // Call from the host's sign-in button after startup.
 async function signIn(podUrl: string) {
+  // Another origin than redirectUri; a failed callback keeps durable storage.
+  if (report.problem === 'configuration' && report.storage === 'unavailable') {
+    throw new Error('Open this app at the address it is set up for.');
+  }
   if (report.storage === 'busy') {
     throw new Error('Close the other tab, then reload this page.');
   }
@@ -84,7 +88,10 @@ The report separates interaction (`none`, `completed`, `cancelled`, `failed`)
 from storage (`durable`, `unavailable`, `busy`). Interaction describes the
 returning sign-in only: without a callback it stays `none`, also when storage
 or coordination fails or the runtime was already disposed. A rejected callback
-can coexist with other restored active connections.
+can coexist with other restored active connections. A page on another origin
+than `redirectUri` stops before the store opens: `storage` stays `unavailable`
+with `problem: 'configuration'`, reloading does not help, and a console warning
+names both origins.
 
 When the provider answers a first sign-in's stored attempt with an OAuth
 error, the runtime consumes that attempt, ends its connection with the classified

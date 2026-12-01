@@ -172,7 +172,9 @@ export interface StartupReport {
    * `durable` when the session store opened, also beside the app's other
    * tabs, which share it; `busy` when another tab holds the lease alone (a
    * store without `watch`, or a tab of an SDK before 0.9.0); `unavailable`
-   * without durable storage or Web Locks.
+   * without durable storage or Web Locks, and when startup stopped before
+   * opening the store: with `problem: 'configuration'`, the page is not on
+   * the origin of the identity's `redirectUri`.
    */
   readonly storage: 'durable' | 'unavailable' | 'busy';
   /**

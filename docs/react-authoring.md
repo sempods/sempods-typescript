@@ -1424,7 +1424,9 @@ not a failure. A `ready` source with no hits is a successful empty answer.
   in one editable chooser, with saved-address management in its dropdown
   (see [sign-in](#sign-in-and-pod-addresses)); a failed or cancelled callback
   names its cause there. A startup failure or a tab beside one that holds the session alone (`busy`) offer **Reload**,
-  unavailable session storage only explains; a sign-out or forget that could
+  unavailable session storage only explains. An app opened on another origin
+  than its `redirectUri` says so (`controls.wrongAddress`) without **Reload**;
+  the console names both origins. A sign-out or forget that could
   not be saved offers **Try again** and never a sign-in. With `settings`, a
   corner button opens the app's own settings above it, for every reason.
 - **The Context surface**, while the active connection is usable and a flow
@@ -1717,6 +1719,11 @@ function Access({ open, onClose }: { open: boolean; onClose: () => void }) {
   is `retryRestore(id)` for `unreachable` (not guarded) and `disconnect(id)` for
   `sign-out-failed` (it forgets too when the person asked to); `forget` is
   `forget(id)`; `reload` reloads the page.
+- `startup-failed` without a `startupError` and without actions is an app
+  opened on another origin than its `redirectUri`
+  (`startup.problem === 'configuration'` with `storage: 'unavailable'`):
+  show `controls.wrongAddress` rather than `error(startupError)`; reloading
+  does not help.
 - **Drafts behind the gate:** the content stays mounted, so a draft stays in
   memory, but it cannot be viewed or copied while the gate shows. Signing in
   navigates to the Pod; the leave confirmation asks first, and declining keeps
@@ -1884,7 +1891,8 @@ affected row, where it stays until resolved.
 - **Manage saved Pods**, inside the dropdown, separates removal from sign-in.
   **Remove from this device** deletes the address and local session record,
   never Pod data. Errors and guarded leave decisions stay with the SDK.
-- Input may omit `https://`; surrounding whitespace and one trailing slash are
+- Input may omit `https://`, also before a host with a port
+  (`pod.example:8443/alice`); surrounding whitespace and one trailing slash are
   removed, other noncanonical input is rejected. Configured URLs must be
   canonical. Enter `http://127.0.0.1:…` explicitly for local HTTP.
 - The small help button reveals `controls.podHint` and `controls.loginHint`;
@@ -1901,7 +1909,10 @@ affected row, where it stays until resolved.
   shows the consent page ([changing sharing](#changing-what-the-app-may-access)).
 - `podAddress="hidden"` works only while exactly one Pod is permitted, also
   when signing in again. A `podNames` name remains; without one no Pod line
-  shows and duplicate saved connections are numbered. With several or
+  shows and duplicate saved connections are numbered. The sign-in then has no
+  **Manage saved Pods**: its main action covers that Pod, a session there
+  also offers **Sign out**, and once the app is usable, management
+  (`AppAccess` with `open`) shows the address and removes a saved Pod. With several or
   unrestricted Pods (including a preset without `allowedPods`) the address
   stays, as does management's and **Full addresses**. A custom
   `components.Connections` receives this presentation preference; a replacement
@@ -2166,6 +2177,9 @@ access loss and toggling keep mounted content and drafts.
   `messages={{ errors: { catalogue: () => '…' } }}` override single texts and
   retranslate in place; other codes keep defaults, so new SDK codes need no
   change.
+- Texts added after a minor release, such as `controls.wrongAddress` (0.9.1,
+  an app opened on another origin), are optional in the type: `createLocale`
+  fills them, so a complete custom catalogue keeps compiling.
 - The provider does not touch the page: set `document.documentElement.lang`
   to `useSdkLocale().language` so screen readers pronounce the app in its
   language, and with `@sempods/app-ui` wrap the content in its `I18nProvider`
