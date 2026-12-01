@@ -5,6 +5,7 @@
  * requested keys and drop the others. Driven by a memory Pod (#435).
  */
 import { webcrypto } from 'node:crypto';
+import { Activity, StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import type { SparqlTerm } from '@sempods/client-sdk';
@@ -339,4 +340,89 @@ it('the active-Pod form requires the provider', () => {
     return null;
   }
   expect(() => render(<Active />)).toThrow('SempodsProvider is required.');
+});
+
+it('reads each key once after an Activity hides and shows it again, and leaks no loader', async () => {
+  const s = store();
+  const view = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <Counts pod={s.pod} keys={['a']} />
+    </Activity>
+  );
+  const { rerender, unmount } = render(view('visible'));
+  await waitFor(() => expect(s.keys()).toEqual(['a']));
+  await s.answer('a');
+  rerender(view('hidden'));
+  rerender(view('visible'));
+  await waitFor(() => expect(s.keys()).toEqual(['a', 'a']));
+  // Nothing else is sent: no loader of the disposed store read again.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(s.keys()).toEqual(['a', 'a']);
+  // The read of the new store, still open, stops with the unmount.
+  unmount();
+  expect(s.sent[1]!.signal.aborted).toBe(true);
+});
+
+it('reads each key once in StrictMode', async () => {
+  const s = store();
+  render(
+    <StrictMode>
+      <Counts pod={s.pod} keys={['a', 'b']} />
+    </StrictMode>,
+  );
+  await waitFor(() => expect(s.keys().sort()).toEqual(['a', 'b']));
+  await s.answer('a');
+  await s.answer('b');
+  expect(shown('a')).toBe('a!');
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(s.keys()).toHaveLength(2);
+});
+
+it('a key withdrawn by lost access and then hidden does not read when access is back', async () => {
+  const s = store();
+  const { rerender } = render(<Counts pod={s.pod} keys={['a', 'b']} />);
+  await waitFor(() => expect(s.keys()).toHaveLength(2));
+  await s.answer('a');
+  await s.answer('b');
+  act(() => s.pod.setReadable(false));
+  expect(shown('a')).toBe('unavailable');
+  rerender(<Counts pod={s.pod} keys={['b']} />);
+  act(() => s.pod.setReadable(true));
+  await waitFor(() => expect(s.keys()).toEqual(['a', 'b', 'b']));
+  await s.answer('b');
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(s.keys()).toEqual(['a', 'b', 'b']);
+  expect(stateOf('a')).toBe('none');
+});
+
+it('a changed priority moves the requested keys’ waiting reads ahead in place', async () => {
+  const s = store({ podReadLimit: { perPod: 1 } });
+  void s.pod.sparql.select('SELECT * {} # busy');
+  void s.pod.sparql.select('SELECT * {} # z');
+  const { rerender } = render(<Counts pod={s.pod} keys={['x']} />);
+  await waitFor(() => expect(s.keys()).toEqual(['busy']));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+  rerender(
+    <Counts pod={s.pod} keys={['x']} options={{ priority: 'current' }} />,
+  );
+  await s.answer('busy');
+  await waitFor(() => expect(s.keys()).toEqual(['busy', 'x']));
+  await s.answer('x');
+  await waitFor(() => expect(s.keys()).toEqual(['busy', 'x', 'z']));
+  await s.answer('z');
+});
+
+it('a smaller keep drops kept keys at once', async () => {
+  const s = store();
+  const { rerender } = render(
+    <Counts pod={s.pod} keys={['a', 'b']} options={{ keep: 5 }} />,
+  );
+  await waitFor(() => expect(s.keys()).toHaveLength(2));
+  await s.answer('a');
+  await s.answer('b');
+  rerender(<Counts pod={s.pod} keys={[]} options={{ keep: 5 }} />);
+  expect(stateOf('a')).toBe('ready');
+  rerender(<Counts pod={s.pod} keys={[]} options={{ keep: 0 }} />);
+  expect(stateOf('a')).toBe('none');
+  expect(stateOf('b')).toBe('none');
 });

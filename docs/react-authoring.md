@@ -1414,11 +1414,12 @@ const counts = usePodLoads(
   on at normal priority, in place, and its result is kept; when the key
   returns, it shows its last state at once without reading again.
 - `keep` (default 50) bounds the settled keys no longer shown; the ones shown
-  longest ago go first. A running read is never dropped, so nothing is
-  aborted. A dropped key reads again when it returns.
+  longest ago go first. `keep` never drops a running read, so it aborts
+  nothing. A dropped key is `undefined` and reads again when it returns.
 - Changed grants refresh the shown keys (ready ones, and failed ones once, as
-  `usePodLoad`) and drop the others, whose results belong to the old grants.
-  Lost read access withdraws every key; when it is back, only the shown keys
+  `usePodLoad`) and drop the others, also while they run, since their
+  results belong to the old grants. Lost read access withdraws the shown keys
+  (`unavailable`) and drops the others; when it is back, only the shown keys
   read. A new handle starts every key fresh, and unmount stops them all.
 - `state(key)` is `loading` at least for a shown key, the last state for a
   kept one and `undefined` for any other. `reload(key)` reads one key;

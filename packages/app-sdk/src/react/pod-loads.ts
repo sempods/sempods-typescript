@@ -84,6 +84,8 @@ interface Store<T> {
   tick: number;
   keep: number;
   readonly listeners: Set<() => void>;
+  /** Set by `dispose`: an effect that runs again later must not use it. */
+  disposed: boolean;
   dispose(): void;
 }
 
@@ -93,9 +95,10 @@ interface Store<T> {
  * result and is not aborted (a cancelled query keeps running on the Pod); its
  * priority falls back to normal in place, and a returning key shows its last
  * state at once without reading again. Changed grants refresh the requested
- * keys (ready and failed ones, as `usePodLoad`) and drop the others, whose
- * results belong to the old grants; so does lost read access. A new handle
- * starts every key fresh. The latest committed `read` is used, so an inline
+ * keys (ready and failed ones, as `usePodLoad`) and drop the others, also
+ * while they run, since their results belong to the old grants; lost read
+ * access drops them too, and a dropped key is `undefined` until it is
+ * requested again. A new handle starts every key fresh. The latest committed `read` is used, so an inline
  * callback never loops. There is no `cancel`: unmount disposes every loader.
  */
 export function usePodLoads<T>(
@@ -160,10 +163,18 @@ export function usePodLoads<T>(
     setStore(next);
     return () => next.dispose();
   }, [pod]);
-  const own = store?.pod === pod ? store : null;
+  // A store whose effect was cleaned up (Activity, Fast Refresh, a quick
+  // handle change) is gone even before its successor renders.
+  const own = store && !store.disposed && store.pod === pod ? store : null;
+  // A changed priority reaches waiting reads before descendants' effects.
+  useInsertionEffect(() => {
+    if (!own) return;
+    for (const entry of own.entries.values())
+      if (entry.requested) entry.loader.setPriority(priority);
+  }, [own, priority]);
 
   useEffect(() => {
-    if (!own) return;
+    if (!own || own.disposed) return;
     own.keep = Math.max(0, Math.trunc(keep) || 0);
     const now = new Set<string>(JSON.parse(wantedKey) as string[]);
     requested.current = now;
@@ -172,6 +183,12 @@ export function usePodLoads<T>(
       if (!now.has(key) && entry.requested) {
         entry.requested = false;
         entry.loader.setPriority(undefined);
+        // Withdrawn data is nothing to keep, and its loader would read for
+        // a hidden key once access is back.
+        if (entry.loader.getSnapshot().kind === 'unavailable') {
+          entry.loader.dispose();
+          own.entries.delete(key);
+        }
       }
     for (const key of now) {
       const known = own.entries.get(key);
@@ -259,7 +276,9 @@ function createStore<T>(pod: BoundPod, options: LoaderOptions): Store<T> {
     tick: 0,
     keep: DEFAULT_KEEP,
     listeners: new Set(),
+    disposed: false,
     dispose() {
+      store.disposed = true;
       unsubscribe();
       for (const entry of store.entries.values()) entry.loader.dispose();
       store.entries.clear();
@@ -269,12 +288,18 @@ function createStore<T>(pod: BoundPod, options: LoaderOptions): Store<T> {
   };
   const unsubscribe = pod.subscribe(() => {
     const now = pod.getSnapshot();
-    if (now.revision !== before.revision || !now.read || !now.current)
-      for (const [key, entry] of store.entries)
-        if (!entry.requested) {
-          entry.loader.dispose();
-          store.entries.delete(key);
-        }
+    const changed =
+      now.revision !== before.revision || !now.read || !now.current;
+    // Keys no longer requested go on changed grants and lost access, and a
+    // withdrawn one also when access is back: none reads for a hidden key.
+    for (const [key, entry] of store.entries)
+      if (
+        !entry.requested &&
+        (changed || entry.loader.getSnapshot().kind === 'unavailable')
+      ) {
+        entry.loader.dispose();
+        store.entries.delete(key);
+      }
     before = now;
     for (const listener of [...fanOut]) listener();
     store.version++;
