@@ -190,6 +190,7 @@ The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
 | [Write rows of several Pods](#rows-of-several-connected-pods)                     | `useContextUpdate`, `useContextEditor` with `connection` (React)           | The connection each row was read from                                        |
 | [Read arbitrary resources](#read-arbitrary-resources)                             | `useLoad` (React)                                                          | A `ViewRead`; `key` for its inputs                                           |
 | [Read each connection's Pod](#reads-per-connection)                               | `usePodLoad(pod, read)` + `LoadNotice` (React)                             | A `runtime.bindPod(id)` handle per connection; one component each            |
+| [Many keyed reads at once](#many-keyed-reads-at-once)                             | `usePodLoads` (React)                                                      | The keys shown now; `(pod, key, signal) => read`; `priority`, `keep`         |
 | [Demo or test without a Pod](local-testing.md#demo-modes-and-tests-without-a-pod) | `createMemoryPod` (testing), `usePodLoad(pod, read)` (React)               | A `query` over the app's own store; no provider needed                       |
 | [Custom connection controls](#custom-layouts-without-appaccess)                   | `useApp`, `useAppState`, `useConnections` (React)                          | Guarded actions only                                                         |
 
@@ -1389,6 +1390,43 @@ otherwise `previous` when present:
 "Nothing could be searched" means at least one source, and every source is
 `failed`. No sources, or only `loading`, `cancelled` or `unavailable` ones, is
 not a failure. A `ready` source with no hits is a successful empty answer.
+
+### Many keyed reads at once
+
+Some screens show many reads of one kind that come and go, such as one
+`COUNT` per chosen filter value. `usePodLoads(keys, read, options)` keeps one
+loader per key, with the rules of `usePodLoad`; the explicit form
+`usePodLoads(pod, keys, read, options)` takes a handle, as `usePodLoad(pod, …)`
+does, and needs no provider. `keys` are the keys the screen shows now:
+
+```tsx
+// countPeople(pod, restriction, signal) is your COUNT query.
+const counts = usePodLoads(
+  restrictions,
+  (pod, restriction, signal) => countPeople(pod, restriction, signal),
+  { priority: 'current', retain: true, retry: { transient: 1 } },
+);
+// counts.state(key), counts.data(key); counts.reload(key) for a retry button.
+```
+
+- A key that leaves `keys` is not aborted: cancelling would not stop the
+  Pod's work, and toggling a filter back would start it again. Its read goes
+  on at normal priority, in place, and its result is kept; when the key
+  returns, it shows its last state at once without reading again.
+- `keep` (default 50) bounds the settled keys no longer shown; the ones shown
+  longest ago go first. A running read is never dropped, so nothing is
+  aborted. A dropped key reads again when it returns.
+- Changed grants refresh the shown keys (ready ones, and failed ones once, as
+  `usePodLoad`) and drop the others, whose results belong to the old grants.
+  Lost read access withdraws every key; when it is back, only the shown keys
+  read. A new handle starts every key fresh, and unmount stops them all.
+- `state(key)` is `loading` at least for a shown key, the last state for a
+  kept one and `undefined` for any other. `reload(key)` reads one key;
+  `reload()` reads every shown key whose read is not running, refused ones
+  included, so call it from a button, not a timer. There is no `cancel`.
+- A read that needs another's result, such as counts that need each space's
+  readers, is two hooks: the app passes the first one's data into the
+  second's keys or read.
 
 ## Part 4: Customizing
 

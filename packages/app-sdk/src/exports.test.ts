@@ -64,6 +64,7 @@ it.each([
       'usePodContexts',
       'usePodList',
       'usePodLoad',
+      'usePodLoads',
       'useResourceEditor',
       'useSdkLocale',
       'useSelection',
