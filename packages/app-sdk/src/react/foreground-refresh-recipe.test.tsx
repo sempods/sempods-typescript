@@ -210,3 +210,58 @@ it('keeps retained data on screen while a real loader refreshes, and reads once 
   expect(seen.at(-1)).toEqual({ kind: 'ready', data: 'two' });
   loader.dispose();
 });
+
+it('uses the current state: a load that turned into a refusal is not asked again', () => {
+  const l = load();
+  const { rerender } = render(<Refresh load={l} />);
+  rerender(
+    <Refresh
+      load={{
+        ...l,
+        state: { kind: 'failed', error: { kind: 'refused', status: 403 } },
+      }}
+    />,
+  );
+  show('visible');
+  restore();
+  expect(l.reload).not.toHaveBeenCalled();
+});
+
+it('mounted hidden, it starts no timer and a restore into a hidden tab reads nothing', () => {
+  visibility = 'hidden';
+  const l = load();
+  render(<Refresh load={l} interval={1000} />);
+  expect(vi.getTimerCount()).toBe(0);
+  restore();
+  act(() => void vi.advanceTimersByTime(10_000));
+  expect(l.reload).not.toHaveBeenCalled();
+});
+
+it('a restore restarts the interval from the return', async () => {
+  const l = load();
+  render(<Refresh load={l} interval={60_000} />);
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  restore();
+  expect(l.reload).toHaveBeenCalledTimes(1);
+  await l.settle();
+  await act(() => vi.advanceTimersByTimeAsync(59_999));
+  expect(l.reload).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(l.reload).toHaveBeenCalledTimes(2);
+});
+
+it('frequent renders with a new callback neither restart the interval nor read twice', async () => {
+  const l = load();
+  const { rerender } = render(<Refresh load={l} interval={60_000} />);
+  for (let i = 0; i < 6; i++) {
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    // An unstable reload, as `{ state, reload: () => feed.reload() }`.
+    rerender(
+      <Refresh
+        load={{ state: l.state, reload: () => l.reload() }}
+        interval={60_000}
+      />,
+    );
+  }
+  expect(l.reload).toHaveBeenCalledTimes(1);
+});
