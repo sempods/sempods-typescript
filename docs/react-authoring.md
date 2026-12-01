@@ -674,6 +674,8 @@ example `remove`). SDK texts and formats: [messages and language](#messages-and-
   [task-with-note recipe](../examples/todo/recipes/task-with-note.tsx). There is
   no transaction across Contexts; each part reports its own outcome.
 - **Pod overview with edits:** [editing an overview row](#editing-an-overview-row).
+- **Combined overview with an area filter:**
+  [a view-only area filter](#a-view-only-area-filter).
 
 ### Apps that switch Contexts
 
@@ -1161,6 +1163,43 @@ rows.map((item) => {
   describes, stopping at the first result that is not `removed`.
 - Use one form per resource. A row with `connection` and the same row
   without it have separate lanes.
+
+### A view-only area filter
+
+A combined overview, such as one task queue across connected Pods, can offer
+a header choice of **All areas** or one readable Context, applied to every
+list of the view. The [area-filter recipe](../examples/todo/recipes/area-filter.tsx)
+composes it from `useContextSources`, `SourceBadge` and the row commands
+above:
+
+- **The filter only filters.** It is the app's own state (`'all'` or a Pod
+  address and Context IRI), starting on All. It never calls `select`,
+  `selectTarget` or `selectContext`, so the SDK's selected Context, the write
+  target, stays as it is until an operation needs one. Use
+  `contextSelection="on-demand"`.
+- **Options come from the catalogues**, `sources.pods` and `sources.choices`,
+  not from the rows: empty and read-only Contexts are listed too, grouped by
+  Pod, and every option reads `source.text`, so equal labels on two Pods
+  read apart. Mark read-only ones as `ContextSwitch` does.
+- **One predicate** narrows every list, its counts and its bulk action to
+  the visible rows: a row is visible when `sources.of(row)` is the chosen
+  source. A bulk action captures only visible rows (see
+  [several rows from one decision](#several-rows-from-one-decision)); pass
+  the visible rows to `UnresolvedNotices` so hidden rows keep their notices.
+- **A read-only area** stays a usable filter: its rows show, and
+  `row.canMutate` disables their actions.
+- **A filtered area that goes away** (access lost, Pod signed out) returns
+  the view to All with a status line, never to another area.
+- **Links** name a task's source exactly (Pod address, Context IRI, task
+  IRI) and resolve only to that source among the connected Pods; a Pod that
+  is not connected or a Context it does not list is said so.
+- **Creating** asks for a concrete writable destination: the filtered area
+  when it is writable, else a "Save in" choice among writable, selectable
+  sources, never an implicit fallback. On the active connection,
+  `useCreation` with `context` creates there and leaves the selection alone.
+  On another connection, `useApp().selectTarget(source)` first makes that
+  Pod and Context the active target, guarded, with at most one question:
+  creating is the operation that moves the write target.
 
 ### Several rows from one decision
 
