@@ -490,7 +490,8 @@ it('shows the value again when it stays on a foreign entry', async () => {
 it.each([
   ['an array and an object', { at: [1] }, { at: { 0: 1 } }],
   ['other keys', { a: 1, b: undefined }, { a: 1, c: undefined }],
-  ['two dates', { at: new Date(0) }, { at: new Date(1) }],
+  // Values that are not JSON-like equal only themselves.
+  ['two equal dates', { at: new Date(0) }, { at: new Date(0) }],
 ])('tells values apart by content: %s', (_, first, second) => {
   render(<Frame />);
   act(() => nav.go({ page: 'task' }, { state: first }));
@@ -499,13 +500,15 @@ it.each([
   expect(history.length).toBe(length + 1);
 });
 
-it('counts no entry for a value the browser cannot copy', () => {
+it('throws for a value the browser cannot copy before asking or counting', () => {
   render(<Frame />);
   act(() => nav.go({ page: 'list' }));
   const at = state().position!;
+  navigate.mockClear();
   expect(() =>
     act(() => nav.go({ page: 'task' }, { state: { save() {} } })),
   ).toThrow();
+  expect(navigate).not.toHaveBeenCalled();
   act(() => nav.go({ page: 'task' }));
   expect(state()).toEqual({ position: at + 1, from: at });
 });

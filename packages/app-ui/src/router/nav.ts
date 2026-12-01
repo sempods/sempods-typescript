@@ -52,8 +52,10 @@ export interface NavGoOptions {
    * independent of it. It must be JSON-like data (plain objects, arrays,
    * strings, numbers, booleans, `null`): the browser keeps a copy with the
    * session history, and the router compares values by their content. Other
-   * values compare equal only to themselves, so Back onto their entry always
-   * asks; a value the browser cannot copy, such as a function, throws.
+   * values, such as a `Date`, equal only themselves, so every return to their
+   * entry is a move under the leave policy and gives a new `nav`. A value the
+   * browser cannot copy, such as a function, makes `go` throw before it asks
+   * or moves.
    * Omitted, the entry has none, also with `replace`.
    */
   readonly state?: unknown;
@@ -379,12 +381,14 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
       const app = options?.state;
       const s = current();
       if (url === s.shown && same(app, s.state)) return;
+      // The SDK's navigate is asynchronous: a value the browser cannot copy
+      // fails here, before anyone is asked about leaving.
+      if (app !== undefined) structuredClone(app);
       void navigate(() => {
         if (options?.replace) history.replaceState(stamp(s, app), '', own(url));
         else {
           const position = s.position + 1;
-          // A value the browser cannot copy throws here, before the router
-          // counts the entry.
+          // Counted only once the browser has the entry.
           history.pushState(
             {
               position,

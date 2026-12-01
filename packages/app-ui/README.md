@@ -2042,9 +2042,9 @@ screen, the draft and the history.
 
 Call `useNav` once, in the app's frame inside `SempodsProvider`, with a
 module-level address model, and pass `nav` down: it changes only with the
-place or the shown entry's value. While the SDK asks about a Back or Forward, further history moves
-start no second question; the answer applies to where the browser is when it
-comes. Leaving the document (Back past its first entry, reload, closing the
+place or the shown entry's value. While the SDK asks about a Back or Forward,
+further history moves start no second question; the answer applies to where
+the browser is when it comes. Leaving the document (Back past its first entry, reload, closing the
 tab) is not a router move: the SDK's `beforeunload` prompt covers it.
 
 ### One address, several contexts
@@ -2074,13 +2074,14 @@ const edition = editionOf(nav.state) ?? latestEdition(id);
   the SDK's `navigate` too, so an unsaved edit asks first; staying keeps the
   shown entry and its value. A link to the shown address keeps both.
 - `nav.state` is `undefined` on a direct entry, after `go` without `state`
-  and on an entry written outside the router. Validate it before use: an
-  entry can hold a value from an earlier version of the app.
+  and on an entry written outside the router at another address. Validate it
+  before use: an entry can hold a value from an earlier version of the app.
 - Keep the value small, JSON-like data: the browser stores a copy with the
   session history, also across reloads, so it holds no secrets or Pod data.
-  Other values, such as a `Date`, equal only themselves, so Back onto their
-  entry always asks; a value the browser cannot copy, such as a function,
-  makes `go` throw.
+  Other values, such as a `Date`, equal only themselves, so every return to
+  their entry is a move under the leave policy and gives a new `nav`; a value
+  the browser cannot copy, such as a function, makes `go` throw before it
+  asks or moves.
 
 An address model with a resource route (`tasks/<id>`), its action route
 (`tasks/<id>/postpone`), a literal route for the menu (`list`), a creation
