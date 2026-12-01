@@ -6,7 +6,8 @@
 // explicit not-found pages, a calendar-date chooser inside the editor fields.
 // With `?dialog=compact`, a task address opens the compact quick edit
 // instead of the task dialog. With `?workspace`, the screen is the README's
-// workspace with its nonmodal filter panel instead of the tasks. With
+// workspace with its nonmodal filter panel instead of the tasks; with
+// `&notices` as well, the SDK's notification host shows beside it (#429). With
 // `?screen=search`, the page is a search bar with suggestions (SuggestField)
 // whose results the checks set through `window.searchGate`, as an app's
 // search would, with a photo or a type icon per suggestion and a notice
@@ -121,6 +122,7 @@ import { checkTheme, readTheme } from '@sempods/app-ui/theme-check';
 import { TaskDialog, taskFields } from './task-dialog';
 import { QuickEdit } from './quick-edit';
 import { Workspace } from './workspace';
+import { WorkspaceNotices } from './workspace-notices';
 import { ViewTabs } from './view-tabs';
 import { ViewStrip } from './view-strip';
 import { ConfirmDialog } from './confirm-dialog';
@@ -278,6 +280,7 @@ const language =
     : 'en';
 const compact = settings.get('dialog') === 'compact';
 const workspace = settings.has('workspace');
+const workspaceNotices = workspace && settings.has('notices');
 const search = settings.get('screen') === 'search';
 const addressBar = search && settings.get('mode') === 'address';
 const gateSettings = settings.get('screen') === 'gate-settings';
@@ -576,6 +579,7 @@ function Frame({
       {workspace ? (
         header && (
           <div className="gate-workspace">
+            {workspaceNotices && <WorkspaceNotices />}
             <Workspace />
             {/* After the panel in the tab order, so leaving it forward lands
                 in the page, not in the browser's own controls, where

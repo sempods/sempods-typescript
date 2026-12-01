@@ -1823,8 +1823,9 @@ export function Shell() {
   information never pushes a pending action out of reach. It is fixed at the
   bottom of the viewport, outside the document flow, above the safe area and
   above every element marked `data-sempods-notices-avoid`, such as a composer
-  at the bottom. It stays inside the visual viewport, its sides included, when
-  a pinch zoom or a keyboard shrinks only that one, and above avoided elements
+  at the bottom (app-ui's `WorkspacePanel` marks its phone layout itself).
+  It stays inside the visual viewport, its sides included, when a pinch zoom
+  or a keyboard shrinks only that one, and above avoided elements
   the app keeps at its visible bottom, also when one moves through its style
   or a class. `--sempods-notices-offset` adds a fixed distance. It never takes
   the focus. Each event is announced once through its own live region (errors
