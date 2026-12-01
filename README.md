@@ -66,8 +66,9 @@ Automated checks cover installed packages and browser fixtures. Live-Pod,
 installed-device and independent app-author validation are separate evidence;
 see [development checks](docs/development.md).
 
-For 0.9.0, see the [release notes](docs/releases/0.9.0.md) and
-[upgrade instructions](docs/migration.md#from-080-to-090).
+For 0.9.1, see the [release notes](docs/releases/0.9.1.md) and
+[upgrade instructions](docs/migration.md#from-090-to-091); the
+[0.9.0 release notes](docs/releases/0.9.0.md) describe the minor version.
 
 ## Supported environments
 

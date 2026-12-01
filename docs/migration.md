@@ -4,6 +4,29 @@ Use this guide when moving an older frontend onto app-sdk, changing a deployment
 identity or updating a preview SDK. It describes a deliberate migration, not an
 automatic conversion of legacy app data or stored credentials.
 
+## From 0.9.0 to 0.9.1
+
+Upgrade all three packages to 0.9.1 together. The patch changes no API an app
+calls; the [0.9.1 release notes](releases/0.9.1.md) list the fixes. Check
+three cases:
+
+- **Own messages or an own gate.** An app that passes complete `UiMessages`
+  instead of `createLocale` can add `controls.wrongAddress`; without it, the
+  gate shows `controls.failure` when the app runs on another origin than its
+  `redirectUri`. A custom gate that renders `error(startupError)` for
+  `startup-failed` should show `controls.wrongAddress` when `startupError` is
+  missing, and offer no **Reload** then.
+- **A nested native checkbox in an SDK surface.** The SDK's 44px label
+  target now applies only when the native checkbox or radio button is the
+  label's direct child. Keep it a direct child, as in the
+  [authoring guide](react-authoring.md), or give the label its own target.
+- **Workarounds downstream.** Rules an app added for the fixed problems can
+  go: a coarse-pointer `transition: none` on the dropdown popup, a
+  `data-sempods-notices-avoid` stand-in for the phone `WorkspacePanel`,
+  `box-sizing` on the Markdown writer, `min-w-5`/`min-h-5` on the kit
+  `Checkbox` in `ResourceEditor`, and signing out with `forget` instead of
+  `disconnect` to hide the address with `podAddress="hidden"`.
+
 ## From 0.8.0 to 0.9.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to
