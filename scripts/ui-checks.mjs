@@ -10962,6 +10962,204 @@ async function markdown({ browser, origin, engine }) {
     }
   }
 
+  // `fill` (#439): in a form of fixed height, the field takes what the
+  // title and the footer leave, in every presentation, and its text scrolls
+  // inside it: the rich text with its toolbar standing, the Markdown source
+  // with the preview beside it at the same height, and the rendered text,
+  // which then takes the focus. Typing at the end of a long text scrolls
+  // the text, not the form.
+  for (const [width, height] of [
+    [1280, 800],
+    [375, 740],
+  ]) {
+    const { context, page, errors } = await newPage(browser, {
+      viewport: { width, height },
+    });
+    const measure = () =>
+      page.evaluate(() => {
+        const rect = (el) => {
+          if (!el) return null;
+          const b = el.getBoundingClientRect();
+          return [b.left, b.top, b.right, b.bottom].map(
+            (n) => Math.round(n * 2) / 2,
+          );
+        };
+        const scrolls = (el) =>
+          el && {
+            more: el.scrollHeight > el.clientHeight + 1,
+            top: el.scrollTop,
+            tab: el.getAttribute('tabindex'),
+          };
+        const form = document.querySelector('form[aria-label=Fill]');
+        const field = form.querySelector('[data-slot=markdown-field]');
+        const editor = field.querySelector('[contenteditable=true]');
+        const textarea = field.querySelector('textarea');
+        const preview = field.querySelector(
+          '[role=region][aria-label=Preview]',
+        );
+        const reader = field.querySelector(':scope > [role=region]');
+        const writer = editor ?? textarea;
+        let clip = writer?.parentElement;
+        while (clip && getComputedStyle(clip).overflow !== 'hidden')
+          clip = clip.parentElement;
+        const selection = window.getSelection();
+        const caret =
+          editor &&
+          selection.rangeCount &&
+          editor.contains(selection.anchorNode)
+            ? selection.getRangeAt(0).getBoundingClientRect()
+            : null;
+        return {
+          overflow: form.scrollHeight - form.clientHeight,
+          page: document.documentElement.scrollHeight - innerHeight,
+          form: rect(form),
+          field: rect(field),
+          footer: rect(form.querySelector('footer')),
+          toolbar: rect(field.querySelector('[role=toolbar]')),
+          toggle: rect(field.querySelector('button')),
+          editor: rect(editor),
+          textarea: rect(textarea),
+          preview: rect(preview),
+          reader: rect(reader),
+          clip: rect(clip),
+          scroll: {
+            editor: scrolls(editor),
+            textarea: scrolls(textarea),
+            preview: scrolls(preview),
+            reader: scrolls(reader),
+          },
+          caret: caret && [caret.top, caret.bottom],
+        };
+      });
+    /** The field fills the form between the title and the footer's gap. */
+    const fills = (m) =>
+      m.overflow <= 1 &&
+      m.page <= 1 &&
+      Math.abs(m.footer[1] - 16 - m.field[3]) <= 1 &&
+      m.footer[3] <= m.form[3] + 1 &&
+      m.field[3] - m.field[1] >= 192;
+    /** `inner` lies within `outer`, give or take half a pixel. */
+    const within = (inner, outer, by = 0) =>
+      inner[0] - by >= outer[0] - 0.5 &&
+      inner[1] - by >= outer[1] - 0.5 &&
+      inner[2] + by <= outer[2] + 0.5 &&
+      inner[3] + by <= outer[3] + 0.5;
+    try {
+      results.push(
+        await attemptOn(errors, `markdown-fill-empty-${width}`, async () => {
+          await page.goto(address('&fill&notes=empty'));
+          await toggle(page).waitFor();
+          await settle(page);
+          const m = await measure();
+          return { pass: fills(m), ...m };
+        }),
+      );
+      results.push(
+        await attemptOn(errors, `markdown-fill-read-${width}`, async () => {
+          await page.goto(address('&fill&notes=long'));
+          await toggle(page).waitFor();
+          await settle(page);
+          const reading = await measure();
+          const reader = notes(page).getByRole('region', { name: 'Notes' });
+          await reader.focus();
+          await page.keyboard.press('PageDown');
+          await settle(page);
+          const scrolled = await measure();
+          await toggle(page).click();
+          await inText(page);
+          await settle(page);
+          const writing = await measure();
+          return {
+            pass:
+              fills(reading) &&
+              reading.scroll.reader.more &&
+              reading.scroll.reader.tab === '0' &&
+              within(reading.reader, reading.field) &&
+              scrolled.scroll.reader.top > 0 &&
+              // Switching moves neither the field nor the footer.
+              fills(writing) &&
+              JSON.stringify(writing.field) === JSON.stringify(reading.field) &&
+              JSON.stringify(writing.footer) === JSON.stringify(reading.footer),
+            reading,
+            scrolled: scrolled.scroll.reader,
+            writing: { field: writing.field, footer: writing.footer },
+          };
+        }),
+      );
+      results.push(
+        await attemptOn(errors, `markdown-fill-rich-${width}`, async () => {
+          await page.goto(address('&fill&notes=long&write'));
+          await text(page).waitFor();
+          await settle(page);
+          const before = await measure();
+          // The caret to the text's end, then a word typed there.
+          await text(page).focus();
+          await text(page).evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            range.collapse(false);
+            window.getSelection().removeAllRanges();
+            window.getSelection().addRange(range);
+          });
+          await page.keyboard.type(' end');
+          await settle(page);
+          const after = await measure();
+          return {
+            pass:
+              fills(before) &&
+              before.scroll.editor.more &&
+              within(before.editor, before.field) &&
+              within(before.toolbar, before.field) &&
+              within(before.editor, before.clip, 3) &&
+              fills(after) &&
+              after.scroll.editor.top > 0 &&
+              JSON.stringify(after.toolbar) ===
+                JSON.stringify(before.toolbar) &&
+              JSON.stringify(after.footer) === JSON.stringify(before.footer) &&
+              after.caret !== null &&
+              after.caret[0] >= after.editor[1] - 0.5 &&
+              after.caret[1] <= after.editor[3] + 0.5,
+            before,
+            after,
+          };
+        }),
+      );
+      results.push(
+        await attemptOn(errors, `markdown-fill-source-${width}`, async () => {
+          await page.goto(address('&fill&notes=longsource&write'));
+          await text(page).waitFor();
+          await settle(page);
+          const m = await measure();
+          const wide = width >= 768;
+          const sameRows = (a, b) =>
+            Math.abs(a[1] - b[1]) <= 1 && Math.abs(a[3] - b[3]) <= 1;
+          return {
+            pass:
+              fills(m) &&
+              m.scroll.textarea.more &&
+              within(m.textarea, m.field) &&
+              // The text input reaches the field's end, less its clip.
+              m.field[3] - m.textarea[3] <= 5 &&
+              (wide
+                ? m.preview !== null &&
+                  sameRows(m.preview, m.textarea) &&
+                  m.scroll.preview.more &&
+                  m.scroll.preview.tab === '0'
+                : m.preview === null),
+            ...m,
+          };
+        }),
+      );
+    } finally {
+      results.push({
+        id: `markdown-fill-page-errors-${width}`,
+        pass: errors.length === 0,
+        errors,
+      });
+      await context.close();
+    }
+  }
+
   {
     const { context, page, errors } = await newPage(browser);
     try {

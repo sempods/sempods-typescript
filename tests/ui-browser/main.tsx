@@ -506,6 +506,7 @@ function App() {
           notes={markdownSettings.get('notes')}
           write={markdownSettings.has('write')}
           dialog={markdownSettings.has('dialog')}
+          fill={markdownSettings.has('fill')}
         />
       ) : gateSettings ? (
         <GateSettingsScreen settings={appSettings} />

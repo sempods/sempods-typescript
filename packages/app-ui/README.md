@@ -1880,6 +1880,20 @@ place, such as a task's details, uses `MarkdownView` with the same
 rendering. Texts follow the SDK provider's language (English or German);
 `labels` replaces any of them.
 
+**Filling the height.** By default the field grows with its text. With
+`fill` it takes the remaining height of a flex column instead, at least
+12rem (`min-h-48`, which `className` replaces), for a note that fills a
+form between its other fields and its actions. Its top row, with the
+formatting toolbar and the switch between reading and writing, stays in
+place; the rich text, the Markdown source, the preview beside it and the
+rendered text scroll inside the field, so the actions after it stay where
+they are. Each presentation fills the same height, so switching moves
+nothing around it. The column needs a bounded height, and every element
+between it and the field grows with it (`flex flex-auto flex-col`); in a
+column of unbounded height the field keeps its 12rem. The rendered text
+and the preview take the focus only while they have more to scroll, so
+the keyboard can scroll them in every browser.
+
 **Written as it reads.** A text of paragraphs, headings, bold, italic,
 strikethrough, web links and bulleted or numbered lists, which is what
 people without Markdown write, is written formatted, without Markdown's

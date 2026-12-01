@@ -55,6 +55,16 @@ export interface MarkdownFieldProps {
   readonly headingLevel?: MarkdownViewProps['headingLevel'];
   /** Replaces the field's own texts, which follow the SDK provider's language. */
   readonly labels?: Partial<MarkdownFieldLabels>;
+  /**
+   * Takes the remaining height of a flex column, such as a dialog's form,
+   * instead of growing with its text: at least 12rem (`min-h-48`, which
+   * `className` can replace). Its top row, with the formatting toolbar and
+   * the switch between reading and writing, stays in place while the text,
+   * the Markdown source, its preview beside it or the rendered text scroll
+   * inside the field. Each presentation fills the same height, so switching
+   * moves nothing around the field.
+   */
+  readonly fill?: boolean;
   readonly className?: string;
 }
 
@@ -76,6 +86,37 @@ const RichEditor = lazy<ComponentType<RichEditorProps>>(() =>
 
 /** The field's width from which the preview stands beside the source. */
 const WIDE_REM = 42;
+
+/**
+ * A box that scrolls its rendered text, with a focus ring when it takes the
+ * focus.
+ */
+const SCROLLS =
+  'min-h-0 overflow-y-auto rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
+
+/**
+ * Whether `element` has more to scroll than it shows: then it takes the
+ * focus, so the keyboard can scroll it in every browser. Measured again
+ * when it or its content changes size.
+ */
+function useScrollable(element: HTMLElement | null): boolean {
+  const [scrollable, setScrollable] = useState(false);
+  useLayoutEffect(() => {
+    if (!element) {
+      setScrollable(false);
+      return;
+    }
+    const measure = () =>
+      setScrollable(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => observer.disconnect();
+  }, [element]);
+  return scrollable;
+}
 
 /**
  * The rich editor's document for `value`, or `null` when the text holds
@@ -109,6 +150,7 @@ export function MarkdownField({
   placeholder,
   headingLevel,
   labels,
+  fill = false,
   className,
 }: MarkdownFieldProps) {
   const t = { ...useMarkdownTexts(), ...labels };
@@ -158,6 +200,11 @@ export function MarkdownField({
   }, []);
   // Where the rich editor's toolbar goes.
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  // Filling, the rendered text and the preview scroll on their own.
+  const [readerBox, setReaderBox] = useState<HTMLDivElement | null>(null);
+  const [previewBox, setPreviewBox] = useState<HTMLDivElement | null>(null);
+  const readerScrolls = useScrollable(readerBox);
+  const previewScrolls = useScrollable(previewBox);
 
   useLayoutEffect(() => {
     const target = moved.current;
@@ -215,7 +262,12 @@ export function MarkdownField({
       aria-label={label}
       data-slot="markdown-field"
       data-presentation={writing ? 'write' : 'read'}
-      className={cn('grid min-w-0', className)}
+      className={cn(
+        'grid min-w-0',
+        // Filling: the top row, then the text in the rest of the height.
+        fill && 'min-h-48 flex-[1_1_0] grid-rows-[auto_minmax(0,1fr)]',
+        className,
+      )}
     >
       <div className="flex min-h-11 items-start gap-1">
         {writing && rich ? (
@@ -251,9 +303,15 @@ export function MarkdownField({
           inert={!writing}
           style={{
             display: 'grid',
-            gridTemplateRows: writing ? '1fr' : '0fr',
+            gridTemplateRows: writing
+              ? fill
+                ? 'minmax(0, 1fr)'
+                : '1fr'
+              : '0fr',
             marginTop: writing ? '0.5rem' : 0,
             visibility: writing ? 'visible' : 'hidden',
+            // Filling, it shares its cell with the rendered text.
+            ...(fill && { gridArea: '2 / 1', minHeight: 0 }),
           }}
         >
           {/* Room for the focus ring, which the clip would cut. */}
@@ -263,6 +321,10 @@ export function MarkdownField({
               overflow: 'hidden',
               padding: '0.25rem',
               margin: '-0.25rem',
+              ...(fill && {
+                display: 'grid',
+                gridTemplateRows: 'minmax(0, 1fr)',
+              }),
             }}
           >
             {rich ? (
@@ -270,7 +332,10 @@ export function MarkdownField({
                 fallback={
                   <div
                     aria-busy="true"
-                    className="box-border min-h-40 rounded-lg border border-input px-2.5 py-2"
+                    className={cn(
+                      'box-border min-h-40 rounded-lg border border-input px-2.5 py-2',
+                      fill && 'min-h-0 overflow-y-auto',
+                    )}
                   >
                     <MarkdownView source={value} headingLevel={headingLevel} />
                   </div>
@@ -287,20 +352,27 @@ export function MarkdownField({
                   onReady={onRichReady}
                   onUnavailable={onRichUnavailable}
                   active={writing}
+                  fill={fill}
                 />
               </Suspense>
             ) : (
-              <div className="grid min-w-0 gap-2">
+              <div
+                className={cn(
+                  'grid min-w-0 gap-2',
+                  fill && 'min-h-0 grid-rows-[auto_minmax(0,1fr)]',
+                )}
+              >
                 <p className="text-sm text-muted-foreground">
                   {t.markdownOnly}
                 </p>
                 <div
-                  className="grid min-w-0 gap-4"
-                  style={
-                    beside
-                      ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }
-                      : undefined
-                  }
+                  className={cn('grid min-w-0 gap-4', fill && 'min-h-0')}
+                  style={{
+                    ...(beside && {
+                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    }),
+                    ...(fill && { gridTemplateRows: 'minmax(0, 1fr)' }),
+                  }}
                 >
                   <Textarea
                     ref={textarea}
@@ -311,16 +383,22 @@ export function MarkdownField({
                     onChange={(event) => emit(event.target.value)}
                     // Full width with its padding and border inside, also
                     // on a host without Tailwind's Preflight.
-                    className="box-border min-h-40 text-base leading-relaxed md:text-base"
+                    className={cn(
+                      'box-border min-h-40 text-base leading-relaxed md:text-base',
+                      // Filling, it scrolls at the height it is given.
+                      fill && 'h-full min-h-0 resize-none field-sizing-fixed',
+                    )}
                   />
                   {/* Wide: the preview beside the source, as it is typed;
                       only there, so a narrow field parses nothing while
                       typing. */}
                   {beside && (
                     <div
+                      ref={fill ? setPreviewBox : undefined}
                       role="region"
                       aria-label={t.preview}
-                      className="min-w-0 px-1"
+                      tabIndex={previewScrolls ? 0 : undefined}
+                      className={cn('min-w-0 px-1', fill && SCROLLS)}
                     >
                       <MarkdownView
                         source={preview}
@@ -334,13 +412,27 @@ export function MarkdownField({
           </div>
         </div>
       )}
-      {!writing && filled && (
-        <MarkdownView
-          source={value}
-          headingLevel={headingLevel}
-          className="mt-2"
-        />
-      )}
+      {!writing &&
+        filled &&
+        (fill ? (
+          // Filling, the rendered text scrolls in the writer's cell.
+          <div
+            ref={setReaderBox}
+            role={readerScrolls ? 'region' : undefined}
+            aria-label={readerScrolls ? label : undefined}
+            tabIndex={readerScrolls ? 0 : undefined}
+            className={cn('mt-2', SCROLLS)}
+            style={{ gridArea: '2 / 1' }}
+          >
+            <MarkdownView source={value} headingLevel={headingLevel} />
+          </div>
+        ) : (
+          <MarkdownView
+            source={value}
+            headingLevel={headingLevel}
+            className="mt-2"
+          />
+        ))}
     </div>
   );
 }
