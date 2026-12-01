@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { cn } from 'cn';
 import {
   EditorContent,
   Extension,
@@ -291,6 +292,8 @@ export interface RichEditorProps {
   readonly onUnavailable: () => void;
   /** Whether the person writes now; reading hides the editor. */
   readonly active: boolean;
+  /** Fills the field's height, the text scrolling inside its box. */
+  readonly fill?: boolean;
 }
 
 /** Marks a person sets with the toolbar or a shortcut, not by typing `*`. */
@@ -432,6 +435,7 @@ export default function RichEditor({
   onChange,
   onReady,
   active,
+  fill = false,
 }: RichEditorProps) {
   // The source the editor's text stands for: the one it read, or wrote last.
   const shown = useRef(value);
@@ -566,7 +570,10 @@ export default function RichEditor({
     return (
       <div
         aria-busy="true"
-        className="box-border min-h-40 rounded-lg border border-input dark:bg-input/30"
+        className={cn(
+          'box-border min-h-40 rounded-lg border border-input dark:bg-input/30',
+          fill && 'min-h-0',
+        )}
       />
     );
   const bar = (
@@ -602,7 +609,18 @@ export default function RichEditor({
     </ToolGroup>
   );
   return (
-    <div className="grid min-w-0 gap-2">
+    <div
+      className={cn(
+        'grid min-w-0 gap-2',
+        // Filling: the link row stays above the text, which scrolls in its
+        // box below.
+        fill && 'min-h-0',
+        fill &&
+          (linking
+            ? 'grid-rows-[auto_minmax(0,1fr)]'
+            : 'grid-rows-[minmax(0,1fr)]'),
+      )}
+    >
       {toolbar && createPortal(bar, toolbar)}
       {linking && (
         <LinkRow
@@ -611,7 +629,14 @@ export default function RichEditor({
           onClose={() => setLinking(false)}
         />
       )}
-      <EditorContent editor={editor} />
+      <EditorContent
+        editor={editor}
+        className={
+          fill
+            ? 'grid min-h-0 grid-rows-[minmax(0,1fr)] [&>[contenteditable]]:min-h-0 [&>[contenteditable]]:overflow-y-auto'
+            : undefined
+        }
+      />
     </div>
   );
 }

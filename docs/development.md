@@ -381,7 +381,16 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     and under a host without Preflight (#427), the reading view, the
     toolbar and the writer, rich with a long draft and source, keep within
     the field and the field within the dialog, and the focused writer keeps
-    room for its focus ring.
+    room for its focus ring. With `fill` (#439), in a form of fixed height
+    at 1280 and 375px, the field reaches from the title to the footer's gap
+    while empty, reading, writing formatted and writing Markdown, and
+    switching moves neither the field nor the footer; a long rendered text
+    takes the focus and scrolls with Page Down; typing at the end of a long
+    formatted text scrolls the text with the caret in view, while the
+    toolbar and the footer stay, and the link row opens above the text
+    within the field; the Markdown source fills the field and, at 1280px,
+    its preview beside it has the same height and takes the focus to
+    scroll, also once typing makes a short text overflow.
 
   Sizes and contrast are measured with reduced motion, so a zoom or fade that
   headless WebKit on Linux stretches over seconds cannot catch an overlay
