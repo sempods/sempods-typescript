@@ -5480,9 +5480,10 @@ async function addPod({ browser, origin, engine }) {
  * The kit's Checkbox (#337) on `?screen=checkbox`: a 44px target around its
  * 20px box, Space and a press tick it, a solid focus outline for the
  * keyboard (also with forced colors),
- * a disabled box stays as it is, and its check mark does not rest on colour.
+ * a disabled box stays as it is, and its check mark does not rest on colour;
+ * then the same box inside a plain SDK editor (#441).
  */
-async function checkbox({ browser, origin }) {
+async function checkbox({ browser, origin, engine }) {
   const { context, page, errors } = await newPage(browser);
   const box = (name) => page.getByRole('checkbox', { name, exact: true });
   const checked = (name) => box(name).isChecked();
@@ -5605,6 +5606,130 @@ async function checkbox({ browser, origin }) {
     );
   } finally {
     results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+    await context.close();
+  }
+  results.push(...(await checkboxInEditor({ browser, origin, engine })));
+  return results;
+}
+
+/**
+ * The kit's Checkbox inside a plain SDK editor (#441) on
+ * `?screen=checkbox&part=editor` at 320px: the same 20px box, 44px target
+ * and room for the title and the row's action as in a creation form without
+ * an editor; a press at the target's edge and Space after keyboard focus,
+ * with its solid outline, tick it, while a native checkbox's label in the
+ * editor keeps the SDK's 44px target.
+ */
+async function checkboxInEditor({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 320, height: 800 },
+  });
+  const title = 'Call the plumber about the kitchen tap';
+  const row = (id) => page.getByTestId(id);
+  const box = (id) =>
+    row(id).getByRole('checkbox', { name: `Done: ${title}`, exact: true });
+  const results = [];
+  try {
+    await signIn(page, origin, '/?screen=checkbox&part=editor', {
+      choose: false,
+    });
+    await chooser(page).selectOption({ label: 'work' });
+    await box('editing').waitFor({ state: 'attached', timeout: 15000 });
+    await settle(page);
+    results.push(
+      await attemptOn(errors, 'editor-keeps-the-box-and-target', async () => {
+        const measure = (id) =>
+          row(id).evaluate((el) => {
+            const label = el.querySelector('[data-slot="checkbox"]');
+            const r = label.getBoundingClientRect();
+            const cx = r.x + r.width / 2;
+            const cy = r.y + r.height / 2;
+            const at = (x, y) =>
+              label.contains(document.elementFromPoint(x, y));
+            const action = el.querySelector('button').getBoundingClientRect();
+            return {
+              inEditor: Boolean(label.closest('[data-sempods-ui="editor"]')),
+              box: [r.width, r.height],
+              edges: [
+                at(cx - 21, cy),
+                at(cx + 21, cy),
+                at(cx, cy - 21),
+                at(cx, cy + 21),
+              ],
+              title: el.querySelector(':scope > span').getBoundingClientRect()
+                .width,
+              row: el.getBoundingClientRect().height,
+              actionInRow: action.right <= el.getBoundingClientRect().right,
+            };
+          });
+        const creation = await measure('creation');
+        const editing = await measure('editing');
+        const native = await page.getByTestId('native').evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          return [r.width >= 44, r.height >= 44];
+        });
+        return {
+          pass:
+            !creation.inEditor &&
+            editing.inEditor &&
+            [creation, editing].every(
+              (m) =>
+                m.box[0] === 20 &&
+                m.box[1] === 20 &&
+                m.edges.every(Boolean) &&
+                m.actionInRow,
+            ) &&
+            editing.title === creation.title &&
+            editing.row === creation.row &&
+            native.every(Boolean),
+          creation,
+          editing,
+          native,
+        };
+      }),
+    );
+    results.push(
+      await attemptOn(errors, 'editor-box-ticks-by-press-and-key', async () => {
+        const before = await box('editing').isChecked();
+        const r = await row('editing')
+          .locator('[data-slot="checkbox"]')
+          .boundingBox();
+        await page.mouse.click(r.x + r.width / 2 + 20, r.y + r.height / 2);
+        const pressed = await box('editing').isChecked();
+        // Back from the row's action to the box by keyboard.
+        await row('editing').getByRole('button', { name: 'Plan' }).focus();
+        await page.keyboard.press(`Shift+${tabKey(engine)}`);
+        const focused = await page.evaluate(() =>
+          document.activeElement?.getAttribute('aria-label'),
+        );
+        const outline = await row('editing')
+          .locator('[data-slot="checkbox"]')
+          .evaluate((el) => {
+            const s = getComputedStyle(el);
+            return `${s.outlineStyle} ${s.outlineWidth}`;
+          });
+        await page.keyboard.press('Space');
+        const keyed = await box('editing').isChecked();
+        return {
+          pass:
+            pressed === !before &&
+            focused === `Done: ${title}` &&
+            outline === 'solid 2px' &&
+            keyed === before,
+          before,
+          pressed,
+          focused,
+          outline,
+          keyed,
+        };
+      }),
+    );
+  } finally {
+    results.push({
+      id: 'editor-no-page-errors',
+      pass: errors.length === 0,
+      errors,
+    });
     await context.close();
   }
   return results;

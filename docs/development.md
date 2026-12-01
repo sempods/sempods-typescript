@@ -270,6 +270,12 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     secondary, ghost and destructive variants keep theirs inside the
     border; hover, keyboard focus and disabled stay apart, and the inverted
     actions keep their border apart from their surface;
+  - the kit's `Checkbox` (#337) on `?screen=checkbox`: a 20px box in a 44px
+    target, ticked by a press at its edge and by Space with a solid focus
+    outline, also in forced colors; and at 320px inside a plain SDK editor
+    (#441) the same box, target and room for the row's title and action as
+    in a creation form, ticked by a press at the edge and by Space after
+    Shift+Tab, while a native checkbox's label there keeps the SDK's 44px;
   - rows renamed in place (#394): the README's shopping list (`rename-row.tsx`)
     with `InlineTextEdit` and the row's `useFieldUpdate` command, renamed by
     keyboard with the focus back on the name; Escape and Cancel write
