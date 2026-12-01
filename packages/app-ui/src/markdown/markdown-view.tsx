@@ -87,15 +87,24 @@ function indent(children: TreeNode[], line = { start: true }) {
 /** A link reference definition, which renders nothing. */
 const isBlock = (node: { readonly type: string }) => node.type !== 'definition';
 
+/** The link reference definitions in `node`, also inside a quote or list. */
+const definitions = (node: TreeNode): TreeNode[] =>
+  node.type === 'definition'
+    ? [node]
+    : (node.children ?? []).flatMap(definitions);
+
 /**
  * Keeps the first `blocks` top-level blocks and every definition, so a
  * reference in a kept block still resolves to a definition further down.
+ * A definition applies to the whole text, also from inside a quote or a
+ * list, so a left-out block leaves its definitions in its place: the first
+ * of two with the same label still wins.
  */
 const excerpt = (blocks: number) => () => (tree: unknown) => {
   const root = tree as TreeNode;
   let kept = 0;
-  root.children = root.children?.filter(
-    (node) => !isBlock(node) || kept++ < blocks,
+  root.children = root.children?.flatMap((node) =>
+    !isBlock(node) || kept++ < blocks ? [node] : definitions(node),
   );
 };
 

@@ -174,6 +174,25 @@ describe('an excerpt of the first blocks', () => {
     expect(countMarkdownBlocks(note)).toBe(3);
   });
 
+  it('resolves a definition inside a left-out quote or list', () => {
+    render(
+      <MarkdownView
+        source={
+          'Read [guide] and [more].\n\n> [guide]: https://example.org/quote\n\n- item\n\n  [more]: https://example.org/list\n\n[guide]: https://example.org/later'
+        }
+        maxBlocks={1}
+      />,
+    );
+    // The first definition of a label wins, as in the whole text.
+    expect(
+      screen.getByRole('link', { name: 'guide' }).getAttribute('href'),
+    ).toBe('https://example.org/quote');
+    expect(
+      screen.getByRole('link', { name: 'more' }).getAttribute('href'),
+    ).toBe('https://example.org/list');
+    expect(screen.queryByText('item')).toBeNull();
+  });
+
   it('skips a definition at the start', () => {
     const source =
       '[guide]: https://example.org/guide\n\n# Plan\n\nSee [guide].';
