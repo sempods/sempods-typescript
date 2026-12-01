@@ -179,8 +179,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     and waits for the keyboard (on a Mac host it also takes the page for an
     iPad); in WebKit, and in Chromium except for the `SuggestField`, whose
     list Chromium reveals only after its transitions end, Escape must come
-    before React Aria reveals the popover, with up to five runs to land
-    there;
+    before React Aria reveals the popover; the page itself presses Escape
+    one frame after the `DateChooser` or `Select` popover is placed, and
+    the `SuggestField` gets up to five runs to land there;
   - `ScreenDialog` full screen with safe-area insets, emulated through the
     DevTools protocol in Chromium only (other engines report a skip): Close
     below a 47px top inset, the last action after scrolling above a 34px

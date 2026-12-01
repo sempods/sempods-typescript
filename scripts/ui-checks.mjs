@@ -6571,35 +6571,60 @@ async function popoverTouch({ browser, origin, engine }) {
         configurable: true,
       }),
     );
+  /**
+   * Presses Escape from the page one frame after the popover is placed, a
+   * frame before React Aria reveals it. On a loaded runner a key from
+   * Playwright missed those two frames five times in a row.
+   */
+  const escapeInFrame = (slot) =>
+    page.evaluate((slot) => {
+      const press = () =>
+        requestAnimationFrame(() => {
+          const target = document.activeElement ?? document.body;
+          for (const type of ['keydown', 'keyup'])
+            target.dispatchEvent(
+              new window.KeyboardEvent(type, {
+                key: 'Escape',
+                code: 'Escape',
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+        });
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector(`[data-slot=${slot}]`)) return;
+        observer.disconnect();
+        press();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }, slot);
   const kinds = {
     popover: {
       slot: 'popover-content',
       trigger: page.getByRole('button', { name: /^Due:/ }),
-      open: async (trigger) => {
-        await trigger.tap();
-        await page.getByRole('grid').waitFor();
-      },
+      open: (trigger) => trigger.tap(),
+      inFrame: true,
     },
     select: {
       slot: 'select-content',
       trigger: page.locator('[data-slot=select-trigger]'),
-      open: async (trigger) => {
-        await trigger.tap();
-        await page.getByRole('option', { name: 'High' }).waitFor();
-      },
+      open: (trigger) => trigger.tap(),
+      inFrame: true,
     },
     combobox: {
       slot: 'combobox-content',
       trigger: page.getByRole('combobox', { name: 'Person' }),
       // Typed at once, while React Aria still waits for the on-screen
       // keyboard; then the keyboard opens: the screen loses 312px and React
-      // Aria places the list again before it shows it.
+      // Aria places the list again before it shows it. Escape comes from
+      // Playwright right after.
       open: async (trigger) => {
         await trigger.tap();
         await page.keyboard.type('a');
         await page.getByRole('option', { name: 'Alice' }).waitFor();
         await page.setViewportSize({ width: 375, height: 500 });
       },
+      inFrame: false,
     },
   };
   // With touch points React Aria shows a popover at least two frames after
@@ -6612,7 +6637,7 @@ async function popoverTouch({ browser, origin, engine }) {
     engine === 'webkit' || (engine === 'chromium' && kind !== 'combobox');
   /** One run; `raced` when Escape came before the reveal. */
   const run = async (scheme, kind) => {
-    const { slot, trigger, open } = kinds[kind];
+    const { slot, trigger, open, inFrame } = kinds[kind];
     await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(origin + '/?screen=popovers');
@@ -6631,8 +6656,11 @@ async function popoverTouch({ browser, origin, engine }) {
         ),
       slot,
     );
+    if (inFrame) await escapeInFrame(slot);
     await open(trigger);
-    await page.keyboard.press('Escape');
+    if (inFrame)
+      await page.waitForFunction(() => 'raced' in document.body.dataset);
+    else await page.keyboard.press('Escape');
     const raced =
       (await page.evaluate(() => document.body.dataset.raced)) === 'true';
     const closed = await gone(page.locator(`[data-slot=${slot}]`), 3000);
