@@ -4137,8 +4137,13 @@ async function workspace({ browser, origin, engine }) {
       };
     },
     // From 640px the side panel leaves the notice where it was, also when
-    // a phone turns to landscape with the panel open (#429).
+    // a phone turns to landscape with the panel open, and a side panel
+    // that becomes the bottom sheet while open lifts it (#429).
     async 'workspace-panel-notices-wide'() {
+      const same = (a, b) =>
+        ['top', 'right', 'bottom', 'left'].every(
+          (edge) => Math.abs(a[edge] - b[edge]) < 0.5,
+        );
       const runs = [];
       for (const [width, height] of [
         [1280, 800],
@@ -4147,9 +4152,11 @@ async function workspace({ browser, origin, engine }) {
         await load(width, height, '&notices');
         await showNotice();
         const alone = await layout();
-        await page.setViewportSize({ width: 375, height: 667 });
         await toggle.click();
         await panel.waitFor();
+        await settle(page);
+        const side = await layout();
+        await page.setViewportSize({ width: 375, height: 667 });
         await settle(page);
         const phone = await layout();
         await page.setViewportSize({ width, height });
@@ -4158,12 +4165,19 @@ async function workspace({ browser, origin, engine }) {
         runs.push({
           width,
           pass:
+            side.avoided === false &&
+            same(side.notice, alone.notice) &&
             phone.avoided === true &&
+            inView(phone) &&
+            phone.notice.bottom <= phone.panel.top + 0.5 &&
+            phone.close === true &&
             open.avoided === false &&
             inView(open) &&
-            JSON.stringify(open.notice) === JSON.stringify(alone.notice) &&
+            same(open.notice, alone.notice) &&
             open.close === true,
           alone,
+          side,
+          phone,
           open,
         });
       }

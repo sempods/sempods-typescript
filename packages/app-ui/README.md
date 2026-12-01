@@ -832,12 +832,14 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   up to 22rem wide and as high as its content; below, it fills the width at
   the bottom, up to 70% of the height, and marks itself
   `data-sempods-notices-avoid`, so the SDK's `Notices` stack stays above it
-  and follows its height; the side panel leaves the stack where it is. Its
-  content scrolls inside it, and it keeps clear of the device's safe-area
-  insets. Its surface is the theme's `popover` role, slightly translucent
-  with a blur where the browser blurs, solid with reduced transparency or
-  more contrast. It sits below SDK
-  dialogs, confirmations and prompts and below `ScreenDialog`, which covers
+  and follows its height; the side panel leaves the stack where it is. The
+  640px follow Tailwind's default `sm` breakpoint: an app that overrides
+  `--breakpoint-sm` moves the layout but not the mark. Its content scrolls
+  inside it, and it keeps clear of the device's safe-area insets. Its
+  surface is the theme's `popover` role, slightly translucent with a blur
+  where the browser blurs, solid with reduced transparency or more contrast.
+  It sits below SDK dialogs, confirmations and prompts and below
+  `ScreenDialog`, which covers
   it while open. Show one panel at a time on phones, where panels share the
   bottom edge.
 - **`SuggestField`**: a text field with suggestions the app finds as the

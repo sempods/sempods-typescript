@@ -50,12 +50,23 @@ export interface WorkspacePanelProps {
   readonly children?: ReactNode;
 }
 
-/** The phone layout, the same condition as the `max-sm:` classes below. */
+/**
+ * The phone layout, the same condition as the `max-sm:` classes below at
+ * Tailwind's default `sm` breakpoint.
+ */
 const phone = '(width < 40rem)';
-const phoneQuery = () =>
-  typeof window === 'undefined' || typeof window.matchMedia !== 'function'
-    ? null
-    : window.matchMedia(phone);
+let cached: {
+  readonly of: Window['matchMedia'];
+  readonly query: MediaQueryList;
+} | null = null;
+/** One query list per `matchMedia`, not one per render. */
+const phoneQuery = () => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function')
+    return null;
+  if (cached?.of !== window.matchMedia)
+    cached = { of: window.matchMedia, query: window.matchMedia(phone) };
+  return cached.query;
+};
 const subscribePhone = (changed: () => void) => {
   const query = phoneQuery();
   query?.addEventListener('change', changed);
