@@ -6065,6 +6065,127 @@ async function viewTabs({ browser, origin }) {
 }
 
 /**
+ * The app's value on a history entry on `?screen=entries` (#444): one task's
+ * address in two editions as two entries. A direct entry has no value, a
+ * reload and a return from another document keep the shown entry's, Back and
+ * Forward between the two identical addresses show each entry's, and a
+ * replace at the same address changes the value in place.
+ */
+async function entryState({ browser, origin }) {
+  const { context, page, errors } = await newPage(browser);
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const read = () =>
+    page.evaluate(() => ({
+      path: location.pathname,
+      place: document.querySelector('#entries-place')?.textContent,
+      state: document.querySelector('#entries-state')?.textContent,
+      length: history.length,
+    }));
+  /** Waits until the page shows `place` with `state` and returns it. */
+  const showing = async (place, state) => {
+    await until(page, async () => {
+      const now = await read();
+      return now.place === place && now.state === state;
+    });
+    return read();
+  };
+  const results = [];
+  try {
+    await page.goto(origin + '/?screen=entries');
+    await button('Edition 1').waitFor();
+    let start;
+    /** The task's one address. */
+    let task;
+    results.push(
+      await attemptOn(errors, 'direct-entry-has-no-value', async () => {
+        start = await showing('zen', 'null');
+        return { pass: start.state === 'null', start };
+      }),
+    );
+    results.push(
+      await attemptOn(errors, 'two-editions-two-entries', async () => {
+        await button('Edition 1').click();
+        const first = await showing('task', '{"edition":1}');
+        task = first.path;
+        await button('Edition 2').click();
+        const second = await showing('task', '{"edition":2}');
+        return {
+          pass:
+            first.path.startsWith('/tasks/') &&
+            second.path === first.path &&
+            second.length === start.length + 2,
+          first,
+          second,
+        };
+      }),
+    );
+    results.push(
+      await attemptOn(errors, 'reload-keeps-the-value', async () => {
+        await page.reload();
+        const reloaded = await showing('task', '{"edition":2}');
+        return { pass: reloaded.path === task, reloaded };
+      }),
+    );
+    results.push(
+      await attemptOn(errors, 'back-forward-same-address', async () => {
+        await page.goBack();
+        const back = await showing('task', '{"edition":1}');
+        await page.goForward();
+        const forward = await showing('task', '{"edition":2}');
+        await page.goBack();
+        await page.goBack();
+        const zen = await showing('zen', 'null');
+        await page.goForward();
+        const again = await showing('task', '{"edition":1}');
+        return {
+          pass:
+            back.path === task &&
+            forward.path === task &&
+            zen.path === '/' &&
+            again.path === task,
+          back,
+          forward,
+          zen,
+          again,
+        };
+      }),
+    );
+    results.push(
+      await attemptOn(errors, 'replace-at-same-address', async () => {
+        const before = await read();
+        await button('Edition 3 in place').click();
+        const replaced = await showing('task', '{"edition":3}');
+        await page.goForward();
+        const next = await showing('task', '{"edition":2}');
+        await page.goBack();
+        const kept = await showing('task', '{"edition":3}');
+        return {
+          pass: replaced.path === task && replaced.length === before.length,
+          replaced,
+          next,
+          kept,
+        };
+      }),
+    );
+    results.push(
+      await attemptOn(errors, 'return-from-another-document', async () => {
+        // Possibly from the back/forward cache: no reload, no popstate. The
+        // other document is this screen again, at the list's address.
+        await page.goto(origin + '/list');
+        const list = await showing('list', 'null');
+        await page.goBack();
+        const back = await showing('task', '{"edition":3}');
+        return { pass: back.path === task, list, back };
+      }),
+    );
+  } finally {
+    results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+    await context.close();
+  }
+  return results;
+}
+
+/**
  * The README's views on one baseline on `?screen=strip` (#384). A tap on a
  * touch screen switches to List and back, a pointer click and leaving keep
  * the bar on the current link, and in forced colors Tab and Enter switch with
@@ -7369,6 +7490,7 @@ export const suites = {
   popoverTouch,
   viewTabs,
   viewStrip,
+  entryState,
   ghost,
   solid,
   notices,

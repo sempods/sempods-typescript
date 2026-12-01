@@ -324,3 +324,139 @@ it("marks a legacy address's links before it becomes canonical", () => {
     expect([at, links]).toEqual([at, ['list', 'list#top']]);
   expect(address()).toBe('/list');
 });
+
+/** The app's value on the current history entry. */
+const app = () => (history.state as { app?: unknown }).app;
+
+it("keeps the app's value with its entry, opener and fragment entries", async () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'list' }));
+  act(() => nav.go({ page: 'task' }));
+  const task = state();
+  expect(nav.state).toBeUndefined();
+  // A canonical address in place of the screen's, with the app's value.
+  act(() =>
+    nav.go({ page: 'other' }, { replace: true, state: { edition: 1 } }),
+  );
+  expect([address(), shown(), nav.state]).toEqual([
+    '/other',
+    'other',
+    { edition: 1 },
+  ]);
+  expect(state()).toEqual({ ...task, app: { edition: 1 } });
+  // Replacing a legacy address by its canonical form keeps the value.
+  act(() => replaceUrl('/?old=other'));
+  expect([address(), app()]).toEqual(['/other', { edition: 1 }]);
+  // A fragment link's entry gets it, and moving back to its entry asks nothing.
+  await after('hashchange', () => (location.hash = 'notes'));
+  expect(state()).toEqual({
+    ...task,
+    position: task.position! + 1,
+    app: { edition: 1 },
+  });
+  navigate.mockClear();
+  await traverse(-1);
+  expect(navigate).not.toHaveBeenCalled();
+  await traverse(1);
+  // Close still returns to the opener.
+  await after('popstate', () => nav.close({ page: '' }));
+  expect([address(), nav.state]).toEqual(['/list', undefined]);
+  await traverse(1);
+  expect([address(), nav.state]).toEqual(['/other', { edition: 1 }]);
+  // A replace without a value leaves the entry without one.
+  act(() => nav.go({ page: 'task' }, { replace: true }));
+  expect([address(), nav.state]).toEqual(['/task', undefined]);
+  expect(state()).toEqual(task);
+});
+
+it('moves between entries at the same address by their values, under the leave policy', async () => {
+  render(<Links />);
+  act(() => nav.go({ page: 'list' }));
+  act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+  const first = state().position!;
+  const length = history.length;
+  // The shown address with the same value, by content: nothing to do; a
+  // link to it keeps the entry and its value.
+  act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+  expect(fireEvent.click(screen.getByTestId('task'))).toBe(false);
+  expect([history.length, state()]).toEqual([
+    length,
+    { position: first, from: first - 1, app: { edition: 1 } },
+  ]);
+  // Another value at the same address is a move: a new entry.
+  act(() => nav.go({ page: 'task' }, { state: { edition: 2 } }));
+  expect([address(), history.length, nav.state]).toEqual([
+    '/task',
+    length + 1,
+    { edition: 2 },
+  ]);
+  expect(state()).toEqual({
+    position: first + 1,
+    from: first,
+    app: { edition: 2 },
+  });
+  // Back and Forward between the two show each entry's value, through the
+  // SDK's navigate; the place stays, `nav` changes.
+  const second = nav;
+  navigate.mockClear();
+  await traverse(-1);
+  expect([address(), nav.state, state().position]).toEqual([
+    '/task',
+    { edition: 1 },
+    first,
+  ]);
+  expect(nav.place).toEqual(second.place);
+  expect(nav).not.toBe(second);
+  expect(navigate).toHaveBeenCalledTimes(1);
+  await traverse(1);
+  expect(nav.state).toEqual({ edition: 2 });
+  // Declined: back to the shown entry, which keeps its value.
+  asking = true;
+  await traverse(-1);
+  expect(nav.state).toEqual({ edition: 2 });
+  await after('popstate', () => ask!(false));
+  expect([address(), nav.state, state().position]).toEqual([
+    '/task',
+    { edition: 2 },
+    first + 1,
+  ]);
+  // Leaving shows the other entry's value.
+  await traverse(-1);
+  await act(async () => ask!(true));
+  expect([nav.state, state().position]).toEqual([{ edition: 1 }, first]);
+  // A declined `go` writes neither the address nor the value.
+  act(() => nav.go({ page: 'task' }, { replace: true, state: { edition: 3 } }));
+  await act(async () => ask!(false));
+  expect([address(), app(), nav.state, history.length]).toEqual([
+    '/task',
+    { edition: 1 },
+    { edition: 1 },
+    length + 1,
+  ]);
+});
+
+// Last: the reloaded module serves the tests after it.
+it('reads the value again after a reload, and none on a direct entry', async () => {
+  // A direct entry: a document at an address without history state.
+  history.pushState(null, '', '/task');
+  vi.resetModules();
+  ({ useNav, replaceUrl } = await import('./nav.js'));
+  render(<Frame />);
+  expect([shown(), nav.state, state()]).toEqual([
+    'task',
+    undefined,
+    { position: 0 },
+  ]);
+  act(() => nav.go({ page: 'task' }, { replace: true, state: { edition: 2 } }));
+  expect(state()).toEqual({ position: 0, app: { edition: 2 } });
+  // Reload: a new document on the same entry.
+  cleanup();
+  vi.resetModules();
+  ({ useNav, replaceUrl } = await import('./nav.js'));
+  render(<Frame />);
+  expect([shown(), nav.state, state()]).toEqual([
+    'task',
+    { edition: 2 },
+    { position: 0, app: { edition: 2 } },
+  ]);
+});
