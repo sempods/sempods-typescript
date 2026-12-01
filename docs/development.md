@@ -184,14 +184,22 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     the `SuggestField` gets up to five runs to land there;
   - `ScreenDialog` full screen with safe-area insets, emulated through the
     DevTools protocol in Chromium only (other engines report a skip): Close
-    below a 47px top inset, the last action after scrolling above a 34px
-    bottom inset, heading, Close and fields beside 44px landscape side
-    insets; the ordinary phone padding without insets in every engine, and
+    below a 47px top inset, heading and Close beside 44px landscape side
+    insets (the fields and the last action belong to the footer checks
+    below); the ordinary phone padding without insets in every engine, and
     the centred dialog unmoved by insets; and, in every engine, a keyboard
     opening over a typed draft, as a shrinking viewport: 915px wide from 340
     to 150px high and 375px wide from 700 to 260px, the dialog full screen
     before and after, the field still focused, holding its draft and not
     under the heading, the last action reachable (#314);
+  - the `ScreenDialog` footer of the README's task dialog (a plain SDK
+    `ResourceEditor`) and of its creation form (`ScreenDialogFooter`) at
+    1280px, on a 375 × 360 phone with 47/34px insets, at 740 × 360 with
+    44px side and a 21px bottom inset, and at 740 × 300 (insets emulated in
+    Chromium only): its divider meets the heading's edges, its actions start
+    and end with the fields, it sits on the dialog's surface at its bottom
+    edge above the bottom inset and covers the content while it scrolls, and
+    below 320px high it scrolls with the content (#428);
   - the calendar-date roundtrip with the SDK's `date` field in
     Europe/Berlin, UTC+14 and UTC−11: stored `xsd:date` after Apply and Save,
     nothing written after a cancelled chooser or edit, a zoned `xsd:dateTime`
