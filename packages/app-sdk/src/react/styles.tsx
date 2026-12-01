@@ -98,12 +98,15 @@ ${surfaces} :where(summary) { min-height:44px; padding-block:10px; cursor:pointe
    actions are the frame's footer: a fixed row that stays at the frame's bottom while
    the content scrolls, its divider across the frame's padding to both edges, its
    buttons inset by that padding again (safe area included), so they line up with the
-   fields. The frame states its padding and surface in --sempods-frame-*. The row also
-   covers the frame's bottom space, unless an outcome notice follows it. Below 20rem
-   high (a phone in landscape with its keyboard) it scrolls with the content instead,
-   so it never covers the focused field. */
+   fields. The frame states its padding and surface in --sempods-frame-*. As the frame's
+   last content, the row also covers the frame's bottom space, unless an outcome notice
+   follows it; content after the editor keeps that space. A fixed row: in a flex column
+   it neither grows nor shrinks. The frame scrolls a focused field clear of one row of
+   actions. Below 20rem high (a phone in landscape with its keyboard) the row scrolls
+   with the content instead, so it never covers the focused field. */
 :where([data-sempods-frame]) :where([data-sempods-ui="editor"][data-presentation="plain"]) > :where(.sp-sdk-actions) { position:sticky; bottom:0; z-index:1; flex:none; margin-left:calc(-1 * var(--sempods-frame-left,0px)); margin-right:calc(-1 * var(--sempods-frame-right,0px)); padding:16px var(--sempods-frame-right,0px) var(--sempods-frame-bottom,0px) var(--sempods-frame-left,0px); border-top:1px solid var(--sp-line); background:var(--sempods-frame-bg,var(--sp-bg)); }
-:where([data-sempods-frame]) :where([data-sempods-ui="editor"][data-presentation="plain"]) > :where(.sp-sdk-actions:not(:has(~ [data-sempods-ui="notice"]))) { margin-bottom:calc(-1 * var(--sempods-frame-bottom,0px)); }
+:where([data-sempods-frame]) :where([data-sempods-ui="editor"][data-presentation="plain"]:last-child) > :where(.sp-sdk-actions:not(:has(~ [data-sempods-ui="notice"]))) { margin-bottom:calc(-1 * var(--sempods-frame-bottom,0px)); }
+:where([data-sempods-frame]:has([data-sempods-ui="editor"][data-presentation="plain"] > .sp-sdk-actions)) { scroll-padding-bottom:calc(61px + var(--sempods-frame-bottom,0px)); }
 @media (height < 20rem) { :where([data-sempods-frame]) :where([data-sempods-ui="editor"][data-presentation="plain"]) > :where(.sp-sdk-actions) { position:static; } }
 :where([data-sempods-ui="editor"]) > :where(section) { border-block:1px solid var(--sp-line); padding-block:12px; margin-block:16px; }
 :where([data-sempods-ui="editor"]) :where(h3) { font-size:1rem; font-weight:600; margin-block:16px 8px; }

@@ -90,10 +90,12 @@ export function ScreenDialog({
           bleed to both edges and inset its buttons by the same amount. The
           bottom space is a last box rather than padding, so a footer can
           cover it and sit on the edge (a sticky one too: Chromium keeps
-          sticky boxes inside the scroller's padding). */}
+          sticky boxes inside the scroller's padding). With a footer, a
+          focused field scrolls clear of one row of actions. Centred, the
+          content clips the footer to the dialog's rounded corners. */}
       <div
         data-sempods-frame=""
-        className="min-h-0 flex-1 overflow-y-auto pt-4 pr-[var(--sempods-frame-right)] pl-[var(--sempods-frame-left)] after:block after:h-[var(--sempods-frame-bottom)] [--sempods-frame-bg:var(--popover)] [--sempods-frame-bottom:1.5rem] [--sempods-frame-left:1.5rem] [--sempods-frame-right:1.5rem] [@media(height<20rem)]:min-h-auto [@media(height<20rem)]:overflow-visible [@media(width<40rem),(height<30rem)]:[--sempods-frame-bottom:calc(1rem_+_env(safe-area-inset-bottom))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-left:calc(1rem_+_env(safe-area-inset-left))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-right:calc(1rem_+_env(safe-area-inset-right))] [@media(width>=40rem)_and_(height>=30rem)]:pt-6"
+        className="min-h-0 flex-1 overflow-y-auto pt-4 pr-[var(--sempods-frame-right)] pl-[var(--sempods-frame-left)] after:block after:h-[var(--sempods-frame-bottom)] [--sempods-frame-bg:var(--popover)] [--sempods-frame-bottom:1.5rem] [--sempods-frame-left:1.5rem] [--sempods-frame-right:1.5rem] [@media(height<20rem)]:min-h-auto [@media(height<20rem)]:overflow-visible [@media(width<40rem),(height<30rem)]:[--sempods-frame-bottom:calc(1rem_+_env(safe-area-inset-bottom))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-left:calc(1rem_+_env(safe-area-inset-left))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-right:calc(1rem_+_env(safe-area-inset-right))] [@media(width>=40rem)_and_(height>=30rem)]:rounded-b-xl [@media(width>=40rem)_and_(height>=30rem)]:pt-6 has-[[data-slot=screen-dialog-footer]]:scroll-pb-[calc(61px+var(--sempods-frame-bottom))]"
       >
         {children}
       </div>
@@ -103,7 +105,8 @@ export function ScreenDialog({
 
 /**
  * The footer of an app's own form in a `ScreenDialog`, such as a creation
- * form: the last child of a form that spans the dialog's content. Its divider
+ * form: the last child of a form that is the dialog's last content and
+ * spans its width. Its divider
  * reaches both edges of the dialog, as the heading's does, its actions line
  * up with the fields, it keeps clear of the bottom safe area, and it stays at
  * the dialog's bottom edge while the content scrolls; below 320px high, as
@@ -120,9 +123,10 @@ export function ScreenDialogFooter({
     <DialogFooter
       data-slot="screen-dialog-footer"
       // Bleeds across the frame's padding and pads by it again; the same
-      // geometry as the SDK's editor footer in a frame.
+      // geometry as the SDK's editor footer in a frame. The fallbacks are
+      // the kit Dialog's 1rem, should it end up outside a ScreenDialog.
       className={cn(
-        'sticky bottom-0 z-10 mt-6 [@media(height<20rem)]:static mr-[calc(-1*var(--sempods-frame-right))] mb-[calc(-1*var(--sempods-frame-bottom))] ml-[calc(-1*var(--sempods-frame-left))] flex-none rounded-b-none bg-[color:var(--sempods-frame-bg)] pt-4 pr-[var(--sempods-frame-right)] pb-[var(--sempods-frame-bottom)] pl-[var(--sempods-frame-left)]',
+        'sticky bottom-0 z-10 mt-6 [@media(height<20rem)]:static mr-[calc(-1*var(--sempods-frame-right,1rem))] mb-[calc(-1*var(--sempods-frame-bottom,1rem))] ml-[calc(-1*var(--sempods-frame-left,1rem))] flex-none rounded-b-none bg-[color:var(--sempods-frame-bg,var(--popover))] pt-4 pr-[var(--sempods-frame-right,1rem)] pb-[var(--sempods-frame-bottom,1rem)] pl-[var(--sempods-frame-left,1rem)]',
         className,
       )}
       {...props}

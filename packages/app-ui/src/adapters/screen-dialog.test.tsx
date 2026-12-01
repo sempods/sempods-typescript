@@ -6,7 +6,7 @@ import { ScreenDialog, ScreenDialogFooter } from './screen-dialog.js';
 
 afterEach(cleanup);
 
-// Geometry is the UI gate's (`footer` suite); this proves the contract the
+// Geometry is the UI gate's (`screenFooter` suite); this proves the contract the
 // SDK's editor footer keys on: the scrolling content is the frame and
 // declares its tokens, and an app's footer reads the same tokens.
 it('makes its scrolling content the SDK host frame that a footer reads', () => {
@@ -40,7 +40,7 @@ it('makes its scrolling content the SDK host frame that a footer reads', () => {
     '--sempods-frame-bottom',
     '--sempods-frame-bg',
   ])
-    expect(footer.className).toContain(`var(${token})`);
+    expect(footer.className).toContain(`var(${token},`);
   // DialogFooter's tinted, rounded surface gives way to the frame's; its
   // margin and padding shorthands lose to the longhands in Tailwind's order.
   expect(footer.className).not.toMatch(/(^| )(bg-muted\/50|rounded-b-xl)( |$)/);

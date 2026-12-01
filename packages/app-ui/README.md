@@ -780,10 +780,12 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
 
 - **`ScreenDialogFooter`**: that footer for an app's own form in a
   `ScreenDialog`, such as a creation form
-  ([example](#adapters)). Make it the last child of a form that spans the
-  dialog's content. Its actions follow `DialogFooter`: one row in reading
-  order, Cancel first and the confirming action last, wrapping at the end,
-  with 44px targets.
+  ([example](#adapters)). Make it the last child of a form that is the
+  dialog's last content and spans its width. Its actions follow
+  `DialogFooter`: one row in reading order, Cancel first and the confirming
+  action last, wrapping at the end, with 44px targets. A field reached with
+  Tab scrolls clear of one row of actions; centred, the footer keeps the
+  dialog's rounded corners.
 - **`ContextSwitch`**: the standard header chooser for an app working in one
   Context at a time, across all connected Pods. Supply the app's `title`, an
   optional decorative `icon`, its word for a Context (`label`, e.g. "List"),

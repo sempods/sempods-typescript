@@ -3671,7 +3671,9 @@ async function insets({ browser, origin, engine }) {
  * `ScreenDialogFooter`: the footer's divider reaches the same edges as the
  * heading's, its actions start and end with the fields, it keeps clear of
  * the bottom safe area, sits on the dialog's surface at its bottom edge and
- * stays there while the content scrolls. At 1280px (centred), on a 375px
+ * stays there while the content scrolls, with a field reached by Tab above
+ * it and, centred, inside the dialog's rounded corners; content after the
+ * editor stays clear of it. At 1280px (centred), on a 375px
  * phone in portrait with a notch and a home indicator, in short landscape
  * with side cutouts, and below 320px high, where the whole dialog scrolls
  * and the footer scrolls with it, below the first screen.
@@ -3701,8 +3703,10 @@ async function screenFooter({ browser, origin, engine }) {
   };
   const layouts = {
     desktop: { width: 1280, height: 800, insets: {} },
-    // Low enough that both forms scroll beneath their footer.
-    phone: { width: 375, height: 440, insets: { top: 47, bottom: 34 } },
+    // Low enough that both forms scroll beneath their footer, also in the
+    // engines without insets, whose heading is shorter. Short content does
+    // not fill a full-screen dialog: its footer follows the fields.
+    phone: { width: 375, height: 360, insets: { top: 47, bottom: 34 } },
     landscape: {
       width: 740,
       height: 360,
@@ -3763,6 +3767,17 @@ async function screenFooter({ browser, origin, engine }) {
         if (scroller) scroller.scrollTop = scroller.scrollHeight;
         const end = snapshot();
         const outer = rect(footer);
+        // Centred, the scrolling content clips the footer to the dialog's
+        // rounded bottom corners (WebKit draws the clip but ignores it in
+        // elementFromPoint, so this compares the radii).
+        const contentStyle = getComputedStyle(content);
+        const modalStyle = getComputedStyle(host.parentElement);
+        const cornerClear =
+          contentStyle.overflowY !== 'visible' &&
+          parseFloat(modalStyle.borderBottomLeftRadius) > 0 &&
+          ['borderBottomLeftRadius', 'borderBottomRightRadius'].every(
+            (corner) => contentStyle[corner] === modalStyle[corner],
+          );
         return {
           insets,
           header: rect(header),
@@ -3791,11 +3806,57 @@ async function screenFooter({ browser, origin, engine }) {
           top,
           end,
           viewport: { width: innerWidth, height: innerHeight },
-          noSideScroll: document.documentElement.scrollWidth <= innerWidth,
+          cornerClear,
+          noSideScroll:
+            document.documentElement.scrollWidth <= innerWidth &&
+            content.scrollWidth <= content.clientWidth,
         };
       },
       { selector: forms[form].footer, insets: applied },
     );
+  };
+  /**
+   * Tabs from the first field to the footer: every field in between shows
+   * at least a line above the footer's divider once the browser has
+   * scrolled it into view.
+   */
+  const tabThrough = async (form) => {
+    const dialog = page.getByRole('dialog', { name: forms[form].dialog });
+    await dialog.evaluate((host) => {
+      host.children[1].scrollTop = 0;
+    });
+    await dialog.getByRole('textbox').first().focus();
+    const steps = [];
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(100);
+      const step = await dialog.evaluate((host, selector) => {
+        const footer = host.querySelector(selector);
+        const el = document.activeElement;
+        if (!host.children[1].contains(el) || footer.contains(el))
+          return { end: true };
+        const r = el.getBoundingClientRect();
+        const f = footer.getBoundingClientRect();
+        // Not hidden (WCAG 2.4.11): a whole line of it above the footer.
+        // A tall text area may stay partly below; the browser scrolls its
+        // caret line into view, not its whole box.
+        const top = Math.max(
+          r.top,
+          host.children[0].getBoundingClientRect().bottom,
+        );
+        return {
+          field: el.tagName + (el.getAttribute('aria-label') ?? ''),
+          top: r.top,
+          bottom: r.bottom,
+          footerTop: f.top,
+          clear:
+            Math.min(r.bottom, f.top) - top >= Math.min(r.height, 24) - 0.5,
+        };
+      }, forms[form].footer);
+      if (step.end) break;
+      steps.push(step);
+    }
+    return steps;
   };
   const near = (a, b) => Math.abs(a - b) < 0.5;
   const checks = {};
@@ -3807,6 +3868,12 @@ async function screenFooter({ browser, origin, engine }) {
         const gutter = layout === 'desktop' ? 24 : 16;
         // Below 320px high it scrolls with the content, as the heading does.
         const short = layout === 'keyboard';
+        // Where the footer stands over scrolling content, Tab keeps the
+        // focused field visible above it (WCAG 2.4.11).
+        const tabs =
+          layout === 'phone' || layout === 'landscape'
+            ? await tabThrough(form)
+            : null;
         const flush = (snap) =>
           near(snap.footer.bottom, snap.modal.bottom) && snap.onTop;
         return {
@@ -3833,10 +3900,49 @@ async function screenFooter({ browser, origin, engine }) {
             flush(m.end) &&
             (short ? m.top.footer.top >= m.top.modal.bottom : flush(m.top)) &&
             (layout === 'desktop' || m.scrolls) &&
+            (layout !== 'desktop' || m.cornerClear) &&
+            (tabs === null ||
+              (tabs.length >= 1 && tabs.every((t) => t.clear))) &&
             m.noSideScroll,
+          tabs,
           ...m,
         };
       };
+  // Content after the editor keeps the frame's bottom space: the footer
+  // ends with the editor and covers nothing of it.
+  checks['screen-footer-editor-content-after'] = async () => {
+    await measure('editor', 'desktop');
+    const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
+    const m = await dialog.evaluate((host, selector) => {
+      const content = host.children[1];
+      const after = document.createElement('p');
+      after.textContent = 'Changed by Alice yesterday.';
+      content.append(after);
+      content.scrollTop = content.scrollHeight;
+      const footer = host.querySelector(selector).getBoundingClientRect();
+      const r = after.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        (r.left + r.right) / 2,
+        (r.top + r.bottom) / 2,
+      );
+      const result = {
+        footerBottom: footer.bottom,
+        afterTop: r.top,
+        afterBottom: r.bottom,
+        contentBottom: content.getBoundingClientRect().bottom,
+        shown: hit === after,
+      };
+      after.remove();
+      return result;
+    }, forms.editor.footer);
+    return {
+      pass:
+        m.shown &&
+        m.afterTop >= m.footerBottom - 0.5 &&
+        m.afterBottom <= m.contentBottom - 24 + 0.5,
+      ...m,
+    };
+  };
   const results = [];
   try {
     for (const [id, run] of Object.entries(checks)) {

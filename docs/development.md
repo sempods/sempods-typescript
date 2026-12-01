@@ -194,7 +194,7 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     under the heading, the last action reachable (#314);
   - the `ScreenDialog` footer of the README's task dialog (a plain SDK
     `ResourceEditor`) and of its creation form (`ScreenDialogFooter`) at
-    1280px, on a 375 × 440 phone with 47/34px insets, at 740 × 360 with
+    1280px, on a 375 × 360 phone with 47/34px insets, at 740 × 360 with
     44px side and a 21px bottom inset, and at 740 × 300 (insets emulated in
     Chromium only): its divider meets the heading's edges, its actions start
     and end with the fields, it sits on the dialog's surface at its bottom

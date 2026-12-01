@@ -588,12 +588,14 @@ supplies save, delete, discard and comparison controls around your inputs.
   the surface. The row stays a fixed row at the frame's bottom edge while the
   content scrolls. Its divider (`--sempods-line`) spans the frame's padding to
   both edges, and its actions are inset by that padding again, so they line
-  up with the fields. It covers the frame's bottom space, so an app frame
-  keeps that space as its last box rather than as `padding-bottom`; otherwise
-  the row stops short of the edge. An outcome notice after the row keeps that
-  space below itself. Below 20rem high (a phone in landscape with its
-  keyboard) the row scrolls with the content, so it never covers the focused
-  field. The editor's box should span the frame's content width.
+  up with the fields. Make the editor the frame's one plain editor and its last
+  content, spanning its width. The row then covers the frame's bottom space,
+  so an app frame keeps that space as its last box rather than as
+  `padding-bottom`; otherwise the row stops short of the edge. Content after
+  the editor, or an outcome notice after the row, keeps that space below
+  itself. The frame scrolls a focused field clear of one row of actions. Below
+  20rem high (a phone in landscape with its keyboard) the row scrolls with the
+  content, so it never covers the focused field.
 - The app controller owns the editor, not the component: hiding the screen
   (`<Activity mode="hidden">`) or mounting it again keeps its draft, a pending
   save with its outcome, an open review and its leave guard, and the same
