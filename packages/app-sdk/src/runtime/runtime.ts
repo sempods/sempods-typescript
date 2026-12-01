@@ -276,8 +276,8 @@ export function createBrowserRuntime(
   )
     throw new RuntimeError('configuration');
   /**
-   * This tab's note that it tried the silent first sign-in (`tried`; SDK 0.9
-   * also noted `attempt:` and its state, read as tried). Read lazily:
+   * This tab's note that it tried the silent first sign-in (`tried`; SDK
+   * 0.9.0-dev.3 also noted `attempt:` and its state, read as tried). Read lazily:
    * construction touches no storage.
    */
   const silentKey = `sempods.first-sign-in:${namespace}`;

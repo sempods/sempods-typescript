@@ -1,4 +1,4 @@
-/* global document, window, URLSearchParams, sessionStorage, indexedDB, IDBObjectStore, DOMException */
+/* global document, window, navigator, URLSearchParams, sessionStorage, indexedDB, IDBObjectStore, DOMException */
 import assert from 'node:assert/strict';
 import { podActions, podActionsButton } from './pod-actions.mjs';
 import { execFileSync } from 'node:child_process';
@@ -1449,8 +1449,26 @@ try {
     tab.on('pageerror', (error) => errors.push(error));
     return tab;
   };
+  /**
+   * Waits until `sdk` can take the session lease. Neither SDK waits for it:
+   * the released one needs it alone, and a page that just left may still hold
+   * it while its cleanup settles. `tab` shows a page of the app's origin.
+   */
+  const leaseFree = (tab, sdk) =>
+    tab.waitForFunction(async (alone) => {
+      const { held = [] } = await navigator.locks.query();
+      return !held.some(
+        (lock) =>
+          lock.name.startsWith('sempods:sessions:') &&
+          lock.name.includes('identity=mixed') &&
+          (alone || lock.mode === 'exclusive'),
+      );
+    }, sdk === 'released');
   /** Loads the app with the given SDK until its connection is active. */
   const openMixed = async (tab, sdk) => {
+    // Leave the app first: a page of its origin without the SDK.
+    await tab.goto(origin + '/no-app');
+    await leaseFree(tab, sdk);
     mixedSdk = sdk;
     await tab.goto(mixedApp);
     await tab.waitForFunction(() => document.body.dataset.ready === 'true');
@@ -1474,6 +1492,7 @@ try {
   };
   /** Consent granted: the Pod redirects to the callback, which `sdk` answers. */
   const answer = async (tab, consentUrl, sdk) => {
+    await leaseFree(tab, sdk);
     mixedSdk = sdk;
     await tab.goto(consentUrl);
     await tab.waitForURL('**/app?identity=mixed');
@@ -1481,8 +1500,8 @@ try {
     return tab.evaluate(() => (window.legacy ?? window.fixture).report);
   };
   /** The app's one stored record, as the browser holds it. */
-  const storedRecord = (tab) =>
-    tab.evaluate(
+  const storedRecord = async (tab) => {
+    const values = await tab.evaluate(
       () =>
         new Promise((resolve, reject) => {
           const open = indexedDB.open('sempods:app-sdk:sessions');
@@ -1505,6 +1524,9 @@ try {
           };
         }),
     );
+    assert.equal(values.length, 1);
+    return values[0];
+  };
   /** A Pod read: its outcome and the bearer it was sent with. */
   const podRead = async (tab) => {
     const start = traffic.length;
@@ -1543,9 +1565,10 @@ try {
   );
   // 1. Updated while at the Pod: the released SDK stored its attempt with
   // the session as `previous`. The packed SDK uses that session at once,
-  // with its token, and the callback completes the attempt.
+  // with its token; its renewal stores the attempt beside the session, and
+  // the callback completes it.
   let consentUrl = await leaveForPod(atPod);
-  const [legacyAttempt] = await storedRecord(atPod);
+  const legacyAttempt = await storedRecord(atPod);
   assert.equal(legacyAttempt.kind, 'authorizing');
   assert.ok(legacyAttempt.previous);
   const beforeUpdate = { exchanges, refreshes };
@@ -1557,24 +1580,27 @@ try {
     'Bearer ' + legacyAttempt.previous.credentials.accessToken,
   ]);
   assert.deepEqual({ exchanges, refreshes }, beforeUpdate);
+  refuseNext = true;
+  assert.equal((await podRead(updated)).kind, 'ok');
+  assert.equal(refreshes, beforeUpdate.refreshes + 1);
+  const migrated = await storedRecord(updated);
+  assert.equal(migrated.kind, 'ready');
+  assert.equal(migrated.previous, undefined);
+  assert.equal(migrated.pending?.kind, 'open');
+  await updated.close();
   const updatedReport = await answer(atPod, consentUrl, 'packed');
   assert.equal(updatedReport.interaction, 'completed');
   assert.equal(exchanges, beforeUpdate.exchanges + 1);
-  await updated.waitForFunction(() => {
-    const [c] = window.fixture.runtime.getSnapshot();
-    return c?.session.kind === 'active';
-  });
-  const [completed] = await storedRecord(atPod);
+  const completed = await storedRecord(atPod);
   assert.equal(completed.kind, 'ready');
   assert.equal(completed.previous, undefined);
   assert.equal(completed.pending, undefined);
-  await updated.close();
   // 2. The callback reaches the packed SDK before any of its pages listed
   // the released SDK's record; the released SDK first restores the record
   // the packed one stored.
   await openMixed(atPod, 'released');
   consentUrl = await leaveForPod(atPod);
-  const [direct] = await storedRecord(atPod);
+  const direct = await storedRecord(atPod);
   assert.equal(direct.kind, 'authorizing');
   assert.ok(direct.previous);
   const beforeDirect = exchanges;
@@ -1589,7 +1615,7 @@ try {
   // attempt it cannot read. The late callback then finds no attempt; the
   // session stays, with the renewed token, and the code is never exchanged.
   consentUrl = await leaveForPod(atPod);
-  const [beside] = await storedRecord(atPod);
+  const beside = await storedRecord(atPod);
   assert.equal(beside.kind, 'ready');
   assert.equal(beside.pending?.kind, 'open');
   const rolledBack = await mixedPage();
@@ -1598,7 +1624,7 @@ try {
   refuseNext = true;
   assert.equal((await podRead(rolledBack)).kind, 'ok');
   assert.equal(refreshes, beforeRollback.refreshes + 1);
-  const [rolledBackRecord] = await storedRecord(rolledBack);
+  const rolledBackRecord = await storedRecord(rolledBack);
   assert.equal(rolledBackRecord.kind, 'ready');
   assert.equal(rolledBackRecord.pending, undefined);
   await rolledBack.close();
@@ -1619,7 +1645,7 @@ try {
   );
   await mixedContext.close();
   console.log(
-    `Packed mixed versions in Chromium: with app-sdk ${released} from npm, an update while at the Pod restores the session stored as previous with its token and completes its callback, also as the first page to read it, and a rollback renews and drops the pending attempt, after which the late callback fails as attempt and the session stays.`,
+    `Packed mixed versions in Chromium: with app-sdk ${released} from npm, an update while at the Pod restores the session stored as previous with its token, keeps the attempt through a renewal and completes its callback, also as the first page to read it, and a rollback renews and drops the pending attempt, after which the late callback fails as attempt and the session stays.`,
   );
   const before = registrations;
   await page.goto(origin + '/app?identity=did');
