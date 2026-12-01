@@ -51,12 +51,12 @@ function DropdownMenu({
   const [opening, setOpening] = React.useState({ isOpen, count: 0 });
   if (opening.isOpen !== isOpen)
     setOpening({ isOpen, count: opening.count + (isOpen ? 1 : 0) });
-  // `duration-100` times the keyframes, but alone it leaves every property
-  // transitioning, so the opacity and position React Aria sets before placing
-  // the popover became transitions. Closed before it was placed, as on a
-  // touch screen right after it opened, the popover waited for transitions
-  // that React Aria then cancels, and stayed shown with the focus (#426).
-  // `transition-none` keeps the keyframes.
+  // `duration-100` times the keyframes, but `transition-property` defaults to
+  // `all`, so the styles React Aria sets before it reveals the popover, such
+  // as its position and a hiding opacity, became transitions. On a device
+  // with touch points React Aria reveals it two frames late; a menu closed
+  // in between waited for transitions that the reveal cancels, and stayed
+  // shown with the focus (#426). `transition-none` keeps the keyframes.
   return (
     <PopoverPrimitive
       key={opening.count}

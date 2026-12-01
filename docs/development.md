@@ -167,8 +167,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     Escape and returns the focus to its button; Escape and an action without a
     dialog still play the menu's exit animation; on a touch screen (#426) the
     menu tapped open again after its dialog was dismissed, or tapped open on
-    its own, and closed with Escape before its popover is placed leaves and
-    returns the focus to its button;
+    its own, and closed with Escape at once leaves and returns the focus to
+    its button; in Chromium Escape must come before React Aria reveals the
+    popover, with up to five runs to land there;
   - `ScreenDialog` full screen with safe-area insets, emulated through the
     DevTools protocol in Chromium only (other engines report a skip): Close
     below a 47px top inset, the last action after scrolling above a 34px

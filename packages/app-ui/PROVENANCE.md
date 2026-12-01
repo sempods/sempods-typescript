@@ -56,10 +56,12 @@ Changes against the registry output:
   mounts a new popover, whose menu takes the focus, instead of keeping the
   closing one (sempods/sempods-typescript#391).
 - `dropdown-menu.tsx`: the popover adds `transition-none`, so `duration-100`
-  times only its keyframes. Without a transition property every style React
-  Aria sets before placing the popover became a transition; a menu closed
-  before it was placed, as on a touch screen right after it opened, waited
-  for transitions React Aria cancels and stayed shown with the focus
+  times only its keyframes. With `transition-property` at its default `all`,
+  the styles React Aria sets before it reveals the popover became
+  transitions. On a device with touch points React Aria reveals it two
+  frames late; a menu closed in between waited for transitions the reveal
+  cancels and stayed shown with the focus. An app class with its own
+  `transition` replaces `transition-none` and brings that back
   (sempods/sempods-typescript#426).
 - `dialog.tsx`: no entry or exit animation on the overlay and the modal. In
   WebKit, React Aria kept a modal that closed during its entry animation

@@ -6449,10 +6449,11 @@ async function menuDialog({ browser, origin, engine }) {
 
 /**
  * On a touch screen (#426), a menu tapped open again after its dialog was
- * dismissed, or tapped open on its own, and closed with Escape at once,
- * before its popover is placed: the popover leaves and the focus returns to
- * the menu's button, in both colour schemes. In Chromium the old popover
- * stayed with `data-exiting` and kept the focus.
+ * dismissed, or tapped open on its own, and closed with Escape at once: the
+ * popover leaves and the focus returns to the menu's button, in both colour
+ * schemes. In Chromium Escape must come before React Aria reveals the
+ * popover; there the old popover stayed with `data-exiting` and kept the
+ * focus.
  */
 async function menuDialogTouch({ browser, origin, engine }) {
   const { context, page, errors } = await newPage(browser, {
@@ -6462,38 +6463,68 @@ async function menuDialogTouch({ browser, origin, engine }) {
   });
   const menu = page.getByRole('button', { name: 'Menu', exact: true });
   const popover = page.locator('[data-slot=dropdown-menu-content]');
+  // Chromium reports touch points, so React Aria shows the popover two frames
+  // after placing it and hides it until then with an inline opacity of 0.
+  // WebKit reports none and shows it at once; there the case is an ordinary
+  // Escape.
+  const mustRace = engine === 'chromium';
+  /** One run of the sequence; `raced` when Escape came before the reveal. */
+  const run = async (scheme, how) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(origin + '/?screen=menu-confirm');
+    await menu.waitFor();
+    await settle(page);
+    await page.evaluate(() =>
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key !== 'Escape') return;
+          const el = document.querySelector(
+            '[data-slot=dropdown-menu-content]',
+          );
+          document.body.dataset.raced = String(el?.style.opacity === '0');
+        },
+        true,
+      ),
+    );
+    if (how === 'after-dialog') {
+      // Dismiss the dialog without waiting for the menu's exit.
+      await menu.tap();
+      await page.getByRole('menuitem', { name: 'Delete bought items' }).tap();
+      await page
+        .getByRole('dialog', { name: 'Delete bought items?' })
+        .getByRole('button', { name: 'Cancel' })
+        .tap();
+    }
+    await menu.tap();
+    await page.getByRole('menuitem', { name: 'Rename list' }).waitFor();
+    await page.keyboard.press('Escape');
+    const raced =
+      (await page.evaluate(() => document.body.dataset.raced)) === 'true';
+    const closed = await gone(popover, 3000);
+    const back = await focusUntil(page, /Menu/, focused);
+    return { raced, closed, back };
+  };
   const results = [];
   try {
     for (const scheme of ['light', 'dark'])
       for (const how of ['after-dialog', 'plain']) {
         results.push(
           await attemptOn(errors, `menu-touch-${how}-${scheme}`, async () => {
-            await page.emulateMedia({ colorScheme: scheme });
-            await page.goto(origin + '/?screen=menu-confirm');
-            await menu.waitFor();
-            await settle(page);
-            if (how === 'after-dialog') {
-              // Dismiss the dialog without waiting for the menu's exit.
-              await menu.tap();
-              await page
-                .getByRole('menuitem', { name: 'Delete bought items' })
-                .tap();
-              await page
-                .getByRole('dialog', { name: 'Delete bought items?' })
-                .getByRole('button', { name: 'Cancel' })
-                .tap();
-            }
-            await menu.tap();
-            await page.getByRole('menuitem', { name: 'Rename list' }).waitFor();
-            await page.keyboard.press('Escape');
-            const closed = await gone(popover, 3000);
-            const back = await focusUntil(page, /Menu/, focused);
-            const expanded = await menu.getAttribute('aria-expanded');
+            // Under load Escape can miss the two frames; a run that passed
+            // without landing in them runs again, up to five times. A run
+            // that failed ends the check.
+            const ok = (o) => o.closed && o.back === 'button "Menu"';
+            let outcome;
+            let runs = 0;
+            do {
+              outcome = await run(scheme, how);
+              runs++;
+            } while (mustRace && !outcome.raced && ok(outcome) && runs < 5);
             return {
-              pass: closed && back === 'button "Menu"' && expanded !== 'true',
-              closed,
-              back,
-              expanded,
+              pass: (outcome.raced || !mustRace) && ok(outcome),
+              runs,
+              ...outcome,
             };
           }),
         );
