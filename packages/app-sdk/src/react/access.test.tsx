@@ -919,9 +919,89 @@ it('keeps the address of the one permitted Pod hidden when signing in again', as
   );
   expect(await screen.findByText('Sign in to use this pod.')).toBeTruthy();
   expect(runtime.getSnapshot()[0]!.session.kind).toBe('ended');
-  expect(screen.queryByText(pod.replace(/^https?:\/\//, ''))).toBeNull();
-  // Full addresses still exposes the destination.
-  expect(screen.getByText(pod)).toBeTruthy();
+  // Nor does saved-Pod management bring the address back (#438).
+  expect(screen.queryByText('Manage saved Pods')).toBeNull();
+  expect(document.body.textContent).not.toContain(
+    pod.replace(/^https?:\/\//, ''),
+  );
+});
+
+// #438: a saved record of the one permitted Pod adds no management, which
+// would show its address; the main action covers that Pod.
+it.each([
+  ['signed out', 'disconnect'],
+  ['ended without restore', 'rejected'],
+] as const)(
+  'shows no saved-Pod management with a hidden address (%s)',
+  async (_, trigger) => {
+    const f = fixture({ allowedPods: [pod] });
+    const signed = await f.login();
+    if (trigger === 'disconnect') await signed.runtime.disconnect(signed.id);
+    signed.runtime.dispose();
+    await settleLease();
+    // Reopened after the token expired, its refresh is refused: the session
+    // cannot be restored.
+    if (trigger === 'rejected') {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86_400_000);
+      f.setToken(async () =>
+        Response.json({ error: 'invalid_grant' }, { status: 400 }),
+      );
+    }
+    const runtime = createBrowserRuntime(f.options);
+    cleanups.push(() => runtime.dispose());
+    render(
+      <SempodsProvider runtime={runtime}>
+        <AppAccess
+          appName="Shopping"
+          podAddress="hidden"
+          podNames={{ [pod]: 'Personal' }}
+        />
+      </SempodsProvider>,
+    );
+    const button = await screen.findByRole('button', { name: 'Sign in' });
+    const session = runtime.getSnapshot()[0]!.session;
+    expect(session.kind).toBe(
+      trigger === 'disconnect' ? 'signed-out' : 'ended',
+    );
+    expect(session).not.toHaveProperty('restorable');
+    expect(screen.getByText('Personal')).toBeTruthy();
+    expect(screen.queryByText('Manage saved Pods')).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Remove from this device' }),
+    ).toBeNull();
+    expect(document.body.textContent).not.toContain(
+      pod.replace(/^https?:\/\//, ''),
+    );
+    await act(async () => button.click());
+    await waitFor(() => expect(f.navigate).toHaveBeenCalledTimes(2));
+  },
+);
+
+it('keeps an address-free sign-out for a session with a hidden address', async () => {
+  const f = fixture({ allowedPods: [pod], scopes: { required: ['tasks'] } });
+  const logged = await f.login();
+  cleanups.push(() => logged.runtime.dispose());
+  render(
+    <SempodsProvider runtime={logged.runtime}>
+      <AppAccess
+        appName="Shopping"
+        podAddress="hidden"
+        podNames={{ [pod]: 'Personal' }}
+      />
+    </SempodsProvider>,
+  );
+  // Missing required scopes block: the person may decline to share more.
+  await screen.findByRole('button', { name: 'Change sharing' });
+  expect(screen.queryByText('Manage saved Pods')).toBeNull();
+  expect(document.body.textContent).not.toContain(
+    pod.replace(/^https?:\/\//, ''),
+  );
+  await act(async () =>
+    screen.getByRole('button', { name: 'Sign out' }).click(),
+  );
+  await waitFor(() =>
+    expect(logged.runtime.getSnapshot()[0]!.session.kind).toBe('signed-out'),
+  );
 });
 
 it.each([false, true])(

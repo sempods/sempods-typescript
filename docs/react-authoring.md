@@ -1902,7 +1902,10 @@ affected row, where it stays until resolved.
   shows the consent page ([changing sharing](#changing-what-the-app-may-access)).
 - `podAddress="hidden"` works only while exactly one Pod is permitted, also
   when signing in again. A `podNames` name remains; without one no Pod line
-  shows and duplicate saved connections are numbered. With several or
+  shows and duplicate saved connections are numbered. The sign-in then has no
+  **Manage saved Pods**: its main action covers that Pod, a session there
+  also offers **Sign out**, and once the app is usable, management
+  (`AppAccess` with `open`) shows the address and removes a saved Pod. With several or
   unrestricted Pods (including a preset without `allowedPods`) the address
   stays, as does management's and **Full addresses**. A custom
   `components.Connections` receives this presentation preference; a replacement

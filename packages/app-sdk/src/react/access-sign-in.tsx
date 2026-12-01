@@ -246,7 +246,9 @@ export function SignInConnections({
     }
   }
 
-  const management = saved.length > 0 && (
+  // With a hidden address, the main action covers the one permitted Pod;
+  // management would only bring its address back (#438).
+  const management = !hiddenAddress && saved.length > 0 && (
     <details className="sp-sign-in-management">
       <summary>{m.controls.manageSavedPods}</summary>
       <p className="sp-access-hint">{m.controls.forgetHint}</p>
@@ -397,6 +399,17 @@ export function SignInConnections({
         >
           {label}
         </button>
+        {/* Management is omitted with a hidden address (#438); a session
+            here still signs out, for example instead of sharing more. */}
+        {hiddenAddress && signedIn && targetConnection && (
+          <button
+            type="button"
+            disabled={unavailable}
+            onClick={() => void act(() => app.disconnect(targetConnection.id))}
+          >
+            {m.controls.disconnect}
+          </button>
+        )}
       </form>
       {hiddenAddress && c && saved.length === 0 && selected && (
         <details>
