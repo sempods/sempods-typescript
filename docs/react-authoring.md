@@ -2076,7 +2076,8 @@ handles, scopes and the specification rules behind them.
 focus, wrapping comparisons; no stylesheet import or UI framework. The app's
 own header, rows and controls stay unstyled. `ResourceEditor` styles its fields
 and actions; in place it is a quiet tinted card, or unframed with
-`presentation="plain"`. `RemoveButton` brings its own
+`presentation="plain"`, whose actions become the footer of a host frame
+([editing a form](#editing-a-form-useresourceeditor)). `RemoveButton` brings its own
 icon look. Notices and editors are transparent; `AppAccess` keeps its themed
 background.
 

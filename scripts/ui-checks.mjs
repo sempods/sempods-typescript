@@ -3461,8 +3461,8 @@ async function compact({ browser, origin, engine }) {
 
 /**
  * ScreenDialog full screen on a phone with device insets (#228): Close below
- * the top inset, the heading and fields beside the side insets, the last
- * action above the bottom inset; the ordinary phone layout and the centred
+ * the top inset, the heading beside the side insets (the fields and the last
+ * action are `screenFooter`'s, #428); the ordinary phone layout and the centred
  * dialog stay as they are. Only Chromium can emulate insets (DevTools
  * protocol); the other engines check the layout without them.
  */
@@ -3489,9 +3489,6 @@ async function insets({ browser, origin, engine }) {
       };
       const [header, scroller] = el.children;
       const close = [...header.querySelectorAll('button')].at(-1);
-      const field = scroller.querySelector('input');
-      scroller.scrollTop = scroller.scrollHeight;
-      const last = [...scroller.querySelectorAll('button')].at(-1);
       const padding = (node) => {
         const s = getComputedStyle(node);
         return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft];
@@ -3500,9 +3497,6 @@ async function insets({ browser, origin, engine }) {
         modal: box(el.parentElement),
         heading: box(header.querySelector('h2')),
         close: box(close),
-        field: box(field),
-        last: box(last),
-        scrolls: scroller.scrollHeight > scroller.clientHeight,
         headerPadding: padding(header),
         // The bottom space is the content's last box, which a footer
         // covers (#428), not its padding.
@@ -3599,24 +3593,22 @@ async function insets({ browser, origin, engine }) {
         ...m,
       };
     },
-    // A notch and a home indicator: Close and the last action stay clear.
+    // A notch: Close stays clear. The last action above the home indicator
+    // is the footer's (screen-footer-editor-phone, the same insets).
     'screen-dialog-portrait-insets': emulated(async () => {
       const top = 47;
-      const bottom = 34;
-      // Low enough that the content scrolls to its last action.
-      const m = await measure(375, 440, { top, bottom });
+      const m = await measure(375, 440, { top, bottom: 34 });
       return {
         pass:
-          m.scrolls &&
           m.close.top >= top &&
           m.headerPadding[0] === `${8 + top}px` &&
-          m.last.bottom <= m.viewport.height - bottom - 16 + 0.5 &&
           m.modal.top === 0,
         ...m,
       };
     }),
-    // Landscape on a narrow phone: the heading, Close and the fields stay
-    // beside the side insets.
+    // Landscape on a narrow phone: the heading and Close stay beside the
+    // side insets. The fields and the last action are the footer suite's
+    // (screen-footer-*-landscape, the same insets).
     'screen-dialog-landscape-insets': emulated(async () => {
       const side = 44;
       const m = await measure(600, 360, {
@@ -3627,10 +3619,7 @@ async function insets({ browser, origin, engine }) {
       return {
         pass:
           m.heading.left >= side + 16 - 0.5 &&
-          m.close.right <= m.viewport.width - side - 16 + 0.5 &&
-          m.field.left >= side + 16 - 0.5 &&
-          m.field.right <= m.viewport.width - side - 16 + 0.5 &&
-          m.last.bottom <= m.viewport.height - 21 - 16 + 0.5,
+          m.close.right <= m.viewport.width - side - 16 + 0.5,
         ...m,
       };
     }),
