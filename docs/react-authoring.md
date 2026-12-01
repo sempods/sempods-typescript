@@ -839,10 +839,11 @@ const source = sources.of(row);
   source keeps its text while its catalogue reloads or after a failed reload.
 - `source.tint` is a decorative index from 0 to 7 for a colour. It comes from
   the Pod's address and the Context's IRI, and up to eight Contexts of one
-  Pod get different indexes. Sorting, labels, status and write access do not
-  change it. A Context the Pod starts or stops listing, for example when
-  sharing changes, can move another one whose index it collides with. The
-  text stays the identity; a colour only decorates it.
+  Pod get different indexes. Sorting, labels, write access and a reload do
+  not change it. A Context the Pod starts or stops listing (sharing changed,
+  or the last connection listing it signed out) can move another one whose
+  index it collides with. The text stays the identity; a colour only
+  decorates it.
 - `sources.pods` and `sources.choices` list every readable Context as
   `usePodContexts` does, for example for a filter. There is no `select`:
   naming a source never chooses one.

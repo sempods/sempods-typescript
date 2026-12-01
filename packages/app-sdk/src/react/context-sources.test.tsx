@@ -10,7 +10,7 @@ import {
   usePodContexts,
   type ContextSourceList,
 } from './index.js';
-import { sourceTints } from './app.js';
+import { podTints, sourceTints } from './app.js';
 import type { BrowserRuntime } from '../runtime/types.js';
 import {
   catalogue,
@@ -280,4 +280,24 @@ it('keeps tints apart up to eight Contexts of a Pod, whatever their order', () =
   // A ninth Context sorting last moves none of them; only it repeats a slot.
   const nine = sourceTints(bobUrl, [...eight, context(9)]);
   for (const iri of eight) expect(nine.get(iri)).toBe(tints.get(iri));
+});
+
+it('gives connections to the same Pod one listing for the tints', () => {
+  // Two saved addresses of one Pod, each listing one of two Contexts whose
+  // own slots collide: apart they would look alike, together they differ.
+  const first = context(0);
+  let n = 1;
+  while (preferred(context(n)) !== preferred(first)) n++;
+  const tints = podTints([
+    { podUrl: bobUrl, iris: [first] },
+    { podUrl: bobUrl, iris: [context(n)] },
+    { podUrl: pod, iris: [work] },
+  ]);
+  const union = sourceTints(bobUrl, [first, context(n)]);
+  expect(tints.get(`${bobUrl}\n${first}`)).toBe(union.get(first));
+  expect(tints.get(`${bobUrl}\n${context(n)}`)).toBe(union.get(context(n)));
+  expect(tints.get(`${bobUrl}\n${first}`)).not.toBe(
+    tints.get(`${bobUrl}\n${context(n)}`),
+  );
+  expect(tints.get(`${pod}\n${work}`)).toBe(sourceTints(pod, [work]).get(work));
 });

@@ -793,9 +793,10 @@ export interface ContextSource extends PodContextChoice {
   /**
    * A decorative index from 0 to 7, not a colour. It comes from `podUrl` and
    * `contextIri`, and up to eight Contexts of one Pod get different indexes.
-   * Sorting, labels, status and write access do not change it; a Context
-   * that the Pod starts or stops listing, for example when sharing changes,
-   * can move another one whose index it collides with.
+   * Sorting, labels, write access and a reload do not change it. A Context
+   * that the Pod starts or stops listing (sharing changed, or the last
+   * connection listing it signed out) can move another one whose index it
+   * collides with.
    */
   readonly tint: number;
 }
@@ -834,20 +835,16 @@ export function useContextSources(
       return `${connection.podUrl}\t${contexts.map((c) => c.iri).join(' ')}`;
     })
     .join('\n');
-  const tints = useMemo(() => {
-    const listed = new Map<string, Set<string>>();
-    for (const line of known ? known.split('\n') : []) {
-      const [podUrl, iris] = line.split('\t') as [string, string];
-      const set = listed.get(podUrl) ?? new Set<string>();
-      for (const iri of iris ? iris.split(' ') : []) set.add(iri);
-      listed.set(podUrl, set);
-    }
-    const map = new Map<string, number>();
-    for (const [podUrl, iris] of listed)
-      for (const [iri, tint] of sourceTints(podUrl, [...iris]))
-        map.set(`${podUrl}\n${iri}`, tint);
-    return map;
-  }, [known]);
+  const tints = useMemo(
+    () =>
+      podTints(
+        (known ? known.split('\n') : []).map((line) => {
+          const [podUrl, iris] = line.split('\t') as [string, string];
+          return { podUrl, iris: iris ? iris.split(' ') : [] };
+        }),
+      ),
+    [known],
+  );
   const withPod = pods.length > 1;
   const choices = useMemo(
     () =>
@@ -870,6 +867,28 @@ export function useContextSources(
   return { pods, choices, of };
 }
 
+/**
+ * The tints of every listed Context, keyed by Pod address and Context IRI.
+ * Connections to the same Pod share one listing: the union of theirs.
+ */
+export function podTints(
+  listings: readonly {
+    readonly podUrl: string;
+    readonly iris: readonly string[];
+  }[],
+): ReadonlyMap<string, number> {
+  const listed = new Map<string, Set<string>>();
+  for (const { podUrl, iris } of listings) {
+    const set = listed.get(podUrl) ?? new Set<string>();
+    for (const iri of iris) set.add(iri);
+    listed.set(podUrl, set);
+  }
+  const map = new Map<string, number>();
+  for (const [podUrl, iris] of listed)
+    for (const [iri, tint] of sourceTints(podUrl, [...iris]))
+      map.set(`${podUrl}\n${iri}`, tint);
+  return map;
+}
 /** Tint slots; tints repeat only beyond eight Contexts of one Pod. */
 const TINTS = 8;
 /** A Context's own slot: FNV-1a over Pod and Context, then a final mix. */
