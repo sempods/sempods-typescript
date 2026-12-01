@@ -580,6 +580,20 @@ supplies save, delete, discard and comparison controls around your inputs.
   6px gap below a label text but no trailing margin, and the actions start 24px
   below the last field, also after an app-owned control. Lay out a richer form
   in one app grid as the fieldset's child; no SDK margin reaches into it.
+- In a host frame, `'plain'` actions are the frame's footer. A frame is an
+  element with `data-sempods-frame`, such as app-ui's `ScreenDialog` content.
+  It states its padding in `--sempods-frame-left`, `--sempods-frame-right` and
+  `--sempods-frame-bottom`, safe-area insets included, and its surface in
+  `--sempods-frame-bg`. Each token defaults to `0px`, or to `--sempods-bg` for
+  the surface. The row stays a fixed row at the frame's bottom edge while the
+  content scrolls. Its divider (`--sempods-line`) spans the frame's padding to
+  both edges, and its actions are inset by that padding again, so they line
+  up with the fields. It covers the frame's bottom space, so an app frame
+  keeps that space as its last box rather than as `padding-bottom`; otherwise
+  the row stops short of the edge. An outcome notice after the row keeps that
+  space below itself. Below 20rem high (a phone in landscape with its
+  keyboard) the row scrolls with the content, so it never covers the focused
+  field. The editor's box should span the frame's content width.
 - The app controller owns the editor, not the component: hiding the screen
   (`<Activity mode="hidden">`) or mounting it again keeps its draft, a pending
   save with its outcome, an open review and its leave guard, and the same

@@ -8,7 +8,7 @@
 // against its own Pod and browser instance.
 //
 // Usage: node scripts/test-ui-consumer.mjs [--browsers=chromium,webkit,firefox]
-//        [--only=contexts,contextQualifiers,gate,roundtrip,interaction,integration,contrast,routing,theme,compact,insets,workspace,search,accessSettings,startup,addPod,checkbox,confirmation,menuDialog,popoverTouch,viewTabs,viewStrip,ghost,solid,editorFooter,dateChoice,rename,deleteIcon,markdown]
+//        [--only=contexts,contextQualifiers,gate,roundtrip,interaction,integration,contrast,routing,theme,compact,insets,screenFooter,workspace,search,accessSettings,startup,addPod,checkbox,confirmation,menuDialog,popoverTouch,viewTabs,viewStrip,ghost,solid,editorFooter,dateChoice,rename,deleteIcon,markdown]
 //        [--lanes=<suites at once per browser, default 1>]
 //        [--evidence=<directory for JSON results>] [--keep]
 import assert from 'node:assert/strict';
@@ -159,7 +159,7 @@ try {
   );
   const app = join(temp, 'app');
   await cp(join(root, 'tests/ui-browser'), app, { recursive: true });
-  // The installed README's examples: its task dialog, its quick edit, its
+  // The installed README's examples: its task dialog, its creation form, its quick edit, its
   // workspace, its view links, its view strip, its confirmation, its "Not
   // today" action, its delete actions, its task notes and its address model
   // are the reference screen's, so the checks run them as shipped; other TSX
@@ -181,6 +181,7 @@ try {
   };
   const shipped = [
     await ship('tsx', 'task-dialog.tsx'),
+    await ship('tsx', 'new-task.tsx'),
     await ship('tsx', 'quick-edit.tsx'),
     await ship('tsx', 'workspace.tsx'),
     await ship('tsx', 'view-tabs.tsx'),

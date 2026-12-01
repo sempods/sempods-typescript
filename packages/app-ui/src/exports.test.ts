@@ -69,6 +69,7 @@ it('exports the adapters, the router and the shadcn/ui components', async () => 
     'PopoverTrigger',
     'RangeCalendar',
     'ScreenDialog',
+    'ScreenDialogFooter',
     'Select',
     'SelectContent',
     'SelectEmpty',

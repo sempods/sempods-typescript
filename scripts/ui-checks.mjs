@@ -3504,7 +3504,12 @@ async function insets({ browser, origin, engine }) {
         last: box(last),
         scrolls: scroller.scrollHeight > scroller.clientHeight,
         headerPadding: padding(header),
-        contentPadding: padding(scroller),
+        // The bottom space is the content's last box, which a footer
+        // covers (#428), not its padding.
+        contentPadding: padding(scroller).with(
+          2,
+          getComputedStyle(scroller, '::after').height,
+        ),
         viewport: { width: innerWidth, height: innerHeight },
       };
     });
@@ -3665,6 +3670,192 @@ async function insets({ browser, origin, engine }) {
   for (const [id, run] of Object.entries(checks)) {
     await fetch(origin + '/__reset');
     results.push(await attemptOn(errors, id, run));
+  }
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+  await context.close();
+  return results;
+}
+
+/**
+ * The dialog footer of a `ScreenDialog` (#428), for the README's task
+ * dialog with a plain SDK `ResourceEditor` and for its creation form with
+ * `ScreenDialogFooter`: the footer's divider reaches the same edges as the
+ * heading's, its actions start and end with the fields, it keeps clear of
+ * the bottom safe area, sits on the dialog's surface at its bottom edge and
+ * stays there while the content scrolls. At 1280px (centred), on a 375px
+ * phone in portrait with a notch and a home indicator, in short landscape
+ * with side cutouts, and below 320px high, where the whole dialog scrolls
+ * and the footer scrolls with it, below the first screen.
+ * Only Chromium can emulate insets; the other engines measure the same
+ * layouts without them.
+ */
+async function screenFooter({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser);
+  await signIn(page, origin);
+  const cdp =
+    engine === 'chromium' ? await context.newCDPSession(page) : undefined;
+  const { at } = plumberTask(origin);
+  const forms = {
+    editor: {
+      address: at,
+      dialog: 'Details',
+      footer: '[data-sempods-ui="editor"] > .sp-sdk-actions',
+      // Delete leads the editor's row; the creation form's ends at the end.
+      leads: true,
+    },
+    creation: {
+      address: '/tasks/add',
+      dialog: 'New task',
+      footer: '[data-slot="screen-dialog-footer"]',
+      leads: false,
+    },
+  };
+  const layouts = {
+    desktop: { width: 1280, height: 800, insets: {} },
+    // Low enough that both forms scroll beneath their footer.
+    phone: { width: 375, height: 440, insets: { top: 47, bottom: 34 } },
+    landscape: {
+      width: 740,
+      height: 360,
+      insets: { left: 44, right: 44, bottom: 21 },
+    },
+    keyboard: { width: 740, height: 300, insets: { left: 44, right: 44 } },
+  };
+  /** Opens the form at the layout and measures header, fields and footer. */
+  const measure = async (form, layout) => {
+    const { width, height, insets } = layouts[layout];
+    const applied = cdp ? insets : {};
+    await cdp?.send('Emulation.setSafeAreaInsetsOverride', {
+      insets: { top: 0, bottom: 0, left: 0, right: 0, ...applied },
+    });
+    await page.setViewportSize({ width, height });
+    await page.goto(origin + forms[form].address);
+    const dialog = page.getByRole('dialog', { name: forms[form].dialog });
+    await dialog.getByRole('textbox').first().waitFor();
+    await settle(page);
+    return dialog.evaluate(
+      (host, { selector, insets }) => {
+        const rect = (node) => {
+          const r = node.getBoundingClientRect();
+          return { top: r.top, right: r.right, bottom: r.bottom, left: r.left };
+        };
+        const [header, content] = host.children;
+        const footer = host.querySelector(selector);
+        const style = getComputedStyle(footer);
+        // Visible fields only: React Aria's hidden inputs are 1px wide.
+        const fields = [...content.querySelectorAll('input, textarea')].filter(
+          (f) => f.type !== 'hidden' && f.getBoundingClientRect().width > 8,
+        );
+        const buttons = [...footer.querySelectorAll(':scope > button')];
+        // The scroller: the content, or the whole dialog below 320px high.
+        const scroller =
+          content.scrollHeight > content.clientHeight + 0.5
+            ? content
+            : host.parentElement.scrollHeight >
+                host.parentElement.clientHeight + 0.5
+              ? host.parentElement
+              : null;
+        /** The footer and what it covers, at the current scroll position. */
+        const snapshot = () => {
+          const f = rect(footer);
+          const hit = document.elementFromPoint(
+            (f.left + f.right) / 2,
+            f.top + 8,
+          );
+          return {
+            footer: f,
+            modal: rect(host.parentElement),
+            last: rect(buttons.at(-1)),
+            onTop: !!hit && footer.contains(hit),
+          };
+        };
+        if (scroller) scroller.scrollTop = 0;
+        const top = snapshot();
+        if (scroller) scroller.scrollTop = scroller.scrollHeight;
+        const end = snapshot();
+        const outer = rect(footer);
+        return {
+          insets,
+          header: rect(header),
+          headerBorder: getComputedStyle(header).borderBottomWidth,
+          border: style.borderTopWidth,
+          divider: style.borderTopColor,
+          headerDivider: getComputedStyle(header).borderBottomColor,
+          surface: style.backgroundColor,
+          dialogSurface: getComputedStyle(host.parentElement).backgroundColor,
+          sticky: style.position,
+          // The actions' content box.
+          actions: {
+            left: outer.left + parseFloat(style.paddingLeft),
+            right: outer.right - parseFloat(style.paddingRight),
+          },
+          fields: {
+            left: Math.min(
+              ...fields.map((f) => f.getBoundingClientRect().left),
+            ),
+            right: Math.max(
+              ...fields.map((f) => f.getBoundingClientRect().right),
+            ),
+          },
+          first: rect(buttons[0]),
+          scrolls: scroller !== null,
+          top,
+          end,
+          viewport: { width: innerWidth, height: innerHeight },
+          noSideScroll: document.documentElement.scrollWidth <= innerWidth,
+        };
+      },
+      { selector: forms[form].footer, insets: applied },
+    );
+  };
+  const near = (a, b) => Math.abs(a - b) < 0.5;
+  const checks = {};
+  for (const form of Object.keys(forms))
+    for (const layout of Object.keys(layouts))
+      checks[`screen-footer-${form}-${layout}`] = async () => {
+        const m = await measure(form, layout);
+        const { left = 0, right = 0, bottom = 0 } = m.insets;
+        const gutter = layout === 'desktop' ? 24 : 16;
+        // Below 320px high it scrolls with the content, as the heading does.
+        const short = layout === 'keyboard';
+        const flush = (snap) =>
+          near(snap.footer.bottom, snap.modal.bottom) && snap.onTop;
+        return {
+          pass:
+            m.border === '1px' &&
+            m.headerBorder === '1px' &&
+            m.divider === m.headerDivider &&
+            m.surface === m.dialogSurface &&
+            m.sticky === (short ? 'static' : 'sticky') &&
+            // The divider reaches the heading's edges.
+            near(m.end.footer.left, m.header.left) &&
+            near(m.end.footer.right, m.header.right) &&
+            // The actions start and end with the fields.
+            near(m.actions.left, m.fields.left) &&
+            near(m.actions.right, m.fields.right) &&
+            near(m.end.last.right, m.fields.right) &&
+            (!forms[form].leads || near(m.first.left, m.fields.left)) &&
+            // The fields' gutter, beside any side insets.
+            near(m.fields.left - m.header.left, gutter + left) &&
+            near(m.header.right - m.fields.right, gutter + right) &&
+            // Above the home indicator, at the dialog's bottom edge, also
+            // while the content scrolls beneath it.
+            m.end.last.bottom <= m.end.modal.bottom - bottom - gutter + 0.5 &&
+            flush(m.end) &&
+            (short ? m.top.footer.top >= m.top.modal.bottom : flush(m.top)) &&
+            (layout === 'desktop' || m.scrolls) &&
+            m.noSideScroll,
+          ...m,
+        };
+      };
+  const results = [];
+  try {
+    for (const [id, run] of Object.entries(checks)) {
+      await fetch(origin + '/__reset');
+      results.push(await attemptOn(errors, id, run));
+    }
+  } finally {
+    await page.setViewportSize({ width: 1280, height: 800 });
   }
   results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
   await context.close();
@@ -7358,6 +7549,7 @@ export const suites = {
   theme,
   compact,
   insets,
+  screenFooter,
   workspace,
   search,
   accessSettings,
@@ -9236,7 +9428,18 @@ async function editorFooter({ browser, origin }) {
                   );
                   const row = editor.querySelector(':scope > .sp-sdk-actions');
                   const frame = host.getBoundingClientRect();
-                  const box = row.getBoundingClientRect();
+                  // The actions' content box: in the ScreenDialog the row is
+                  // the dialog's footer, padded by the dialog's gutter (#428).
+                  const rowStyle = getComputedStyle(row);
+                  const outer = row.getBoundingClientRect();
+                  const box = {
+                    top: outer.top,
+                    bottom: outer.bottom,
+                    left: outer.left + parseFloat(rowStyle.paddingLeft),
+                    right: outer.right - parseFloat(rowStyle.paddingRight),
+                  };
+                  // How far that footer reaches past the editor's right edge.
+                  const bleed = Math.max(0, -parseFloat(rowStyle.marginRight));
                   const within = (r, f, pad = 0) =>
                     r.left - pad >= f.left - 0.5 &&
                     r.right + pad <= f.right + 0.5 &&
@@ -9260,7 +9463,10 @@ async function editorFooter({ browser, origin }) {
                     el && el !== host.parentElement;
                     el = el.parentElement
                   )
-                    if (el.scrollWidth > el.clientWidth + 0.5)
+                    if (
+                      el.scrollWidth >
+                      el.clientWidth + (el === editor ? bleed : 0) + 0.5
+                    )
                       wider.push(el.tagName + '.' + el.className.slice(0, 40));
                   const [remove] = rects;
                   const save = rects.at(-1);
@@ -9276,7 +9482,7 @@ async function editorFooter({ browser, origin }) {
                     sized: rects.every((r) => r.width >= 44 && r.height >= 44),
                     // The SDK's focus outline: 2px, 3px outside the button.
                     rings: rects.every((r) => within(r, frame, 5)),
-                    rowInside: within(box, frame),
+                    rowInside: within(outer, frame),
                     removeAtStart: Math.abs(remove.left - box.left) < 0.5,
                     saveAtEnd: Math.abs(save.right - box.right) < 0.5,
                     beside,
