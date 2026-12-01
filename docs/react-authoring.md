@@ -586,8 +586,11 @@ supplies save, delete, discard and comparison controls around your inputs.
   editor comes back. A guarded change asks about unsaved work also while no
   screen shows it. This holds for `useContextEditor`'s editor too.
 - Enter in a text field saves when Save is enabled; Delete is the last action.
-  A checkbox's or radio's wrapping `<label>` is the 44px target. Labels and
-  accessibility of custom fields stay the app's job.
+  A `<label>` whose direct child is a native checkbox or radio is its 44px
+  target. A checkbox whose input is not the label's direct child, such as
+  app-ui's `Checkbox` (React Aria's hidden input), keeps its own box and
+  target there. Labels and accessibility of custom fields stay the
+  app's job.
 - Feedback applies only to the state it settled on: a newer dirty draft is
   never labelled saved.
 

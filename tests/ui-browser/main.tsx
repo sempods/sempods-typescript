@@ -14,8 +14,10 @@
 // panel and searches only text that is no address and at least two
 // characters long, as an address bar does, and Ctrl/Cmd-K focuses and
 // selects it. With `?screen=checkbox`, the page is ticked rows with the
-// kit's Checkbox. The access gate offers the app's language and appearance
-// settings (`AppAccess` `settings`), applied in place. With
+// kit's Checkbox; with `&part=editor`, after sign-in, the same row in a
+// creation form and in a plain SDK editor (#441). The access gate offers
+// the app's language and appearance settings (`AppAccess` `settings`),
+// applied in place. With
 // `?screen=gate-settings`, sign-in is optional and the page is only the
 // gate with a fixed focus target; the checks end the gate's cause through
 // `window.gateRuntime`, as the app's own code could. With `?screen=add-pod`,
@@ -52,8 +54,11 @@
 // RemoveButton with its default icon beside the bulk action's DeleteIcon,
 // and a RemoveButton whose children replace the icon (#389).
 // With `?screen=markdown`, the page is the Markdown entry: a reading view
-// and a form with a MarkdownField; with `&part=editor`, after sign-in, the
+// and a form with a MarkdownField; with `&dialog`, the reading view and the
+// field in an open dialog (#427); with `&part=editor`, after sign-in, the
 // README's task notes (task-notes.tsx) in an SDK editor (#395).
+// With `?screen=solid`, the page is filled primary controls on curved edges
+// beside the variants that keep their surface inside the border (#440).
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
 // the quick edit, quick-edit.tsx, the workspace, workspace.tsx, the view
@@ -128,6 +133,8 @@ import { ShoppingList } from './rename-row';
 import { RenameMenuGate } from './rename-menu';
 import { DateChoiceGate } from './date-choice';
 import { MarkdownGate } from './markdown';
+import { SolidGate } from './solid-actions';
+import { CheckboxEditorGate } from './checkbox-editor';
 
 Object.assign(window, { checkTheme, readTheme });
 
@@ -281,12 +288,20 @@ const addPod =
   settings.get('screen') === 'add-pod' ||
   (location.pathname === '/callback' &&
     sessionStorage.getItem('add-pod-gate') === '1');
-const checkboxes = settings.get('screen') === 'checkbox';
+// The sign-in callback returns to the checkbox rows it started from.
+if (settings.get('screen') === 'checkbox')
+  sessionStorage.setItem('checkbox-gate', settings.toString());
+const checkboxSettings =
+  location.pathname === '/callback'
+    ? new URLSearchParams(sessionStorage.getItem('checkbox-gate') ?? '')
+    : settings;
+const checkboxes = checkboxSettings.get('screen') === 'checkbox';
 const tabs = settings.get('screen') === 'tabs';
 const strip = settings.get('screen') === 'strip';
 const confirmation = settings.get('screen') === 'confirm';
 const menuConfirm = settings.get('screen') === 'menu-confirm';
 const ghosts = settings.get('screen') === 'ghost';
+const solids = settings.get('screen') === 'solid';
 const notices = settings.get('screen') === 'notices';
 // Beside `AppAccess` and its own prompt stack, reading a Pod without a token.
 const noticesBeside = notices && settings.has('beside');
@@ -440,13 +455,19 @@ function App() {
       ) : search ? (
         <SearchGate />
       ) : checkboxes ? (
-        <CheckboxGate />
+        checkboxSettings.get('part') === 'editor' ? (
+          <CheckboxEditorGate />
+        ) : (
+          <CheckboxGate />
+        )
       ) : tabs ? (
         <TabsGate />
       ) : strip ? (
         <StripGate long={settings.get('counts') === 'long'} />
       ) : ghosts ? (
         <GhostGate />
+      ) : solids ? (
+        <SolidGate />
       ) : deletes ? (
         <DeleteGate />
       ) : renaming ? (
@@ -475,6 +496,7 @@ function App() {
           part={markdownSettings.get('part')}
           notes={markdownSettings.get('notes')}
           write={markdownSettings.has('write')}
+          dialog={markdownSettings.has('dialog')}
         />
       ) : gateSettings ? (
         <GateSettingsScreen settings={appSettings} />

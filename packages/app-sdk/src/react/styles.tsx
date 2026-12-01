@@ -54,7 +54,10 @@ ${surfaces} :where(button.sp-sdk-primary:hover:not(:disabled)) { background:colo
 ${surfaces} :where(input,select,textarea) { color:var(--sp-text); background:var(--sp-bg); border:1px solid var(--sp-field-line); border-radius:var(--sp-radius); padding:10px 12px; }
 ${surfaces} :where(input:not([type=checkbox]):not([type=radio]),select,textarea) { display:block; width:100%; margin-block:6px 14px; }
 ${surfaces} :where(input[type=checkbox],input[type=radio]) { width:24px; height:24px; min-height:24px; flex:none; vertical-align:middle; margin:0; margin-inline-end:10px; accent-color:var(--sp-accent); }
-${surfaces} :where(label):has(input[type=checkbox],input[type=radio]) { display:inline-flex; align-items:center; min-height:44px; min-width:44px; cursor:pointer; }
+/* Only a label whose direct child is the native box: a checkbox whose input sits
+   deeper, such as app-ui's (React Aria's hidden input), sizes its label and
+   target itself. */
+${surfaces} :where(label):has(> input[type=checkbox], > input[type=radio]) { display:inline-flex; align-items:center; min-height:44px; min-width:44px; cursor:pointer; }
 ${surfaces} :where(:disabled) { opacity:.55; cursor:default; }
 ${surfaces} :where(:focus-visible) { outline:2px solid var(--sp-focus); outline-offset:3px; }
 ${surfaces} :where(input:not([type=checkbox]):not([type=radio]),select,textarea):where(:focus-visible) { outline-offset:-1px; }
