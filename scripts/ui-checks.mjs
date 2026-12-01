@@ -3717,6 +3717,76 @@ async function workspace({ browser, origin, engine }) {
       const r = el.getBoundingClientRect();
       return { top: r.top, right: r.right, bottom: r.bottom, left: r.left };
     });
+  /** The SDK's update notice on `&notices`, kept until dismissed. */
+  const notice = page.locator(
+    '[data-sempods-ui="notices"]:not([data-placement]) > ul > li',
+  );
+  const showNotice = async () => {
+    await page.evaluate(() =>
+      window.workspaceNotices.show({
+        key: 'app-update',
+        text: 'A new version is ready. It is used once every window of this app has been closed.',
+        duration: 'until-dismissed',
+      }),
+    );
+    await notice.first().waitFor();
+    await settle(page);
+  };
+  /**
+   * The notice, the panel and what the person reaches at the panel's Close,
+   * its chips and the canvas between the header and the notice.
+   */
+  const layout = () =>
+    page.evaluate(() => {
+      const rect = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { top: r.top, right: r.right, bottom: r.bottom, left: r.left };
+      };
+      const at = (el) => {
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(
+          (r.left + r.right) / 2,
+          (r.top + r.bottom) / 2,
+        );
+      };
+      const item = document.querySelector(
+        '[data-sempods-ui="notices"]:not([data-placement]) > ul > li',
+      );
+      const region = document.querySelector(
+        '[data-sempods-ui=workspace-panel]',
+      );
+      const close = region?.querySelector('header button[aria-label=Close]');
+      const content = region?.children[1];
+      const canvas = document.querySelector('canvas[aria-label=Graph]');
+      const n = rect(item);
+      const c = rect(canvas);
+      const above = n && c ? (c.top + Math.min(n.top, c.bottom)) / 2 : 0;
+      return {
+        width: innerWidth,
+        height: innerHeight,
+        notice: n,
+        readable: item ? item.textContent.includes('A new version') : false,
+        panel: rect(region),
+        avoided: region?.hasAttribute('data-sempods-notices-avoid') ?? null,
+        close: close ? close.contains(at(close)) : null,
+        chips: region
+          ? [...region.querySelectorAll('[role=row], [role=option]')].every(
+              (chip) => chip.contains(at(chip)),
+            )
+          : null,
+        scrolls: content ? content.scrollHeight > content.clientHeight : null,
+        canvas:
+          c && n && above > c.top
+            ? document.elementFromPoint(c.left + 8, above)?.tagName
+            : null,
+      };
+    });
+  const inView = (m) =>
+    m.notice.top >= 0 &&
+    m.notice.left >= 0 &&
+    m.notice.right <= m.width &&
+    m.notice.bottom <= m.height;
   const checks = {
     // Opening moves the focus into the named region; Escape inside closes
     // it and returns the focus to the toggle.
@@ -3986,6 +4056,118 @@ async function workspace({ browser, origin, engine }) {
       } finally {
         await cdp.send('Emulation.setEmulatedMedia', { features: [] });
       }
+    },
+    // Phones (#429): an SDK notice stays readable above the bottom sheet,
+    // which keeps its Close, its chips, its scrolling and Escape, while the
+    // canvas above stays reachable; closing the sheet lets the notice down.
+    async 'workspace-panel-notices-phone'() {
+      await load(375, 667, '&notices');
+      await showNotice();
+      const alone = await layout();
+      await toggle.click();
+      await panel.waitFor();
+      await settle(page);
+      const open = await layout();
+      // Long content, as Explorer's list of areas: the sheet grows to 70%
+      // of the height and scrolls, the notice moves up with it.
+      const content = panel.locator(':scope > div');
+      await content.evaluate((el) => {
+        const list = document.createElement('div');
+        list.id = 'long-content';
+        list.style.height = '1200px';
+        el.append(list);
+      });
+      await settle(page);
+      const long = await layout();
+      await content.hover();
+      await page.mouse.wheel(0, 200);
+      await settle(page);
+      const scrolled = await content.evaluate((el) => el.scrollTop);
+      await page.evaluate(() =>
+        document.getElementById('long-content').remove(),
+      );
+      await settle(page);
+      // The canvas between the header and the notice takes a press, and
+      // the sheet stays.
+      const canvasBox = await box(canvas);
+      await page.mouse.click(
+        canvasBox.left + 8,
+        (canvasBox.top + open.notice.top) / 2,
+      );
+      const kept = await panel.isVisible();
+      // Escape in the sheet closes it; the notice goes back down.
+      await panel.focus();
+      await page.keyboard.press('Escape');
+      const closed = await hidden(panel);
+      await settle(page);
+      const after = await layout();
+      // Close by pointer, which a covering notice would intercept.
+      await toggle.click();
+      await panel.waitFor();
+      await settle(page);
+      await panel
+        .getByRole('button', { name: 'Close', exact: true })
+        .click({ timeout: 2000 });
+      const closedByPointer = await hidden(panel);
+      return {
+        pass:
+          alone.avoided === null &&
+          open.avoided === true &&
+          open.readable &&
+          inView(open) &&
+          open.notice.bottom <= open.panel.top + 0.5 &&
+          open.close === true &&
+          open.chips === true &&
+          open.canvas === 'CANVAS' &&
+          inView(long) &&
+          long.panel.top < open.panel.top &&
+          long.notice.bottom <= long.panel.top + 0.5 &&
+          long.close === true &&
+          long.scrolls === true &&
+          scrolled > 0 &&
+          kept &&
+          closed &&
+          Math.abs(after.notice.bottom - alone.notice.bottom) < 1 &&
+          closedByPointer,
+        alone,
+        open,
+        long,
+        scrolled,
+        after,
+      };
+    },
+    // From 640px the side panel leaves the notice where it was, also when
+    // a phone turns to landscape with the panel open (#429).
+    async 'workspace-panel-notices-wide'() {
+      const runs = [];
+      for (const [width, height] of [
+        [1280, 800],
+        [844, 390],
+      ]) {
+        await load(width, height, '&notices');
+        await showNotice();
+        const alone = await layout();
+        await page.setViewportSize({ width: 375, height: 667 });
+        await toggle.click();
+        await panel.waitFor();
+        await settle(page);
+        const phone = await layout();
+        await page.setViewportSize({ width, height });
+        await settle(page);
+        const open = await layout();
+        runs.push({
+          width,
+          pass:
+            phone.avoided === true &&
+            open.avoided === false &&
+            inView(open) &&
+            JSON.stringify(open.notice) === JSON.stringify(alone.notice) &&
+            open.close === true,
+          alone,
+          open,
+        });
+      }
+      return { pass: runs.every((r) => r.pass), runs };
     },
   };
   const results = [];

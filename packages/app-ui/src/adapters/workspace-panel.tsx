@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -49,12 +50,28 @@ export interface WorkspacePanelProps {
   readonly children?: ReactNode;
 }
 
+/** The phone layout, the same condition as the `max-sm:` classes below. */
+const phone = '(width < 40rem)';
+const phoneQuery = () =>
+  typeof window === 'undefined' || typeof window.matchMedia !== 'function'
+    ? null
+    : window.matchMedia(phone);
+const subscribePhone = (changed: () => void) => {
+  const query = phoneQuery();
+  query?.addEventListener('change', changed);
+  return () => query?.removeEventListener('change', changed);
+};
+const isPhone = () => phoneQuery()?.matches ?? false;
+const notPhone = () => false;
+
 /**
  * A nonmodal panel over a workspace, such as filters or details beside a
  * canvas: a named region with a heading and Close, without a backdrop, a
  * focus trap or a press beside it that closes it. It floats over the
  * workspace instead of taking its space, so the workspace keeps its size and
- * stays mounted. Its content scrolls inside it; the heading stays.
+ * stays mounted. Its content scrolls inside it; the heading stays. Below
+ * 640px, at the bottom, it marks itself `data-sempods-notices-avoid`, so the
+ * SDK's `Notices` stack stays above it.
  */
 export function WorkspacePanel({
   title,
@@ -70,6 +87,9 @@ export function WorkspacePanel({
   children,
 }: WorkspacePanelProps) {
   const { messages } = useSdkLocale();
+  // The bottom sheet keeps the SDK's notices above it; the side panel
+  // leaves them at the bottom.
+  const sheet = useSyncExternalStore(subscribePhone, isPhone, notPhone);
   const headingId = useId();
   const panel = useRef<HTMLElement>(null);
   // The element that had the focus when the panel opened.
@@ -136,6 +156,7 @@ export function WorkspacePanel({
       tabIndex={-1}
       data-sempods-ui="workspace-panel"
       data-side={side}
+      data-sempods-notices-avoid={sheet ? '' : undefined}
       onKeyDown={onKeyDown}
       className={cn(
         // Below SDK dialogs, confirmations and prompts, above the workspace.
