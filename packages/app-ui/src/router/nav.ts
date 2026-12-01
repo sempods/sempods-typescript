@@ -51,7 +51,9 @@ export interface NavGoOptions {
    * only, so Back, Forward and reload bring it back while the address stays
    * independent of it. It must be JSON-like data (plain objects, arrays,
    * strings, numbers, booleans, `null`): the browser keeps a copy with the
-   * session history, and the router compares values by their content.
+   * session history, and the router compares values by their content. Other
+   * values compare equal only to themselves, so Back onto their entry always
+   * asks; a value the browser cannot copy, such as a function, throws.
    * Omitted, the entry has none, also with `replace`.
    */
   readonly state?: unknown;
@@ -226,12 +228,19 @@ function current(): Session {
   return session;
 }
 
-/** Shows the entry the browser is on: its address and the app's value. */
+/**
+ * Shows the entry the browser is on: its address and the app's value. An
+ * equal value at the same address, such as the browser's copy after a
+ * replace, keeps the view, so `nav` keeps its identity.
+ */
 function show() {
   const s = current();
-  s.shown = here();
-  s.state = appOf();
-  s.view = { address: s.shown, state: s.state };
+  const address = here();
+  const state = appOf();
+  if (address === s.shown && same(state, s.state)) return;
+  s.shown = address;
+  s.state = state;
+  s.view = { address, state };
   for (const listener of listeners) listener();
 }
 /** Whether the browser is on an entry the app shows as it is. */
@@ -373,17 +382,20 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
       void navigate(() => {
         if (options?.replace) history.replaceState(stamp(s, app), '', own(url));
         else {
-          s.from = s.position;
-          s.position += 1;
+          const position = s.position + 1;
+          // A value the browser cannot copy throws here, before the router
+          // counts the entry.
           history.pushState(
             {
-              position: s.position,
-              from: s.from,
+              position,
+              from: s.position,
               ...(app === undefined ? {} : { app }),
             },
             '',
             own(url),
           );
+          s.from = s.position;
+          s.position = position;
         }
         show();
       });

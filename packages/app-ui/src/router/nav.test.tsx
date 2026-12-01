@@ -85,6 +85,27 @@ const current = () =>
 let useNav: typeof import('./nav.js').useNav;
 let replaceUrl: typeof import('./nav.js').replaceUrl;
 beforeAll(async () => {
+  // Browsers keep a copy of an entry's state, which throws for a value they
+  // cannot copy, and hand out a new copy after each move to the entry; jsdom
+  // keeps and hands out the object it was given.
+  for (const name of ['pushState', 'replaceState'] as const) {
+    const write = History.prototype[name];
+    History.prototype[name] = function (this: History, data, ...rest) {
+      write.call(this, structuredClone(data), ...rest);
+    };
+  }
+  const { get } = Object.getOwnPropertyDescriptor(History.prototype, 'state')!;
+  let copy: { of: unknown; value: unknown } | undefined;
+  Object.defineProperty(History.prototype, 'state', {
+    configurable: true,
+    get(this: History) {
+      const kept = get!.call(this) as unknown;
+      if (!copy || copy.of !== kept)
+        copy = { of: kept, value: structuredClone(kept) };
+      return copy.value;
+    },
+  });
+  addEventListener('popstate', () => (copy = undefined), { capture: true });
   // The module keeps the document's history from its first use on.
   history.replaceState(null, '', '/?old=list');
   ({ useNav, replaceUrl } = await import('./nav.js'));
@@ -433,6 +454,68 @@ it('moves between entries at the same address by their values, under the leave p
     { edition: 1 },
     length + 1,
   ]);
+});
+
+it('follows a value changed while no frame was mounted', () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+  const at = state().position!;
+  cleanup();
+  act(() =>
+    history.pushState(
+      { position: at + 1, from: at, app: { edition: 2 } },
+      '',
+      '/task',
+    ),
+  );
+  render(<Frame />);
+  expect([shown(), nav.state]).toEqual(['task', { edition: 2 }]);
+});
+
+it('shows the value again when it stays on a foreign entry', async () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }, { state: { edition: 4 } }));
+  await act(async () => history.pushState(null, '', '/list'));
+  asking = true;
+  await traverse(-1);
+  await traverse(1);
+  await act(async () => ask!(false));
+  expect([address(), app(), nav.state]).toEqual([
+    '/task',
+    { edition: 4 },
+    { edition: 4 },
+  ]);
+});
+
+it.each([
+  ['an array and an object', { at: [1] }, { at: { 0: 1 } }],
+  ['other keys', { a: 1, b: undefined }, { a: 1, c: undefined }],
+  ['two dates', { at: new Date(0) }, { at: new Date(1) }],
+])('tells values apart by content: %s', (_, first, second) => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }, { state: first }));
+  const length = history.length;
+  act(() => nav.go({ page: 'task' }, { state: second }));
+  expect(history.length).toBe(length + 1);
+});
+
+it('counts no entry for a value the browser cannot copy', () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'list' }));
+  const at = state().position!;
+  expect(() =>
+    act(() => nav.go({ page: 'task' }, { state: { save() {} } })),
+  ).toThrow();
+  act(() => nav.go({ page: 'task' }));
+  expect(state()).toEqual({ position: at + 1, from: at });
+});
+
+it('keeps `nav` when a replace writes an equal value', () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }, { state: { edition: 5 } }));
+  const before = nav;
+  act(() => replaceUrl('/task'));
+  expect(nav).toBe(before);
 });
 
 // Last: the reloaded module serves the tests after it.

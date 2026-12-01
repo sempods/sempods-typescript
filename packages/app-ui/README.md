@@ -2074,10 +2074,13 @@ const edition = editionOf(nav.state) ?? latestEdition(id);
   the SDK's `navigate` too, so an unsaved edit asks first; staying keeps the
   shown entry and its value. A link to the shown address keeps both.
 - `nav.state` is `undefined` on a direct entry, after `go` without `state`
-  and on any entry the app did not write. Validate it before use: an entry
-  can hold a value from an earlier version of the app.
+  and on an entry written outside the router. Validate it before use: an
+  entry can hold a value from an earlier version of the app.
 - Keep the value small, JSON-like data: the browser stores a copy with the
   session history, also across reloads, so it holds no secrets or Pod data.
+  Other values, such as a `Date`, equal only themselves, so Back onto their
+  entry always asks; a value the browser cannot copy, such as a function,
+  makes `go` throw.
 
 An address model with a resource route (`tasks/<id>`), its action route
 (`tasks/<id>/postpone`), a literal route for the menu (`list`), a creation

@@ -6081,13 +6081,16 @@ async function entryState({ browser, origin }) {
       state: document.querySelector('#entries-state')?.textContent,
       length: history.length,
     }));
-  /** Waits until the page shows `place` with `state` and returns it. */
+  /**
+   * Waits until the page shows `place` with `state`; `ok` says whether it
+   * did in time.
+   */
   const showing = async (place, state) => {
-    await until(page, async () => {
+    const ok = await until(page, async () => {
       const now = await read();
       return now.place === place && now.state === state;
     });
-    return read();
+    return { ...(await read()), ok };
   };
   const results = [];
   try {
@@ -6099,7 +6102,7 @@ async function entryState({ browser, origin }) {
     results.push(
       await attemptOn(errors, 'direct-entry-has-no-value', async () => {
         start = await showing('zen', 'null');
-        return { pass: start.state === 'null', start };
+        return { pass: start.ok, start };
       }),
     );
     results.push(
@@ -6111,6 +6114,8 @@ async function entryState({ browser, origin }) {
         const second = await showing('task', '{"edition":2}');
         return {
           pass:
+            first.ok &&
+            second.ok &&
             first.path.startsWith('/tasks/') &&
             second.path === first.path &&
             second.length === start.length + 2,
@@ -6123,7 +6128,7 @@ async function entryState({ browser, origin }) {
       await attemptOn(errors, 'reload-keeps-the-value', async () => {
         await page.reload();
         const reloaded = await showing('task', '{"edition":2}');
-        return { pass: reloaded.path === task, reloaded };
+        return { pass: reloaded.ok && reloaded.path === task, reloaded };
       }),
     );
     results.push(
@@ -6139,6 +6144,7 @@ async function entryState({ browser, origin }) {
         const again = await showing('task', '{"edition":1}');
         return {
           pass:
+            [back, forward, zen, again].every((at) => at.ok) &&
             back.path === task &&
             forward.path === task &&
             zen.path === '/' &&
@@ -6160,7 +6166,10 @@ async function entryState({ browser, origin }) {
         await page.goBack();
         const kept = await showing('task', '{"edition":3}');
         return {
-          pass: replaced.path === task && replaced.length === before.length,
+          pass:
+            [replaced, next, kept].every((at) => at.ok) &&
+            replaced.path === task &&
+            replaced.length === before.length,
           replaced,
           next,
           kept,
@@ -6175,7 +6184,11 @@ async function entryState({ browser, origin }) {
         const list = await showing('list', 'null');
         await page.goBack();
         const back = await showing('task', '{"edition":3}');
-        return { pass: back.path === task, list, back };
+        return {
+          pass: list.ok && back.ok && back.path === task,
+          list,
+          back,
+        };
       }),
     );
   } finally {
