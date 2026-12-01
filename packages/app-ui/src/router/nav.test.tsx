@@ -526,18 +526,21 @@ it('writes the value as it was when `go` was called', async () => {
   expect(app()).toEqual({ edition: 6 });
 });
 
-it('asks once when it stays on an entry whose value is not JSON-like', async () => {
+it('shows each value past a foreign entry at the same address', async () => {
   render(<Frame />);
-  act(() => nav.go({ page: 'list' }));
-  act(() => nav.go({ page: 'task' }, { state: { at: new Date(0) } }));
-  asking = true;
+  act(() => nav.go({ page: 'task' }, { state: { edition: 7 } }));
+  // A foreign entry shifts the browser's count against the router's.
+  await act(async () => history.pushState(null, '', '/task'));
+  act(() => nav.go({ page: 'task' }, { state: { edition: 8 } }));
+  await traverse(-2);
+  expect(nav.state).toEqual({ edition: 7 });
+  await traverse(1);
   navigate.mockClear();
-  await traverse(-1);
-  await after('popstate', () => ask!(false));
-  expect([address(), navigate.mock.calls.length, ask]).toEqual([
-    '/task',
+  await traverse(1);
+  expect([nav.state, app(), navigate.mock.calls.length]).toEqual([
+    { edition: 8 },
+    { edition: 8 },
     1,
-    null,
   ]);
 });
 

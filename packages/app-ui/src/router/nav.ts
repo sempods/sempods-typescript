@@ -246,13 +246,11 @@ function show() {
   for (const listener of listeners) listener();
 }
 /**
- * Whether the browser is on an entry the app shows as it is: the shown entry
- * itself, by its position, or another entry at its address with an equal
- * value. The position also recognises the shown entry when the value is not
- * JSON-like, so the undo of a declined move asks nothing.
+ * Whether the browser is on an entry the app shows as it is: at the shown
+ * address with an equal value. Positions do not tell entries apart here: a
+ * foreign entry or a replaced fragment can repeat one.
  */
-const showing = (s: Session) =>
-  here() === s.shown && (positionOf() === s.position || same(appOf(), s.state));
+const showing = (s: Session) => here() === s.shown && same(appOf(), s.state);
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
