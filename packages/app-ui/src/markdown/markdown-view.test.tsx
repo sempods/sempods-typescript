@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { MarkdownView } from './markdown-view.js';
+import { countMarkdownBlocks, MarkdownView } from './markdown-view.js';
 
 afterEach(cleanup);
 
@@ -145,4 +145,65 @@ it('shows embedded HTML as text and images only as their description', () => {
   expect(container.textContent).toContain('A cat');
   expect(container.textContent).toContain('<b>no</b>');
   expect(container.innerHTML).not.toContain('cat.png');
+});
+
+describe('an excerpt of the first blocks', () => {
+  const note =
+    'Read [the guide][guide] **first**.\n\n- step [one](https://a.b/1)\n- step two\n\n> Later [quote][guide]\n\n[guide]: https://example.org/guide';
+
+  it('resolves a reference whose definition ends the text', () => {
+    const { container } = render(<MarkdownView source={note} maxBlocks={1} />);
+    const link = screen.getByRole('link', { name: 'the guide' });
+    expect(link.getAttribute('href')).toBe('https://example.org/guide');
+    expect(container.querySelector('strong')?.textContent).toBe('first');
+    // A cut source would show the reference as its text instead.
+    expect(container.textContent).toBe('Read the guide first.');
+  });
+
+  it('renders no later block, so none of its links is reachable', () => {
+    const { container } = render(<MarkdownView source={note} maxBlocks={1} />);
+    const view = container.querySelector('[data-slot=markdown-view]');
+    expect(view?.children).toHaveLength(1);
+    expect(container.querySelector('ul, blockquote')).toBeNull();
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('counts a whole list and a quote as one block each', () => {
+    const { container } = render(<MarkdownView source={note} maxBlocks={2} />);
+    expect(container.querySelectorAll('ul > li')).toHaveLength(2);
+    expect(container.querySelector('blockquote')).toBeNull();
+    expect(countMarkdownBlocks(note)).toBe(3);
+  });
+
+  it('skips a definition at the start', () => {
+    const source =
+      '[guide]: https://example.org/guide\n\n# Plan\n\nSee [guide].';
+    const { container } = render(
+      <MarkdownView source={source} maxBlocks={1} />,
+    );
+    expect(screen.getByRole('heading', { name: 'Plan' })).toBeTruthy();
+    expect(container.querySelector('p')).toBeNull();
+    expect(countMarkdownBlocks(source)).toBe(2);
+  });
+
+  it('shows everything when the text has no more blocks', () => {
+    const whole = render(<MarkdownView source={note} />).container.innerHTML;
+    cleanup();
+    const { container } = render(<MarkdownView source={note} maxBlocks={9} />);
+    expect(container.innerHTML).toBe(whole);
+  });
+
+  it('shows at least the first block', () => {
+    const { container } = render(<MarkdownView source={note} maxBlocks={0} />);
+    expect(
+      container.querySelector('[data-slot=markdown-view]')?.children,
+    ).toHaveLength(1);
+  });
+
+  it('counts embedded HTML and a rule as blocks, an empty text as none', () => {
+    expect(countMarkdownBlocks('')).toBe(0);
+    expect(countMarkdownBlocks('  \n\n')).toBe(0);
+    expect(countMarkdownBlocks('<b>bold</b>\n\n---\n\n    code')).toBe(3);
+    expect(countMarkdownBlocks('One\nline\n\nTwo')).toBe(2);
+  });
 });

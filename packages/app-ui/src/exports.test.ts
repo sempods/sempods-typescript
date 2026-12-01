@@ -100,6 +100,7 @@ it('exports the Markdown view and field from their own entry', async () => {
   expect(Object.keys(await import('./markdown/index.js')).sort()).toEqual([
     'MarkdownField',
     'MarkdownView',
+    'countMarkdownBlocks',
   ]);
 });
 

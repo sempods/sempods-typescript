@@ -1859,7 +1859,8 @@ without it cached, the field writes Markdown instead.
   app, so the view runs and fetches nothing: embedded HTML shows as its
   text, an image as its description only, and only `http:` and `https:`
   addresses become links, which open in a new tab on the person's press
-  (`rel="noopener noreferrer"`); any other address stays text.
+  (`rel="noopener noreferrer"`); any other address stays text. `maxBlocks`
+  shows only its first blocks, as an excerpt (below).
 - **`MarkdownField`** is the controlled field around it: the app passes
   `value` (the source, `''` for none) and `onChange`, which receives every
   change the person makes, as described below. Opening it, switching its
@@ -2007,6 +2008,39 @@ passes that variant's text and replaces only it:
 Other languages stay as they are. While the variant is `ambiguous`, its
 `value` is `null`: show its `values` instead of the field until the person
 chooses to replace them.
+
+**An excerpt.** `maxBlocks` shows only the first blocks of a text, for
+example its opening paragraph as a glance before the full item opens. A
+block is a top-level one: a paragraph, a heading, a whole list, a quote, a
+code block, a rule or HTML shown as text. The view renders the excerpt from
+the complete `source`, as it renders the whole text: a link whose reference
+definition ends the document still resolves, and emphasis or a link is
+never cut. Later blocks are not rendered, so neither the keyboard nor a
+screen reader reaches them. `countMarkdownBlocks(source)` counts the blocks
+with the same parser, so the app knows during render whether there is more
+and supplies its own link to the full item. A first block that is too long
+for a glance stays whole; clamp it with the app's own styles if needed.
+
+```tsx
+import type { ReactNode } from 'react';
+import { countMarkdownBlocks, MarkdownView } from '@sempods/app-ui/markdown';
+
+export function NoteGlance({
+  note,
+  more,
+}: {
+  readonly note: string;
+  /** The app's link to the full item. */
+  readonly more: ReactNode;
+}) {
+  return (
+    <>
+      <MarkdownView source={note} maxBlocks={1} />
+      {countMarkdownBlocks(note) > 1 && more}
+    </>
+  );
+}
+```
 
 ## Router
 
