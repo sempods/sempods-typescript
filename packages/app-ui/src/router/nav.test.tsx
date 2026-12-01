@@ -489,9 +489,7 @@ it('shows the value again when it stays on a foreign entry', async () => {
 
 it.each([
   ['an array and an object', { at: [1] }, { at: { 0: 1 } }],
-  ['other keys', { a: 1, b: undefined }, { a: 1, c: undefined }],
-  // Values that are not JSON-like equal only themselves.
-  ['two equal dates', { at: new Date(0) }, { at: new Date(0) }],
+  ['other keys', { a: 1, b: null }, { a: 1, c: null }],
 ])('tells values apart by content: %s', (_, first, second) => {
   render(<Frame />);
   act(() => nav.go({ page: 'task' }, { state: first }));
@@ -500,7 +498,18 @@ it.each([
   expect(history.length).toBe(length + 1);
 });
 
-it('throws for a value the browser cannot copy before asking or counting', () => {
+const cycle: Record<string, unknown> = {};
+cycle.self = cycle;
+it.each([
+  ['a function', { save() {} }, /state\.save is not/],
+  ['a date', { at: new Date(0) }, /state\.at is not/],
+  ['a map', new Map(), /state is not/],
+  ['an instance', new (class Edition {})(), /state is not/],
+  ['undefined', { edition: undefined }, /state\.edition is not/],
+  ['NaN', [1, Number.NaN], /state\[1\] is not/],
+  ['a hole', Object.assign([1], { 2: 3 }), /state\[1\] is not/],
+  ['a cycle', cycle, /state\.self refers to itself/],
+])('rejects %s before asking or counting', (_, value, message) => {
   render(<Frame />);
   act(() => nav.go({ page: 'list' }));
   const at = state().position!;
@@ -508,8 +517,12 @@ it('throws for a value the browser cannot copy before asking or counting', () =>
   asking = true;
   for (const replace of [false, true])
     expect(() =>
-      act(() => nav.go({ page: 'task' }, { replace, state: { save() {} } })),
-    ).toThrow();
+      act(() => nav.go({ page: 'task' }, { replace, state: value })),
+    ).toThrow(message);
+  // Also at the shown address.
+  expect(() => act(() => nav.go({ page: 'list' }, { state: value }))).toThrow(
+    TypeError,
+  );
   expect([navigate.mock.calls.length, ask]).toEqual([0, null]);
   asking = false;
   act(() => nav.go({ page: 'task' }));

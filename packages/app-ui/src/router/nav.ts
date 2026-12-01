@@ -49,13 +49,11 @@ export interface NavGoOptions {
    * The app's value for the entry `go` writes, such as which of several
    * contexts of a shared address the person chose. It belongs to that entry
    * only, so Back, Forward and reload bring it back while the address stays
-   * independent of it. It must be JSON-like data (plain objects, arrays,
-   * strings, numbers, booleans, `null`): the browser keeps a copy with the
-   * session history, and the router compares values by their content. Other
-   * values, such as a `Date`, equal only themselves, so every return to their
-   * entry is a move under the leave policy and gives a new `nav`. A value the
-   * browser cannot copy, such as a function, makes `go` throw before it asks
-   * or moves.
+   * independent of it. It must be JSON-like data: plain objects, arrays,
+   * strings, finite numbers, booleans and `null`, without `undefined` or
+   * cycles. The browser keeps a copy with the session history, and the
+   * router compares values by their content; `go` throws a `TypeError` for
+   * any other value, such as a `Date`, before it asks or moves.
    * Omitted, the entry has none, also with `replace`.
    */
   readonly state?: unknown;
@@ -184,7 +182,8 @@ const stamp = (s: Session, app: unknown) => {
 };
 /**
  * Whether two values of the app are the same data: JSON-like values by
- * content (copies the browser keeps compare equal), anything else by identity.
+ * content (copies the browser keeps compare equal), anything else, which only
+ * an entry written outside the router can hold, by identity.
  */
 function same(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -201,6 +200,34 @@ const plain = (value: unknown): value is Record<string, unknown> => {
   const proto = Object.getPrototypeOf(value) as unknown;
   return proto === Object.prototype || proto === Array.prototype || !proto;
 };
+/**
+ * A copy of the app's value as JSON-like data. Anything else throws a
+ * `TypeError` naming where: it would not compare equal to the browser's copy
+ * of it, or the browser could not copy it at all.
+ */
+function json(
+  value: unknown,
+  at = 'state',
+  path: readonly object[] = [],
+): unknown {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean')
+    return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (!plain(value)) throw new TypeError(`${at} is not JSON-like data`);
+  if (path.includes(value)) throw new TypeError(`${at} refers to itself`);
+  const inner = [...path, value];
+  if (Array.isArray(value))
+    // A hole reads as `undefined`, which is not JSON-like.
+    return Array.from(value as unknown[], (item, i) =>
+      json(item, `${at}[${i}]`, inner),
+    );
+  return Object.fromEntries(
+    Object.keys(value).map((key) => [
+      key,
+      json(value[key], `${at}.${key}`, inner),
+    ]),
+  );
+}
 /** Follows the entry the browser is on. */
 function sync(s: Session) {
   s.position = positionOf() ?? measured(s) ?? s.position;
@@ -383,14 +410,12 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
     (next: P, options?: NavGoOptions) => {
       const url = normal(model.format(next));
       const s = current();
-      if (url === s.shown && same(options?.state, s.state)) return;
-      // The SDK's navigate is asynchronous: a value the browser cannot copy
+      // The SDK's navigate is asynchronous: a value that is not JSON-like
       // fails here, before anyone is asked about leaving, and the entry gets
       // the value as it is now.
       const app =
-        options?.state === undefined
-          ? undefined
-          : structuredClone(options.state);
+        options?.state === undefined ? undefined : json(options.state);
+      if (url === s.shown && same(app, s.state)) return;
       void navigate(() => {
         if (options?.replace) history.replaceState(stamp(s, app), '', own(url));
         else {

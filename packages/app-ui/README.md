@@ -2077,12 +2077,12 @@ const edition = editionOf(nav.state) ?? latestEdition(id);
 - `nav.state` is `undefined` on a direct entry, after `go` without `state`
   and on an entry written outside the router at another address. Validate it
   before use: an entry can hold a value from an earlier version of the app.
-- Keep the value small, JSON-like data: the browser stores a copy with the
-  session history, also across reloads, so it holds no secrets or Pod data.
-  Other values, such as a `Date`, equal only themselves, so every return to
-  their entry is a move under the leave policy and gives a new `nav`; a value
-  the browser cannot copy, such as a function, makes `go` throw before it
-  asks or moves.
+- The value is JSON-like data: plain objects, arrays, strings, finite
+  numbers, booleans and `null`, without `undefined` or cycles. `go` throws a
+  `TypeError` for anything else, such as a `Date` (store its ISO string), and
+  writes a copy, so later changes to the object do not reach the entry. Keep
+  it small: the browser stores it with the session history, also across
+  reloads, so it holds no secrets or Pod data.
 
 An address model with a resource route (`tasks/<id>`), its action route
 (`tasks/<id>/postpone`), a literal route for the menu (`list`), a creation
