@@ -245,8 +245,14 @@ function show() {
   s.view = { address, state };
   for (const listener of listeners) listener();
 }
-/** Whether the browser is on an entry the app shows as it is. */
-const showing = (s: Session) => here() === s.shown && same(appOf(), s.state);
+/**
+ * Whether the browser is on an entry the app shows as it is: the shown entry
+ * itself, by its position, or another entry at its address with an equal
+ * value. The position also recognises the shown entry when the value is not
+ * JSON-like, so the undo of a declined move asks nothing.
+ */
+const showing = (s: Session) =>
+  here() === s.shown && (positionOf() === s.position || same(appOf(), s.state));
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -364,7 +370,7 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
     if (s.frames.push(navigate) === 1) {
       // Moves while no frame listened: follow the entry the browser is on.
       sync(s);
-      if (!showing(s)) show();
+      show();
       addEventListener('popstate', onPop);
     }
     return () => {
@@ -378,12 +384,15 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
   const go = useCallback(
     (next: P, options?: NavGoOptions) => {
       const url = normal(model.format(next));
-      const app = options?.state;
       const s = current();
-      if (url === s.shown && same(app, s.state)) return;
+      if (url === s.shown && same(options?.state, s.state)) return;
       // The SDK's navigate is asynchronous: a value the browser cannot copy
-      // fails here, before anyone is asked about leaving.
-      if (app !== undefined) structuredClone(app);
+      // fails here, before anyone is asked about leaving, and the entry gets
+      // the value as it is now.
+      const app =
+        options?.state === undefined
+          ? undefined
+          : structuredClone(options.state);
       void navigate(() => {
         if (options?.replace) history.replaceState(stamp(s, app), '', own(url));
         else {

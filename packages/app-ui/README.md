@@ -2044,8 +2044,9 @@ Call `useNav` once, in the app's frame inside `SempodsProvider`, with a
 module-level address model, and pass `nav` down: it changes only with the
 place or the shown entry's value. While the SDK asks about a Back or Forward,
 further history moves start no second question; the answer applies to where
-the browser is when it comes. Leaving the document (Back past its first entry, reload, closing the
-tab) is not a router move: the SDK's `beforeunload` prompt covers it.
+the browser is when it comes. Leaving the document (Back past its first
+entry, reload, closing the tab) is not a router move: the SDK's
+`beforeunload` prompt covers it.
 
 ### One address, several contexts
 

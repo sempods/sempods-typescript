@@ -505,12 +505,40 @@ it('throws for a value the browser cannot copy before asking or counting', () =>
   act(() => nav.go({ page: 'list' }));
   const at = state().position!;
   navigate.mockClear();
-  expect(() =>
-    act(() => nav.go({ page: 'task' }, { state: { save() {} } })),
-  ).toThrow();
-  expect(navigate).not.toHaveBeenCalled();
+  asking = true;
+  for (const replace of [false, true])
+    expect(() =>
+      act(() => nav.go({ page: 'task' }, { replace, state: { save() {} } })),
+    ).toThrow();
+  expect([navigate.mock.calls.length, ask]).toEqual([0, null]);
+  asking = false;
   act(() => nav.go({ page: 'task' }));
   expect(state()).toEqual({ position: at + 1, from: at });
+});
+
+it('writes the value as it was when `go` was called', async () => {
+  render(<Frame />);
+  asking = true;
+  const value = { edition: 6 } as { edition: number; save?: () => void };
+  act(() => nav.go({ page: 'task' }, { state: value }));
+  value.save = () => {};
+  await act(async () => ask!(true));
+  expect(app()).toEqual({ edition: 6 });
+});
+
+it('asks once when it stays on an entry whose value is not JSON-like', async () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'list' }));
+  act(() => nav.go({ page: 'task' }, { state: { at: new Date(0) } }));
+  asking = true;
+  navigate.mockClear();
+  await traverse(-1);
+  await after('popstate', () => ask!(false));
+  expect([address(), navigate.mock.calls.length, ask]).toEqual([
+    '/task',
+    1,
+    null,
+  ]);
 });
 
 it('keeps `nav` when a replace writes an equal value', () => {
