@@ -51,6 +51,7 @@ it.each([
       'useAppState',
       'useConnections',
       'useContextEditor',
+      'useContextSources',
       'useContextUpdate',
       'useContexts',
       'useCreation',

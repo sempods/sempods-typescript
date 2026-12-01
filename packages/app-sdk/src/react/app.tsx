@@ -632,16 +632,39 @@ export interface PodContextList {
  * during a reload and after a failure, and names equal names across Pods by
  * their Pod. Unlike `useContexts` it never selects a Context by itself; a
  * remembered or preset one is restored by the runtime. `AppAccess` offers no
- * chooser of its own while this is mounted.
+ * chooser of its own while this is mounted; to only name Contexts, use
+ * `useContextSources`.
  */
 export function usePodContexts(
   options: { readonly podNames?: Readonly<Record<string, string>> } = {},
 ): PodContextList {
   const value = useContext(Context);
   if (!value) throw new Error('SempodsProvider is required.');
-  useDemand(true, 'discovery');
   const { retainSwitch, actions } = value;
+  const { pods, choices, connections, activeId } = usePodChoices(options);
+  // Only a chooser takes the selection over from AppAccess.
   useEffect(() => retainSwitch(), [retainSwitch]);
+  const active = connections.find((c) => c.id === activeId);
+  const selected =
+    choices.find(
+      (c) => c.connectionId === activeId && c.iri === active?.selectedContext,
+    ) ?? null;
+  return { pods, choices, selected, select: actions.selectTarget };
+}
+
+/**
+ * The facts of `usePodContexts` without its chooser: catalogue discovery of
+ * every signed-in connection (no selection demand), the bounded label reads
+ * and the names. `usePodContexts` adds the switch; `useContextSources` only
+ * reads.
+ */
+function usePodChoices(options: {
+  readonly podNames?: Readonly<Record<string, string>>;
+}) {
+  const value = useContext(Context);
+  if (!value) throw new Error('SempodsProvider is required.');
+  useDemand(true, 'discovery');
+  const { actions } = value;
   const { connections, activeId, preset } = useAppFacts(
     (s) => ({
       connections: s.connections,
@@ -751,13 +774,135 @@ export function usePodContexts(
     }
   }, [actions, labelled]);
   const choices = useMemo(() => pods.flatMap((g) => g.choices), [pods]);
-  const active = connections.find((c) => c.id === activeId);
-  const selected =
-    choices.find(
-      (c) => c.connectionId === activeId && c.iri === active?.selectedContext,
-    ) ?? null;
-  return { pods, choices, selected, select: actions.selectTarget };
+  return { pods, choices, connections, activeId };
 }
+/** Where a row was read: its Context, and its connection unless the active one. */
+export interface ContextSourceRef {
+  readonly context: string;
+  /** The connection it was read through; omitted, the active one. */
+  readonly connection?: string;
+}
+/** A listed Context named as the source of a row. Display only. */
+export interface ContextSource extends PodContextChoice {
+  /**
+   * The identity a view shows: `label` while one connection is listed,
+   * `label · podLabel` on every source once more are listed, as the
+   * `ContextSwitch` trigger names the selection.
+   */
+  readonly text: string;
+  /**
+   * A decorative index from 0 to 7, from `podUrl` and `contextIri`, not a
+   * colour. Up to eight Contexts of one Pod get different indexes; it does
+   * not change with sorting, labels, status or access rights.
+   */
+  readonly tint: number;
+}
+/** What `useContextSources` returns. */
+export interface ContextSourceList {
+  readonly pods: readonly PodContextGroup[];
+  /** Every group's choices as sources, in connection order. */
+  readonly choices: readonly ContextSource[];
+  /** The listed source of a row, or `null` while its Pod has not listed it. */
+  of(ref: ContextSourceRef): ContextSource | null;
+}
+
+/**
+ * Names where rows come from, in a view that combines Contexts or Pods,
+ * without choosing a Context: unlike `usePodContexts` it offers no `select`,
+ * and `AppAccess` keeps its own chooser where a Context flow needs one. It
+ * reads what `usePodContexts` reads (each signed-in connection's catalogue,
+ * also on demand, and the labels of up to 20 Contexts per Pod, shared with
+ * every other reader) and nothing else. Call it once per screen and look rows
+ * up with `of`. Pass the same `podNames` as the app's `ContextSwitch`.
+ */
+export function useContextSources(
+  options: { readonly podNames?: Readonly<Record<string, string>> } = {},
+): ContextSourceList {
+  const { pods, connections, activeId } = usePodChoices(options);
+  // Tints follow every Context a catalogue knows, readable or not, so a
+  // change of rights does not move another Context's tint.
+  const known = connections
+    .map((connection) => {
+      const catalogue =
+        connection.reading !== null ? connection.catalogue : undefined;
+      const iris = (
+        catalogue && catalogue.kind !== 'unknown' ? catalogue.contexts : []
+      )?.map((entry) => entry.iri);
+      return `${connection.podUrl}\t${iris?.join(' ') ?? ''}`;
+    })
+    .join('\n');
+  const tints = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const line of known ? known.split('\n') : []) {
+      const [podUrl, iris] = line.split('\t') as [string, string];
+      for (const [iri, tint] of sourceTints(
+        podUrl,
+        iris ? iris.split(' ') : [],
+      ))
+        map.set(`${podUrl}\n${iri}`, tint);
+    }
+    return map;
+  }, [known]);
+  const withPod = pods.length > 1;
+  const choices = useMemo(
+    () =>
+      pods.flatMap((pod) =>
+        pod.choices.map((choice): ContextSource => ({
+          ...choice,
+          text: withPod ? `${choice.label} · ${choice.podLabel}` : choice.label,
+          tint:
+            tints.get(`${choice.podUrl}\n${choice.contextIri}`) ??
+            preferredTint(choice.podUrl, choice.contextIri),
+        })),
+      ),
+    [pods, tints, withPod],
+  );
+  const of = useMemo(() => {
+    const byKey = new Map(choices.map((choice) => [choice.key, choice]));
+    return (ref: ContextSourceRef) =>
+      byKey.get(`${ref.connection ?? activeId}\n${ref.context}`) ?? null;
+  }, [choices, activeId]);
+  return { pods, choices, of };
+}
+
+/** Tint slots; tints repeat only beyond eight Contexts of one Pod. */
+const TINTS = 8;
+/** A Context's own slot: FNV-1a over Pod and Context, then a final mix. */
+function preferredTint(podUrl: string, contextIri: string) {
+  const identity = `${podUrl}\n${contextIri}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < identity.length; i++) {
+    hash ^= identity.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  // Addresses that differ only at their end still land apart.
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  return ((hash ^ (hash >>> 16)) >>> 0) % TINTS;
+}
+/**
+ * The slots of one Pod's Contexts: each takes its own slot, or the next free
+ * one when a Context earlier in IRI order holds it. Once all eight are taken,
+ * the next Contexts start afresh, so slots repeat only beyond eight.
+ */
+export function sourceTints(
+  podUrl: string,
+  iris: readonly string[],
+): ReadonlyMap<string, number> {
+  const tints = new Map<string, number>();
+  let taken = new Set<number>();
+  for (const iri of [...new Set(iris)].sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  )) {
+    if (taken.size === TINTS) taken = new Set();
+    let slot = preferredTint(podUrl, iri);
+    while (taken.has(slot)) slot = (slot + 1) % TINTS;
+    taken.add(slot);
+    tints.set(iri, slot);
+  }
+  return tints;
+}
+
 function useDemand(active: boolean, kind: 'selection' | 'discovery') {
   const value = useContext(Context);
   if (!value) throw new Error('SempodsProvider is required.');
