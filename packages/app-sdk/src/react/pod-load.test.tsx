@@ -50,18 +50,20 @@ function Source({
   reader,
   query = '',
   seen,
+  retry,
 }: {
   readonly name: string;
   readonly reader: BoundPod | null;
   readonly query?: string;
   readonly seen?: string[];
+  readonly retry?: { readonly transient: number };
 }) {
   // Inline callback and data type inferred from the handle form.
   const load = usePodLoad(
     reader,
     (target, signal) =>
       target.sparql.construct(`CONSTRUCT {} WHERE {} # ${query}`, { signal }),
-    { key: query },
+    { key: query, ...(retry ? { retry } : {}) },
   );
   seen?.push(load.state.kind);
   return (
@@ -436,4 +438,34 @@ it('a changed priority promotes a waiting read in place and never restarts a run
   expect(text('three')).toBe('ready');
   expect(calls).toEqual(['one', 'two', 'three']);
   expect(f.count('/_system/sparql/query')).toBe(3);
+});
+
+it('repeats a transient failure with retry and shows no failure meanwhile (#436)', async () => {
+  // The shortest backoff: 0.8 s.
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const f = await returnedSession(keep, fixture({ preferences: null }));
+  await f.runtime.initialize();
+  const reader = f.runtime.bindPod(f.id);
+  let calls = 0;
+  f.setQuery(async () =>
+    ++calls === 1
+      ? new Response(null, { status: 503 })
+      : Response.json([{ '@id': 'urn:second' }]),
+  );
+  const seen: string[] = [];
+  render(
+    <SempodsProvider runtime={f.runtime} contextSelection="on-demand">
+      <Source
+        name="source"
+        reader={reader}
+        seen={seen}
+        retry={{ transient: 1 }}
+      />
+    </SempodsProvider>,
+  );
+  await waitFor(() => expect(text('source')).toBe('[{"@id":"urn:second"}]'), {
+    timeout: 3000,
+  });
+  expect(calls).toBe(2);
+  expect(seen).not.toContain('failed');
 });
