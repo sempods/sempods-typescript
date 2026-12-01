@@ -66,8 +66,9 @@
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
 // the creation form, new-task.tsx, the quick edit, quick-edit.tsx, the
-// workspace, workspace.tsx, the view links, view-tabs.tsx, the view strip, view-strip.tsx, the confirmation,
-// confirm-dialog.tsx, the renamed rows, rename-row.tsx, the "Not today"
+// workspace, workspace.tsx, the view links, view-tabs.tsx, the view strip,
+// view-strip.tsx, the confirmation, confirm-dialog.tsx, the renamed rows,
+// rename-row.tsx, the "Not today"
 // action, not-today.tsx, the delete actions, delete-actions.tsx, and the
 // address model, places.ts, are the package
 // README's examples, which

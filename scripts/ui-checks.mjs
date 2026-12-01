@@ -3837,9 +3837,9 @@ async function screenFooter({ browser, origin, engine }) {
           return { end: true };
         const r = el.getBoundingClientRect();
         const f = footer.getBoundingClientRect();
-        // Not hidden (WCAG 2.4.11): a whole line of it above the footer.
-        // A tall text area may stay partly below; the browser scrolls its
-        // caret line into view, not its whole box.
+        // Not hidden (WCAG 2.4.11): a single-line field whole between the
+        // heading and the footer; a tall text area at least a line, as the
+        // browser scrolls its caret line into view, not its whole box.
         const top = Math.max(
           r.top,
           host.children[0].getBoundingClientRect().bottom,
@@ -3850,7 +3850,8 @@ async function screenFooter({ browser, origin, engine }) {
           bottom: r.bottom,
           footerTop: f.top,
           clear:
-            Math.min(r.bottom, f.top) - top >= Math.min(r.height, 24) - 0.5,
+            Math.min(r.bottom, f.top) - top >=
+            (r.height <= 48 ? r.height : 24) - 0.5,
         };
       }, forms[form].footer);
       if (step.end) break;
