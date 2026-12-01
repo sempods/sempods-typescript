@@ -34,6 +34,19 @@ export type Review<D> =
       /** What this editor tried to write; `null` for a removal. */
       readonly mine: D | null;
       readonly current: D | null | undefined;
+      /**
+       * The draft fields `continueFromCurrent()` keeps: those that differ from
+       * the version the draft was based on, so the person changed them. Every
+       * other field takes the compared version's value. Present only for a
+       * definition created by `fields()` while that base is known; absent when
+       * continuing keeps the whole draft (any other definition, no base after
+       * read access was lost, or an absent compared version). Before a
+       * comparison (`current` undefined) it says what continuing will keep. It
+       * follows edits made during review; after a save that something else
+       * changed right afterwards, the base is the saved version. It says
+       * nothing about which fields the other writer changed.
+       */
+      readonly edited?: readonly string[];
     }
   /** The answer was lost after dispatch; the write may or may not have happened. */
   | {
@@ -43,6 +56,8 @@ export type Review<D> =
       readonly current: D | null | undefined;
       /** The current version equals `mine`: not proof that this editor wrote it. */
       readonly desiredObserved: boolean;
+      /** As for `changed-on-pod`: the fields `continueFromCurrent()` keeps. */
+      readonly edited?: readonly string[];
     };
 
 export interface EditState<D> {
@@ -189,6 +204,8 @@ export function createResourceEditor<D>(
   let expected: D | null = null;
   let compared: Compared<D> = null;
   let problem: EditProblem | null = null;
+  // The last presented review, kept while it is unchanged (see presented()).
+  let shown: { from: Review<D>; review: Review<D> } | null = null;
   const fieldwise = isFieldDefinition(definition) ? definition : null;
   let state = snapshot();
 
@@ -221,9 +238,35 @@ export function createResourceEditor<D>(
         (phase === 'review'
           ? typeof compared === 'object' && compared !== null
           : base !== null && dirty()),
-      review,
+      review: presented(),
       problem,
     });
+  }
+  /**
+   * The review with what continuing keeps, as `continueFromCurrent()`
+   * decides it; the same object while neither the review nor that set changes.
+   */
+  function presented(): Review<D> | null {
+    if (!review) return (shown = null);
+    // As continueFromCurrent(): an absent version keeps the whole draft.
+    const edited =
+      fieldwise && draft !== null && base && review.current !== null
+        ? changedFields(fieldwise, draft, base.data)
+        : undefined;
+    if (
+      shown?.from === review &&
+      (shown.review.edited === undefined
+        ? edited === undefined
+        : edited !== undefined &&
+          edited.length === shown.review.edited.length &&
+          edited.every((name, i) => name === shown!.review.edited![i]))
+    )
+      return shown.review;
+    const next: Review<D> = edited
+      ? { ...review, edited: Object.freeze([...edited]) }
+      : review;
+    shown = { from: review, review: next };
+    return next;
   }
   function emit() {
     if (disposed) return;
