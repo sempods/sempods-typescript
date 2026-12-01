@@ -6545,9 +6545,10 @@ async function menuDialogTouch({ browser, origin, engine }) {
  * The kit's other popovers on a touch screen (#452), as `menuDialogTouch`
  * checks the menu's: a DateChooser (Popover), a Select and a SuggestField
  * (Combobox), each tapped open and closed with Escape at once, leave and
- * keep the focus on their trigger, in both colour schemes. In Chromium and
- * WebKit Escape must come before React Aria reveals the popover; there the
- * old popovers stayed with `data-exiting`. The SuggestField's list closes
+ * keep the focus on their trigger, in both colour schemes. In WebKit, and
+ * in Chromium except for the SuggestField, Escape must come before React
+ * Aria reveals the popover; there the old popovers stayed with
+ * `data-exiting`. The SuggestField's list closes
  * as the on-screen keyboard opens; it stayed only in WebKit, where React
  * Aria reveals it while the list's new placement still transitions.
  */
@@ -6557,10 +6558,12 @@ async function popoverTouch({ browser, origin, engine }) {
     hasTouch: true,
     isMobile: engine !== 'firefox',
   });
-  // Headless WebKit reports no touch points; an iPhone reports five. With
-  // them React Aria waits for the keyboard as on iOS, where it shows the
-  // list as soon as the screen shrinks, while the list's own transitions
-  // still run.
+  // Headless WebKit reports no touch points; an iPhone reports five. Only
+  // with touch points does React Aria defer a popover's reveal, by two
+  // frames, or for a text field until the on-screen keyboard opens; in
+  // WebKit it shows the list as soon as the screen shrinks, while the list's
+  // own transitions still run. On a Mac host React Aria also takes the page
+  // for an iPad.
   if (engine === 'webkit')
     await context.addInitScript(() =>
       Object.defineProperty(window.Navigator.prototype, 'maxTouchPoints', {
@@ -6602,8 +6605,11 @@ async function popoverTouch({ browser, origin, engine }) {
   // With touch points React Aria shows a popover at least two frames after
   // placing it and hides it until then with an inline opacity of 0.
   // Firefox's touch points are not emulated; there the case is an ordinary
-  // Escape.
-  const mustRace = engine !== 'firefox';
+  // Escape. Chromium reports the keyboard 150ms after the screen shrinks,
+  // when the list's transitions have ended; its SuggestField never stayed,
+  // so the race is not required there.
+  const mustRace = (kind) =>
+    engine === 'webkit' || (engine === 'chromium' && kind !== 'combobox');
   /** One run; `raced` when Escape came before the reveal. */
   const run = async (scheme, kind) => {
     const { slot, trigger, open } = kinds[kind];
@@ -6651,9 +6657,14 @@ async function popoverTouch({ browser, origin, engine }) {
             do {
               outcome = await run(scheme, kind);
               runs++;
-            } while (mustRace && !outcome.raced && ok(outcome) && runs < 5);
+            } while (
+              mustRace(kind) &&
+              !outcome.raced &&
+              ok(outcome) &&
+              runs < 5
+            );
             return {
-              pass: (outcome.raced || !mustRace) && ok(outcome),
+              pass: (outcome.raced || !mustRace(kind)) && ok(outcome),
               runs,
               ...outcome,
             };
