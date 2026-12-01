@@ -201,7 +201,9 @@ const pod = createMemoryPod({
 - To exercise a loader's recovery, call `changeGrants()` (the revision
   increases, running reads end `invalidated`), `setReadable(false)` and back,
   or `retire()` (the handle no longer stands for its connection).
-- `podReadLimit` takes the runtime's limits and `priority` rules.
+- `podReadLimit` takes the runtime's limits and `priority` rules; each memory
+  Pod counts only its own reads, so `total` is not shared with other memory
+  Pods or a runtime.
 - `find` and `findFlat` are not emulated and fail with `501`; Context reads
   and writes (`BoundView`) are not part of it.
 

@@ -254,6 +254,50 @@ describe('latency and lifetime', () => {
   });
 });
 
+describe('stopping a read that already reached the store or its latency', () => {
+  const changes = {
+    changeGrants: (pod: ReturnType<typeof createMemoryPod>) =>
+      pod.changeGrants(),
+    'setReadable(false)': (pod: ReturnType<typeof createMemoryPod>) =>
+      pod.setReadable(false),
+    retire: (pod: ReturnType<typeof createMemoryPod>) => pod.retire(),
+  };
+  it.each(Object.entries(changes))(
+    '%s aborts the store’s signal and ends the read invalidated',
+    async (_name, change) => {
+      const signals: AbortSignal[] = [];
+      const pod = createMemoryPod({
+        query: ({ signal }) => {
+          signals.push(signal);
+          return new Promise<string>(() => {});
+        },
+      });
+      const running = pod.sparql.select('SELECT * {}');
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      expect(signals[0]!.aborted).toBe(false);
+      change(pod);
+      expect(await running).toEqual({ kind: 'invalidated' });
+      expect(signals[0]!.aborted).toBe(true);
+    },
+  );
+
+  it.each(Object.entries(changes))(
+    '%s during the latency never reaches the store',
+    async (_name, change) => {
+      vi.useFakeTimers();
+      const query = vi.fn<MemoryQuery>(() => empty);
+      const pod = createMemoryPod({ query, latency: 100 });
+      const running = pod.sparql.select('SELECT * {}');
+      await vi.advanceTimersByTimeAsync(50);
+      change(pod);
+      expect(await running).toEqual({ kind: 'invalidated' });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(query).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+});
+
 describe('podReadLimit', () => {
   it('admits reads like the runtime, a current read first', async () => {
     const order: string[] = [];
