@@ -42,8 +42,8 @@ const LONG = Array.from(
  * sign-in: a reading view of `SAMPLE`, and a form with a title and the
  * notes as a `MarkdownField`, followed by a button. `notes=empty` starts the
  * notes empty, `notes=short` with “Buy milk”, `notes=marks` with marks between letters, `notes=boundary` with bold next to a space, `notes=linebreak` with a link over two lines, `notes=long` with a long draft, `write` in the write
- * presentation. `notes=longsource` is the long draft with HTML, so it is
- * written as Markdown. The draft and the number of changes the field reported are
+ * presentation. `notes=longsource` is the long draft with HTML and
+ * `notes=code` a short text with code, both written as Markdown. The draft and the number of changes the field reported are
  * on the page. With `dialog`, an open dialog holds the reading view and the
  * field, without the title (#427). With `fill`, a form of fixed height
  * holds the title, the field with `fill` and a footer, and nothing else
@@ -103,6 +103,7 @@ function MarkdownForm({
         linebreak: '[First\\\nSecond](https://example.org)',
         long: LONG,
         longsource: LONG + '\n\n<b>html</b>',
+        code: 'Some `code`',
       })[notes ?? ''] ?? SAMPLE,
   );
   const [changes, setChanges] = useState(0);

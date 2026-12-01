@@ -387,9 +387,10 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     switching moves neither the field nor the footer; a long rendered text
     takes the focus and scrolls with Page Down; typing at the end of a long
     formatted text scrolls the text with the caret in view, while the
-    toolbar and the footer stay; the Markdown source fills the field and,
-    at 1280px, its preview beside it has the same height and takes the
-    focus to scroll.
+    toolbar and the footer stay, and the link row opens above the text
+    within the field; the Markdown source fills the field and, at 1280px,
+    its preview beside it has the same height and takes the focus to
+    scroll, also once typing makes a short text overflow.
 
   Sizes and contrast are measured with reduced motion, so a zoom or fade that
   headless WebKit on Linux stretches over seconds cannot catch an overlay

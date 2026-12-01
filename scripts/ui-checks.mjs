@@ -11016,7 +11016,7 @@ async function markdown({ browser, origin, engine }) {
           field: rect(field),
           footer: rect(form.querySelector('footer')),
           toolbar: rect(field.querySelector('[role=toolbar]')),
-          toggle: rect(field.querySelector('button')),
+          link: rect(field.querySelector('[data-slot=markdown-link]')),
           editor: rect(editor),
           textarea: rect(textarea),
           preview: rect(preview),
@@ -11074,7 +11074,14 @@ async function markdown({ browser, origin, engine }) {
               fills(reading) &&
               reading.scroll.reader.more &&
               reading.scroll.reader.tab === '0' &&
-              within(reading.reader, reading.field) &&
+              // Its padding reaches 4px beside the field, for the outline
+              // of a focused link, and keeps the text in line with it.
+              within(reading.reader, [
+                reading.field[0] - 4,
+                reading.field[1],
+                reading.field[2] + 4,
+                reading.field[3],
+              ]) &&
               scrolled.scroll.reader.top > 0 &&
               // Switching moves neither the field nor the footer.
               fills(writing) &&
@@ -11104,8 +11111,21 @@ async function markdown({ browser, origin, engine }) {
           await page.keyboard.type(' end');
           await settle(page);
           const after = await measure();
+          // The link row opens between the toolbar and the text, which
+          // gives up the room.
+          await page.keyboard.press('ControlOrMeta+k');
+          await notes(page).locator('[data-slot=markdown-link]').waitFor();
+          await settle(page);
+          const linking = await measure();
+          await page.keyboard.press('Escape');
           return {
             pass:
+              fills(linking) &&
+              linking.link !== null &&
+              within(linking.link, linking.field) &&
+              linking.editor[1] >= linking.link[3] &&
+              within(linking.editor, linking.field) &&
+              linking.scroll.editor.more &&
               fills(before) &&
               before.scroll.editor.more &&
               within(before.editor, before.field) &&
@@ -11121,11 +11141,23 @@ async function markdown({ browser, origin, engine }) {
               after.caret[1] <= after.editor[3] + 0.5,
             before,
             after,
+            linking,
           };
         }),
       );
       results.push(
         await attemptOn(errors, `markdown-fill-source-${width}`, async () => {
+          // A short text that grows by typing until it overflows.
+          await page.goto(address('&fill&notes=code&write'));
+          await text(page).waitFor();
+          await settle(page);
+          const short = await measure();
+          await text(page).fill(
+            'Some `code`\n\n' +
+              Array.from({ length: 60 }, (_, i) => `Line ${i}`).join('\n\n'),
+          );
+          await settle(page);
+          const typed = await measure();
           await page.goto(address('&fill&notes=longsource&write'));
           await text(page).waitFor();
           await settle(page);
@@ -11144,8 +11176,15 @@ async function markdown({ browser, origin, engine }) {
                 ? m.preview !== null &&
                   sameRows(m.preview, m.textarea) &&
                   m.scroll.preview.more &&
-                  m.scroll.preview.tab === '0'
-                : m.preview === null),
+                  m.scroll.preview.tab === '0' &&
+                  !short.scroll.preview.more &&
+                  short.scroll.preview.tab === null &&
+                  typed.scroll.preview.more &&
+                  typed.scroll.preview.tab === '0' &&
+                  sameRows(typed.preview, typed.textarea)
+                : m.preview === null && typed.preview === null),
+            short: short.scroll,
+            typed: typed.scroll,
             ...m,
           };
         }),

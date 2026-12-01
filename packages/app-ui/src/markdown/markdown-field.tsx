@@ -88,11 +88,11 @@ const RichEditor = lazy<ComponentType<RichEditorProps>>(() =>
 const WIDE_REM = 42;
 
 /**
- * A box that scrolls its rendered text, with a focus ring when it takes the
- * focus.
+ * A box that scrolls its rendered text. Its padding leaves room for the
+ * outline of a focused link inside, which its clip would cut; its own focus
+ * shows the kit's outline, also in forced colours.
  */
-const SCROLLS =
-  'min-h-0 overflow-y-auto rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
+const SCROLLS = 'min-h-0 overflow-y-auto p-1';
 
 /**
  * Whether `element` has more to scroll than it shows: then it takes the
@@ -421,7 +421,7 @@ export function MarkdownField({
             role={readerScrolls ? 'region' : undefined}
             aria-label={readerScrolls ? label : undefined}
             tabIndex={readerScrolls ? 0 : undefined}
-            className={cn('mt-2', SCROLLS)}
+            className={cn('-mx-1 mt-1', SCROLLS)}
             style={{ gridArea: '2 / 1' }}
           >
             <MarkdownView source={value} headingLevel={headingLevel} />

@@ -491,6 +491,8 @@ it('lets the class replace the least height it fills', () => {
   const root = container.querySelector('[data-slot=markdown-field]')!;
   expect(root.className).toContain('min-h-60');
   expect(root.className).not.toContain('min-h-48');
+  expect(root.className).toContain('flex-[1_1_0]');
+  expect(root.className).toContain('grid-rows-[auto_minmax(0,1fr)]');
 });
 
 it('scrolls the Markdown source at the height it is given', () => {
@@ -537,6 +539,14 @@ it('takes the focus for the preview beside the source only while it scrolls', ()
     expect(preview.tabIndex).toBe(0);
     expect(preview.className).toContain('overflow-y-auto');
     cleanup();
+    // Filling, with nothing more to scroll: no stop for the keyboard.
+    scroll.mockReturnValue(0);
+    render(<Notes initial="Some `x`" defaultPresentation="write" fill />);
+    expect(
+      screen.getByRole('region', { name: 'Preview' }).hasAttribute('tabindex'),
+    ).toBe(false);
+    cleanup();
+    scroll.mockReturnValue(500);
     render(<Notes initial="Some `x`" defaultPresentation="write" />);
     expect(
       screen.getByRole('region', { name: 'Preview' }).hasAttribute('tabindex'),
