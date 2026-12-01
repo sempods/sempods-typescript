@@ -12,9 +12,11 @@ import {
   useCreation,
   useFieldUpdate,
   useList,
+  useContextSources,
   usePodContexts,
   usePodList,
   usePodLoad,
+  type ContextSource,
   type PodContextChoice,
   type PodListSkipped,
 } from '@sempods/app-sdk/react';
@@ -123,6 +125,25 @@ function PodContextTypes() {
   return [target, status];
 }
 void PodContextTypes;
+
+// Naming a row's source without choosing a Context (#425).
+function SourceTypes() {
+  const sources = useContextSources({
+    podNames: { 'https://pod.example/bob': 'Bob' },
+  });
+  const source: ContextSource | null = sources.of({
+    context: 'urn:c',
+    connection: 'id',
+  });
+  const text: string | undefined = source?.text;
+  const tint: number | undefined = source?.tint;
+  const target: ContextTarget | null = source;
+  // Naming offers no selection.
+  // @ts-expect-error useContextSources has no select
+  void sources.select;
+  return [text, tint, target, sources.pods.length, sources.choices.length];
+}
+void SourceTypes;
 
 // Skipped-entry diagnostics reach both standard list hooks (#187).
 function SkippedTypes() {

@@ -821,8 +821,9 @@ import { useContextSources } from '@sempods/app-sdk/react';
 
 // Once per screen; the same podNames as the app's ContextSwitch.
 const sources = useContextSources({ podNames });
-// Per row, with the connection it was read from (omitted: the active one).
-const source = sources.of({ connection: row.connection, context: row.context });
+// Per row: { context, connection? }, as usePodList or a read per connection
+// gives it; without `connection`, the active one.
+const source = sources.of(row);
 // source: { text, tint, label, podLabel, podUrl, contextIri, key, writable, … } or null
 ```
 
@@ -832,14 +833,16 @@ const source = sources.of({ connection: row.connection, context: row.context });
   trigger names its selection. It counts listed connections, not their state,
   so the text does not change when another Pod's Contexts load. Never build
   it from IRIs or `name`.
-- `of` returns `null` until that connection's catalogue lists the Context;
-  show nothing or a placeholder meanwhile. A source keeps its text while its
-  catalogue reloads or after a failed reload.
+- `of` returns `null` while that connection's catalogue does not list the
+  Context: before it is read, once the connection signs out or ends, and for
+  a Context an exact preset leaves out. Show nothing or a placeholder then. A
+  source keeps its text while its catalogue reloads or after a failed reload.
 - `source.tint` is a decorative index from 0 to 7 for a colour. It comes from
-  the Pod's address and the Context's IRI, so sorting, labels, status and
-  access rights do not change it. Up to eight Contexts of one Pod get
-  different indexes. The text stays the identity; a colour only decorates
-  it.
+  the Pod's address and the Context's IRI, and up to eight Contexts of one
+  Pod get different indexes. Sorting, labels, status and write access do not
+  change it. A Context the Pod starts or stops listing, for example when
+  sharing changes, can move another one whose index it collides with. The
+  text stays the identity; a colour only decorates it.
 - `sources.pods` and `sources.choices` list every readable Context as
   `usePodContexts` does, for example for a filter. There is no `select`:
   naming a source never chooses one.

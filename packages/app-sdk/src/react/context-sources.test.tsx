@@ -16,6 +16,7 @@ import {
   catalogue,
   deferred,
   personal,
+  pod,
   restored,
   returnedSession,
   twoPods,
@@ -216,8 +217,12 @@ it('reads catalogues and labels on demand and selects nothing', async () => {
   ]);
 });
 
-it("keeps a source's name while its Pod's catalogue failed", async () => {
+const tintsOf = (api: { sources: ContextSourceList }) =>
+  Object.fromEntries(api.sources.choices.map((c) => [c.key, c.tint]));
+
+it("keeps a source's name and tint while its Pod's catalogue failed", async () => {
   const { api, runtime, bob, answers } = await bothPods();
+  const tints = tintsOf(api);
   answers.bob = () => Promise.resolve(new Response(null, { status: 500 }));
   await act(() => runtime.loadContexts(bob).catch(() => {}));
   await waitFor(() =>
@@ -226,19 +231,34 @@ it("keeps a source's name while its Pod's catalogue failed", async () => {
     ),
   );
   expect(api.sources.of({ context: shop })?.text).toBe('Shopping · Bob');
+  expect(tintsOf(api)).toEqual(tints);
 });
 
-it("gives each Pod's Contexts different tints", async () => {
-  const { api } = await bothPods();
-  for (const pod of api.sources.pods) {
+it("gives each Pod's Contexts different tints, kept when write access changes", async () => {
+  const { api, runtime, alice, answers } = await bothPods();
+  // Alice's two Contexts prefer the same slot, so one of them moves on.
+  expect(sourceTints(pod, [work]).get(work)).toBe(
+    sourceTints(pod, [personal]).get(personal),
+  );
+  for (const group of api.sources.pods) {
     const tints = api.sources.choices
-      .filter((c) => c.connectionId === pod.connectionId)
+      .filter((c) => c.connectionId === group.connectionId)
       .map((c) => c.tint);
     expect(new Set(tints).size).toBe(tints.length);
     expect(tints.every((t) => Number.isInteger(t) && t >= 0 && t < 8)).toBe(
       true,
     );
   }
+  const tints = tintsOf(api);
+  answers.alice = () =>
+    Promise.resolve(catalogue([work, personal], [work, personal]));
+  await act(() => runtime.loadContexts(alice));
+  await waitFor(() =>
+    expect(
+      api.sources.of({ context: personal, connection: alice }),
+    ).toMatchObject({ writable: true }),
+  );
+  expect(tintsOf(api)).toEqual(tints);
 });
 
 const context = (n: number) => `${bobUrl}/_system/contexts/c${n}`;

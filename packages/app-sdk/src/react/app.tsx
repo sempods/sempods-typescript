@@ -791,9 +791,11 @@ export interface ContextSource extends PodContextChoice {
    */
   readonly text: string;
   /**
-   * A decorative index from 0 to 7, from `podUrl` and `contextIri`, not a
-   * colour. Up to eight Contexts of one Pod get different indexes; it does
-   * not change with sorting, labels, status or access rights.
+   * A decorative index from 0 to 7, not a colour. It comes from `podUrl` and
+   * `contextIri`, and up to eight Contexts of one Pod get different indexes.
+   * Sorting, labels, status and write access do not change it; a Context
+   * that the Pod starts or stops listing, for example when sharing changes,
+   * can move another one whose index it collides with.
    */
   readonly tint: number;
 }
@@ -819,28 +821,31 @@ export function useContextSources(
   options: { readonly podNames?: Readonly<Record<string, string>> } = {},
 ): ContextSourceList {
   const { pods, connections, activeId } = usePodChoices(options);
-  // Tints follow every Context a catalogue knows, readable or not, so a
-  // change of rights does not move another Context's tint.
+  // Tints follow the Contexts each Pod lists, whatever their labels, order,
+  // write access or state; connections to the same Pod share one listing.
   const known = connections
     .map((connection) => {
       const catalogue =
         connection.reading !== null ? connection.catalogue : undefined;
-      const iris = (
-        catalogue && catalogue.kind !== 'unknown' ? catalogue.contexts : []
-      )?.map((entry) => entry.iri);
-      return `${connection.podUrl}\t${iris?.join(' ') ?? ''}`;
+      const contexts =
+        catalogue && catalogue.kind !== 'unknown'
+          ? (catalogue.contexts ?? [])
+          : [];
+      return `${connection.podUrl}\t${contexts.map((c) => c.iri).join(' ')}`;
     })
     .join('\n');
   const tints = useMemo(() => {
-    const map = new Map<string, number>();
+    const listed = new Map<string, Set<string>>();
     for (const line of known ? known.split('\n') : []) {
       const [podUrl, iris] = line.split('\t') as [string, string];
-      for (const [iri, tint] of sourceTints(
-        podUrl,
-        iris ? iris.split(' ') : [],
-      ))
-        map.set(`${podUrl}\n${iri}`, tint);
+      const set = listed.get(podUrl) ?? new Set<string>();
+      for (const iri of iris ? iris.split(' ') : []) set.add(iri);
+      listed.set(podUrl, set);
     }
+    const map = new Map<string, number>();
+    for (const [podUrl, iris] of listed)
+      for (const [iri, tint] of sourceTints(podUrl, [...iris]))
+        map.set(`${podUrl}\n${iri}`, tint);
     return map;
   }, [known]);
   const withPod = pods.length > 1;
