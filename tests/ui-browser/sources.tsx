@@ -29,7 +29,11 @@ export function SourcesGate() {
       </button>
       <ul aria-label="Rows" className="grid gap-2">
         {sources.choices.map((source) => (
-          <li key={source.key} className="grid gap-1">
+          <li
+            key={source.key}
+            className="grid gap-1"
+            data-connection={source.connectionId}
+          >
             <span className="wrap-anywhere">Milk</span>
             <SourceBadge
               source={sources.of({

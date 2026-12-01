@@ -1949,8 +1949,8 @@ export function SaveIn({
 }
 ```
 
-`aria-label` names the control; a visible label belongs beside it in the
-app's own layout.
+`aria-label` names the control. Where the app shows a visible label, connect
+it with `aria-labelledby` instead.
 
 ## Markdown text
 

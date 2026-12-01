@@ -5087,7 +5087,8 @@ async function contextQualifiers({ browser, origin }) {
  * SourceBadge in its four placements (#425), at 375px with a long Context
  * label and, once a second Pod is connected, a long Pod name: under a row's
  * title, in details, directly in a flex row of a grouped confirmation and as
- * the value of the README's destination control. With one Pod a badge names
+ * the value of the README's destination control, which groups the writable
+ * Contexts by Pod and saves in the one chosen. With one Pod a badge names
  * the Context only, with two every badge adds its Pod. In light and dark the
  * badges wrap inside the screen without sideways scroll, keep their row's
  * count on screen, stay whole inside the control, keep their text's
@@ -5177,6 +5178,21 @@ async function sourceBadges({ browser, origin }) {
         ),
         placeholder: all.find((b) => !b.hasAttribute('data-tint'))?.textContent,
         tints: [...new Set(tinted.map((b) => b.dataset.tint))],
+        // The rows' badges by Pod: each Pod's Contexts paint apart.
+        podsApart: Object.values(
+          Object.groupBy(
+            [...document.querySelectorAll('[aria-label=Rows] li')],
+            (li) => li.dataset.connection,
+          ),
+        ).every((lis) => {
+          const own = lis.map((li) =>
+            painted(
+              style(li.querySelector('[data-slot=source-badge]'))
+                .backgroundColor,
+            ),
+          );
+          return new Set(own).size === own.length;
+        }),
         backgrounds: tinted.map((b) => painted(style(b).backgroundColor)),
         page: painted(style(document.body).backgroundColor),
         text: tinted.map((b) => painted(style(b).color)),
@@ -5214,12 +5230,17 @@ async function sourceBadges({ browser, origin }) {
       await settle(page);
       const measured = await measure();
       await page.addScriptTag({ content: contrastScript });
-      const contrast = await page.evaluate(() =>
-        [...document.querySelectorAll('main [data-slot=source-badge]')].flatMap(
-          (b) => window.uiContrast(b),
-        ),
-      );
-      const failing = contrast.filter((r) => !r.pass);
+      // Each tinted badge in view in turn, so every one is measured.
+      const tinted = page.locator('main [data-slot=source-badge][data-tint]');
+      const contrast = [];
+      for (let i = 0; i < (await tinted.count()); i++) {
+        await tinted.nth(i).scrollIntoViewIfNeeded();
+        contrast.push(
+          await tinted.nth(i).evaluate((b) => window.uiContrast(b)),
+        );
+      }
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const failing = contrast.flat().filter((r) => !r.pass);
       results.push({
         id: `source-badges-${scheme}`,
         pass:
@@ -5238,17 +5259,42 @@ async function sourceBadges({ browser, origin }) {
           measured.backgrounds.every((bg) => bg !== measured.page) &&
           // Each tint index paints its own colour; Contexts of one Pod differ.
           new Set(measured.backgrounds).size === measured.tints.length &&
-          measured.tints.length >= 2,
+          measured.podsApart,
         measured,
       });
       results.push({
         id: `source-badges-contrast-${scheme}`,
-        // Every badge's text was measured, and none falls short.
-        pass: contrast.length >= measured.count && failing.length === 0,
-        measured: contrast.length,
+        // Every tinted badge's text was measured, and none falls short.
+        pass:
+          contrast.length === measured.count &&
+          contrast.every((r) => r.length > 0) &&
+          failing.length === 0,
+        measured: contrast.map((r) => r.length),
         failing,
       });
     }
+    // The destination control groups by Pod and saves in the chosen one.
+    await page.locator('[data-slot=select-trigger]').click();
+    const listbox = page.getByRole('listbox');
+    await listbox.waitFor();
+    const groups = await listbox
+      .locator('[data-slot=select-label]')
+      .allTextContents();
+    await listbox
+      .getByRole('option', { name: `${long} · ${family}`, exact: true })
+      .click();
+    await hidden(listbox);
+    const chosen = await valueBadge.textContent();
+    results.push({
+      id: 'source-badges-destination',
+      pass:
+        groups.length === 2 &&
+        groups.includes('Privat') &&
+        groups.includes(family) &&
+        chosen === `${long} · ${family}`,
+      groups,
+      chosen,
+    });
     await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
     await settle(page);
     const forced = await measure();
