@@ -178,7 +178,7 @@ The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
 | [Translate the app's texts](#app-texts-usemessages)                     | `useMessages` (React)                                                      | One `{ en, de }` catalogue outside components                                |
 | [Switch between Contexts](#apps-that-switch-contexts)                   | `useContexts` (React)                                                      | Mount outside `TargetScreen`                                                 |
 | [Switch across Pods](#one-chooser-across-pods)                          | `usePodContexts` (React)                                                   | Optional `podNames`; `select({ connectionId, contextIri })`                  |
-| [Name a row's source](#naming-a-rows-source)                            | `useContextSources` (React)                                                | Optional `podNames`; `of({ connection, context })` per row                   |
+| [Name a row's source](#naming-a-rows-source)                            | `useContextSources` (React), `SourceBadge` (app-ui)                        | Optional `podNames`; `of({ connection, context })` per row                   |
 | [Share more Contexts with the app](#changing-what-the-app-may-access)   | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
 | [Add another Pod while signed in](#adding-another-pod-while-signed-in)  | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
 | [Create in another Context](#creating-in-an-explicit-context)           | `useCreation` with `context` (React), `bindCreation` (app)                 | The Context IRI; one hook per Context                                        |
@@ -847,6 +847,14 @@ const source = sources.of(row);
 - `sources.pods` and `sources.choices` list every readable Context as
   `usePodContexts` does, for example for a filter. There is no `select`:
   naming a source never chooses one.
+- `SourceBadge` from `@sempods/app-ui` shows a source: the text, a quiet
+  tint and no actions. Use the same badge under the row's title, in its
+  details, beside each area of a grouped confirmation
+  ([several rows from one decision](#several-rows-from-one-decision)) and as
+  the selected value of a labelled destination control ("Save in"). Its
+  README's destination control lets the trigger grow so a long name wraps.
+  Mount `ContextSwitch` beside it only where the app works in a selected
+  Context.
 - It reads what `usePodContexts` reads: under `contextSelection="on-demand"`
   each signed-in connection's catalogue and the labels of up to 20 Contexts
   per Pod, shared with every other reader of the same labels. An overview

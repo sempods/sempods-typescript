@@ -5084,6 +5084,158 @@ async function contextQualifiers({ browser, origin }) {
 }
 
 /**
+ * SourceBadge in its four placements (#425), at 375px with a long Context
+ * label: under a row's title, in details, in a grouped confirmation and as
+ * the value of the README's destination control. In light and dark the
+ * badges wrap inside the screen without sideways scroll, stay whole inside
+ * the control, keep their text's contrast on each tint, and are passive (no
+ * role, not focusable). In forced colours the tint gives way to the page's
+ * colour while text and border stay.
+ */
+async function sourceBadges({ browser, origin }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 375, height: 812 },
+  });
+  const long =
+    'Gemeinsame Einkaufsliste für das Ferienhaus am See mit allen Gästen';
+  await page.route('**/_system/contexts/*', (route) => {
+    const iri = route.request().url();
+    return route.fulfill({
+      json: {
+        '@id': iri,
+        '@type': ['http://www.w3.org/ns/sparql-service-description#NamedGraph'],
+        'http://www.w3.org/ns/sparql-service-description#name': [
+          { '@id': iri },
+        ],
+        'https://schema.sempods.org/public': [{ '@value': false }],
+        'http://www.w3.org/2000/01/rdf-schema#label': [
+          { '@value': iri.endsWith('/work') ? long : 'Privat' },
+        ],
+      },
+    });
+  });
+  const results = [];
+  try {
+    await signIn(page, origin, '/?screen=contexts&part=sources&lang=de', {
+      choose: false,
+    });
+    const badges = page.locator('main [data-slot=source-badge][data-tint]');
+    // Two rows, the details, two areas and the control's value.
+    await page
+      .locator('[data-slot=select-trigger] [data-slot=source-badge]')
+      .getByText(long, { exact: true })
+      .waitFor();
+    await until(page, async () => (await badges.count()) === 6);
+    const measure = () =>
+      page.evaluate((text) => {
+        const all = [
+          ...document.querySelectorAll('main [data-slot=source-badge]'),
+        ];
+        const tinted = all.filter((b) => b.hasAttribute('data-tint'));
+        const longOnes = tinted.filter((b) => b.textContent === text);
+        const trigger = document.querySelector('[data-slot=select-trigger]');
+        const inTrigger = trigger?.querySelector('[data-slot=source-badge]');
+        const line = parseFloat(getComputedStyle(longOnes[0]).lineHeight);
+        const box = (el) => el.getBoundingClientRect();
+        const style = (el) => getComputedStyle(el);
+        return {
+          count: tinted.length,
+          longCount: longOnes.length,
+          inside: tinted.every(
+            (b) => box(b).left >= 0 && box(b).right <= innerWidth,
+          ),
+          scroll: document.documentElement.scrollWidth - innerWidth,
+          wrapped: longOnes.every((b) => box(b).height > line * 1.5),
+          control: inTrigger
+            ? {
+                whole:
+                  box(inTrigger).top >= box(trigger).top &&
+                  box(inTrigger).bottom <= box(trigger).bottom &&
+                  box(inTrigger).right <= box(trigger).right,
+                text: inTrigger.textContent,
+                badge: box(inTrigger).toJSON(),
+                trigger: box(trigger).toJSON(),
+              }
+            : null,
+          passive: all.every(
+            (b) =>
+              !b.hasAttribute('role') &&
+              !b.hasAttribute('tabindex') &&
+              b.tabIndex === -1,
+          ),
+          placeholder: all.find((b) => !b.hasAttribute('data-tint'))
+            ?.textContent,
+          backgrounds: tinted.map((b) => style(b).backgroundColor),
+          page: style(document.body).backgroundColor,
+          text: tinted.map((b) => style(b).color),
+          pageText: style(document.body).color,
+          borders: tinted.map((b) => [
+            style(b).borderTopStyle,
+            parseFloat(style(b).borderTopWidth),
+          ]),
+        };
+      }, long);
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme, forcedColors: 'none' });
+      await settle(page);
+      const measured = await measure();
+      await page.addScriptTag({ content: contrastScript });
+      const failing = await page.evaluate(() =>
+        [...document.querySelectorAll('main [data-slot=source-badge]')]
+          .flatMap((b) => window.uiContrast(b))
+          .filter((r) => !r.pass),
+      );
+      results.push({
+        id: `source-badges-${scheme}`,
+        pass:
+          measured.count === 6 &&
+          measured.longCount >= 3 &&
+          measured.inside &&
+          measured.scroll <= 0 &&
+          measured.wrapped &&
+          measured.control?.whole === true &&
+          measured.control.text === long &&
+          measured.passive &&
+          measured.placeholder === '…' &&
+          // Two Contexts, two different tints.
+          new Set(measured.backgrounds).size === 2 &&
+          measured.backgrounds.every((bg) => bg !== measured.page),
+        measured,
+      });
+      results.push({
+        id: `source-badges-contrast-${scheme}`,
+        pass: failing.length === 0,
+        failing,
+      });
+    }
+    await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
+    await settle(page);
+    const forced = await measure();
+    results.push({
+      id: 'source-badges-forced-colors',
+      pass:
+        // The page's colour, or none where an engine only matches the query.
+        forced.backgrounds.every(
+          (bg) => bg === forced.page || /, 0\)$/.test(bg),
+        ) &&
+        forced.text.every((c) => c === forced.pageText) &&
+        forced.borders.every(([kind, width]) => kind === 'solid' && width >= 1),
+      forced,
+    });
+    await page.emulateMedia({ colorScheme: null, forcedColors: null });
+  } catch (error) {
+    results.push({
+      id: 'source-badges-journey',
+      pass: false,
+      error: String(error),
+    });
+  }
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+  await context.close();
+  return results;
+}
+
+/**
  * The app's settings in the access gate (#282): a corner button opens them
  * above the gate, which stays open; language and appearance change in place;
  * Escape closes only the settings, also on repeated presses; on a phone they
@@ -7349,6 +7501,7 @@ async function dateChoice({ browser, origin, engine }) {
 export const suites = {
   contexts,
   contextQualifiers,
+  sourceBadges,
   gate,
   roundtrip,
   interaction,

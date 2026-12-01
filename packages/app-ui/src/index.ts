@@ -12,6 +12,7 @@ export * from './adapters/header-menu.js';
 export * from './adapters/inline-text-edit.js';
 export * from './adapters/context-switch.js';
 export * from './adapters/screen-dialog.js';
+export * from './adapters/source-badge.js';
 export * from './adapters/suggest-field.js';
 export * from './adapters/workspace-panel.js';
 // React Aria's locale for the kit's controls, which otherwise follow the

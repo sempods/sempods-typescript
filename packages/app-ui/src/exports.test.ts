@@ -81,6 +81,7 @@ it('exports the adapters, the router and the shadcn/ui components', async () => 
     'SelectSeparator',
     'SelectTrigger',
     'SelectValue',
+    'SourceBadge',
     'SuggestField',
     'Textarea',
     'Toggle',

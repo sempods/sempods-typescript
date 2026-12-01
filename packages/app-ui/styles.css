@@ -12,6 +12,7 @@
  *   1. Palette roles: semantic colours with foreground pairs in light-dark(),
  *      named as in shadcn/ui. A theme changes only these values. The defaults
  *      here are a quiet sage palette; an app's theme.css overrides them.
+ *      The source tints of SourceBadge mix into the page colour.
  *   2. Component roles and variants: two action roles (--action*,
  *      --action-secondary*) with a surface, text and border each.
  *      data-actions (solid, inverted) and data-secondary (tonal, outline,
@@ -148,6 +149,54 @@
     --input: light-dark(#7e8d83, #738b7c);
     --ring: light-dark(#3e6b56, #a2cbb4);
     --radius: 0.625rem;
+  }
+
+  /* Source tints: SourceBadge's quiet background for `ContextSource.tint`,
+     eight hues 45° apart mixed into the page colour in oklab (mixing in
+     oklch would turn the hue towards the page's), so text in the
+     foreground role keeps its contrast in light and dark. A theme may set
+     its own; the theme check verifies foreground text on each. */
+  :where(:root) {
+    --source-tint-0: color-mix(
+      in oklab,
+      var(--background) 82%,
+      oklch(0.7 0.14 25)
+    );
+    --source-tint-1: color-mix(
+      in oklab,
+      var(--background) 82%,
+      oklch(0.7 0.14 70)
+    );
+    --source-tint-2: color-mix(
+      in oklab,
+      var(--background) 82%,
+      oklch(0.7 0.14 115)
+    );
+    --source-tint-3: color-mix(
+      in oklab,
+      var(--background) 82%,
+      oklch(0.7 0.14 160)
+    );
+    --source-tint-4: color-mix(
+      in oklab,
+      var(--background) 82%,
+      oklch(0.7 0.14 205)
+    );
+    --source-tint-5: color-mix(
+      in oklab,
+      var(--background) 82%,
+      oklch(0.7 0.14 250)
+    );
+    --source-tint-6: color-mix(
+      in oklab,
+      var(--background) 82%,
+      oklch(0.7 0.14 295)
+    );
+    --source-tint-7: color-mix(
+      in oklab,
+      var(--background) 82%,
+      oklch(0.7 0.14 340)
+    );
   }
 
   /* 2. Component variants. Actions: solid (the default) fills the primary
