@@ -431,7 +431,9 @@ it('moves between entries at the same address by their values, under the leave p
   expect(navigate).toHaveBeenCalledTimes(1);
   await traverse(1);
   expect(nav.state).toEqual({ edition: 2 });
-  // Declined: back to the shown entry, which keeps its value.
+  // Declined: back to the shown entry, which keeps its value. The browser's
+  // copy of the value equals it by content, so the undo asks nothing.
+  navigate.mockClear();
   asking = true;
   await traverse(-1);
   expect(nav.state).toEqual({ edition: 2 });
@@ -441,6 +443,7 @@ it('moves between entries at the same address by their values, under the leave p
     { edition: 2 },
     first + 1,
   ]);
+  expect([navigate.mock.calls.length, ask]).toEqual([1, null]);
   // Leaving shows the other entry's value.
   await traverse(-1);
   await act(async () => ask!(true));
@@ -507,6 +510,7 @@ it.each([
   ['an instance', new (class Edition {})(), /state is not/],
   ['undefined', { edition: undefined }, /state\.edition is not/],
   ['NaN', [1, Number.NaN], /state\[1\] is not/],
+  ['Infinity', { at: Number.POSITIVE_INFINITY }, /state\.at is not/],
   ['a hole', Object.assign([1], { 2: 3 }), /state\[1\] is not/],
   ['a cycle', cycle, /state\.self refers to itself/],
 ])('rejects %s before asking or counting', (_, value, message) => {
