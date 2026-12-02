@@ -641,3 +641,77 @@ it('a retired loader cannot reprioritize the reads of its successor', async () =
   await sent(t, ['blocker', 'first', 'second']);
   t.answer('second');
 });
+
+it('a transient repeat (#436) waits for a slot like a new read, with the loader’s current priority', async () => {
+  const f = await session({ perPod: 1 });
+  const t = transport(f, { first: () => new Response(null, { status: 503 }) });
+  const signals: AbortSignal[] = [];
+  const x = createViewLoader(
+    f.reader,
+    (pod, signal) => {
+      signals.push(signal);
+      return pod.sparql.construct(query('x'), { signal });
+    },
+    { retry: { transient: 1 } },
+  );
+  loaders.push(x);
+  void x.reload();
+  await sent(t, ['x']);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    t.answer('x');
+    // The 503 freed its slot; the repeat waits about a second first.
+    void f.reader.sparql.construct(query('blocker'));
+    await sent(t, ['x', 'blocker']);
+    const y = loader(f.reader, 'y');
+    void y.reload();
+    await flush();
+    expect(x.getSnapshot().kind).toBe('loading');
+    x.setPriority('current');
+    await vi.advanceTimersByTimeAsync(1300);
+    // Queued behind the busy slot, not sent at once.
+    expect(t.names()).toEqual(['x', 'blocker']);
+    t.answer('blocker');
+    // The repeat goes before y, which waited longer, as a current read.
+    await sent(t, ['x', 'blocker', 'x']);
+    t.answer('x');
+    await vi.waitFor(() => expect(id(x)).toBe('urn:x'));
+    await sent(t, ['x', 'blocker', 'x', 'y']);
+    t.answer('y');
+    expect(signals).toHaveLength(2);
+    expect(signals[1]).toBe(signals[0]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a normal transient repeat (#436) waits behind reads that waited before it', async () => {
+  const f = await session({ perPod: 1 });
+  const t = transport(f, { first: () => new Response(null, { status: 503 }) });
+  const x = createViewLoader(
+    f.reader,
+    (pod, signal) => pod.sparql.construct(query('x'), { signal }),
+    { retry: { transient: 1 } },
+  );
+  loaders.push(x);
+  void x.reload();
+  await sent(t, ['x']);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    t.answer('x');
+    void f.reader.sparql.construct(query('blocker'));
+    await sent(t, ['x', 'blocker']);
+    const y = loader(f.reader, 'y');
+    void y.reload();
+    await flush();
+    await vi.advanceTimersByTimeAsync(1300);
+    t.answer('blocker');
+    await sent(t, ['x', 'blocker', 'y']);
+    t.answer('y');
+    await sent(t, ['x', 'blocker', 'y', 'x']);
+    t.answer('x');
+    await vi.waitFor(() => expect(id(x)).toBe('urn:x'));
+  } finally {
+    vi.useRealTimers();
+  }
+});
