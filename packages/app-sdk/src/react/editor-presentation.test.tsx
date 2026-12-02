@@ -39,8 +39,16 @@ beforeEach(async () => {
     (await webcrypto.subtle.digest('SHA-256', new Uint8Array())).constructor,
   );
 });
+const nativeScroll = Object.getOwnPropertyDescriptor(
+  Element.prototype,
+  'scrollIntoView',
+);
 afterEach(() => {
   cleanup();
+  if (nativeScroll)
+    Object.defineProperty(Element.prototype, 'scrollIntoView', nativeScroll);
+  else
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
   runtimes.splice(0).forEach((r) => r.dispose());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -51,6 +59,8 @@ type Props = Pick<Parameters<typeof ResourceEditor>[0], 'presentation'> & {
   readonly closable: boolean;
   /** Another resource than `urn:one`, which the Pod does not have. */
   readonly missing?: boolean;
+  /** The enclosing dialog is a host frame, as app-ui's ScreenDialog content. */
+  readonly framed?: boolean;
 };
 const outerKeys: string[] = [];
 
@@ -60,20 +70,23 @@ async function setup(props: Props) {
   runtimes.push(session.runtime);
   let version = 1;
   let answer = 204;
+  let read = 200;
   let title = 'One';
   const writes: string[] = [];
   f.setResource(async (url, init) => {
     if ((init?.method ?? 'GET') === 'GET')
-      return resourceIri(url) === 'urn:one'
-        ? Response.json(
-            {
-              '@id': 'urn:one',
-              '@type': ['urn:Task'],
-              'urn:title': [{ '@value': title }],
-            } satisfies JsonLd,
-            { headers: { etag: `"v${version}"` } },
-          )
-        : new Response(null, { status: 404 });
+      return read !== 200
+        ? new Response(null, { status: read })
+        : resourceIri(url) === 'urn:one'
+          ? Response.json(
+              {
+                '@id': 'urn:one',
+                '@type': ['urn:Task'],
+                'urn:title': [{ '@value': title }],
+              } satisfies JsonLd,
+              { headers: { etag: `"v${version}"` } },
+            )
+          : new Response(null, { status: 404 });
     writes.push(init?.method ?? '');
     if (answer === 204) {
       version++;
@@ -119,7 +132,11 @@ async function setup(props: Props) {
     <SempodsProvider runtime={session.runtime}>
       <TargetScreen>
         {/* An enclosing app dialog that closes on Escape. */}
-        <div role="dialog" onKeyDown={(e) => outerKeys.push(e.key)}>
+        <div
+          role="dialog"
+          data-sempods-frame={props.framed ? '' : undefined}
+          onKeyDown={(e) => outerKeys.push(e.key)}
+        >
           <Screen />
         </div>
       </TargetScreen>
@@ -141,6 +158,10 @@ async function setup(props: Props) {
     writes,
     answer: (status: number) => {
       answer = status;
+    },
+    /** The Pod's answer to later reads. */
+    reads: (status: number) => {
+      read = status;
     },
   };
 }
@@ -329,4 +350,166 @@ it('the footer leads with Delete and ends with Cancel or Discard, then Save (#40
       ),
     ].map((button) => button.disabled),
   ).toEqual([true, false, false, true]);
+});
+
+/** Records the messages a framed editor scrolls into view (#471). */
+function recordScrolls(reduce = false) {
+  const scrolled: { element: Element; options: unknown }[] = [];
+  Element.prototype.scrollIntoView = function (options?: unknown) {
+    scrolled.push({ element: this as Element, options });
+  };
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: reduce && query === '(prefers-reduced-motion: reduce)',
+  }));
+  return scrolled;
+}
+
+/** A render or two for effects after an awaited outcome. */
+const settled = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+const message = (selector: string) => document.querySelector(selector)!;
+const notice = '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]';
+const review = '[data-sempods-ui="editor"] > section[aria-label]';
+const problem = '[data-sempods-ui="editor"] > p[role="alert"]';
+
+it.each([
+  // A refused save: not saved, the notice after the actions.
+  ['a failed save', 400, notice],
+  // A lost read: the problem above the actions, the notice last.
+  ['a lost read', 403, notice],
+  // The whole review, so its comparison and buttons show as far as they fit.
+  ['a conflict', 412, review],
+  ['an unconfirmed save', 500, review],
+] as const)(
+  'in a host frame, %s scrolls its message into view without moving the focus (#471)',
+  async (_, status, shown) => {
+    const scrolled = recordScrolls();
+    const { field, answer } = await setup({
+      presentation: 'plain',
+      closable: true,
+      framed: true,
+    });
+    expect(scrolled).toEqual([]);
+    answer(status);
+    fireEvent.change(field, { target: { value: 'Mine' } });
+    field.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(scrolled.at(-1)?.element).toBe(message(shown)));
+    await settled();
+    // The newest message last; a refused save shows its problem a render
+    // before its notice.
+    expect(scrolled.at(-1)!.element).toBe(message(shown));
+    expect(
+      scrolled.every(
+        (s) => s.element === message(shown) || s.element.matches(problem),
+      ),
+    ).toBe(true);
+    expect(scrolled.at(-1)!.options).toMatchObject({
+      block: 'nearest',
+      behavior: 'smooth',
+    });
+    // It only scrolls: the focus stays in the field.
+    expect(document.activeElement).toBe(field);
+  },
+);
+
+it('in a host frame with reduced motion a message jumps into view (#471)', async () => {
+  const scrolled = recordScrolls(true);
+  const { field, answer } = await setup({
+    presentation: 'plain',
+    closable: true,
+    framed: true,
+  });
+  answer(400);
+  fireEvent.change(field, { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(scrolled.at(-1)?.element).toBe(message(notice)));
+  expect(scrolled.at(-1)!.options).toMatchObject({ behavior: 'auto' });
+});
+
+it('in a host frame a problem that appears without a save scrolls into view, and typing or comparing again does not (#471)', async () => {
+  const scrolled = recordScrolls();
+  const { field, answer, reads } = await setup({
+    presentation: 'plain',
+    closable: true,
+    framed: true,
+  });
+  answer(412);
+  fireEvent.change(field, { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(scrolled.at(-1)?.element).toBe(message(review)));
+  await settled();
+  const after = scrolled.length;
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'Mine, edited' },
+  });
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'One' },
+  });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Check current version' }),
+  );
+  await settled();
+  expect(scrolled).toHaveLength(after);
+  // The Pod stops answering the read: the lost read scrolls into view.
+  reads(403);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Check current version' }),
+  );
+  await waitFor(() => expect(scrolled.at(-1)?.element).toBe(message(problem)));
+});
+
+it('in a host frame a second failed save brings the same message back into view (#471)', async () => {
+  const scrolled = recordScrolls();
+  const { field, answer } = await setup({
+    presentation: 'plain',
+    closable: true,
+    framed: true,
+  });
+  answer(400);
+  fireEvent.change(field, { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(scrolled.at(-1)?.element).toBe(message(notice)));
+  await settled();
+  const after = scrolled.length;
+  fireEvent.change(screen.getByLabelText('Title'), {
+    target: { value: 'Mine again' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(scrolled.length).toBeGreaterThan(after));
+  expect(scrolled.at(-1)!.element).toBe(message(notice));
+});
+
+it.each([
+  ['outside a host frame', { presentation: 'plain', framed: false }],
+  ['a card in a host frame', { presentation: 'card', framed: true }],
+] as const)('%s, a message does not scroll (#471)', async (_, props) => {
+  const scrolled = recordScrolls();
+  const { field, answer } = await setup({ ...props, closable: true });
+  answer(400);
+  fireEvent.change(field, { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findAllByRole('alert');
+  await settled();
+  expect(scrolled).toEqual([]);
+});
+
+it('in a host frame without scrollIntoView a message still shows (#471)', async () => {
+  // As a DOM without layout, such as a test DOM.
+  Object.defineProperty(Element.prototype, 'scrollIntoView', {
+    value: undefined,
+    configurable: true,
+    writable: true,
+  });
+  const { field, answer } = await setup({
+    presentation: 'plain',
+    closable: true,
+    framed: true,
+  });
+  answer(412);
+  fireEvent.change(field, { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
 });

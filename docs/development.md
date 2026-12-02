@@ -199,7 +199,11 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     Chromium only): its divider meets the heading's edges, its actions start
     and end with the fields, it sits on the dialog's surface at its bottom
     edge above the bottom inset and covers the content while it scrolls, and
-    below 320px high it scrolls with the content (#428);
+    below 320px high it scrolls with the content (#428); on the phone and at
+    740 × 360, a save the Pod refuses or answers with a conflict while the
+    fields are scrolled to the top brings its notice, or the review from its
+    top, into view clear of the footer, without moving the focus to it
+    (#471);
   - the calendar-date roundtrip with the SDK's `date` field in
     Europe/Berlin, UTC+14 and UTC−11: stored `xsd:date` after Apply and Save,
     nothing written after a cancelled chooser or edit, a zoned `xsd:dateTime`

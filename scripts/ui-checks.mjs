@@ -3944,6 +3944,105 @@ async function screenFooter({ browser, origin, engine }) {
       ...m,
     };
   };
+  // A save pressed while the fields are scrolled to the top (#471). A
+  // refused one: its "not saved" notice follows the sticky footer, below the
+  // visible part. A conflict: the review above the footer, at the end of
+  // the fields. Each scrolls into view whole, or from its top where it is
+  // taller, clear of the footer and the heading, without taking the focus.
+  const answers = {
+    refused: {
+      status: 400,
+      message: '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]',
+    },
+    conflict: {
+      status: 412,
+      message: '[data-sempods-ui="editor"] > section[aria-label]',
+    },
+  };
+  for (const [answer, { status, message }] of Object.entries(answers))
+    for (const layout of ['phone', 'landscape'])
+      checks[`screen-footer-editor-${answer}-save-${layout}`] = async () => {
+        await measure('editor', layout);
+        const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
+        await page.route('**/_system/resources/**', (route) =>
+          route.request().method() === 'GET'
+            ? route.fallback()
+            : route.fulfill({ status }),
+        );
+        try {
+          await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
+          await dialog.evaluate((host) => {
+            host.children[1].scrollTop = 0;
+          });
+          const save = dialog.getByRole('button', {
+            name: 'Save',
+            exact: true,
+          });
+          await save.click();
+          const shown = dialog.locator(message);
+          await shown.waitFor();
+          const view = () =>
+            shown.evaluate((el, selector) => {
+              const host = el.closest('[role=dialog]');
+              const content = host.children[1];
+              const r = el.getBoundingClientRect();
+              const header = host.children[0].getBoundingClientRect();
+              const box = content.getBoundingClientRect();
+              const footer = host
+                .querySelector(selector)
+                .getBoundingClientRect();
+              // Its first line: a review taller than the frame shows its top.
+              const line = (
+                el.querySelector('[role=alert]') ?? el
+              ).getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                (line.left + line.right) / 2,
+                (line.top + line.bottom) / 2,
+              );
+              const clear = (top, end) =>
+                top >= header.bottom - 0.5 &&
+                (end <= footer.top + 0.5 || top >= footer.bottom - 0.5) &&
+                end <= box.bottom + 0.5;
+              // Whole where it fits beside the footer; otherwise from its top.
+              const fits =
+                r.height <= box.bottom - header.bottom - footer.height;
+              return {
+                top: r.top,
+                bottom: r.bottom,
+                // Where it sits in the fields scrolled to the top.
+                offset: r.top - box.top + content.scrollTop,
+                firstScreen: content.clientHeight,
+                headerBottom: header.bottom,
+                contentBottom: box.bottom,
+                footerTop: footer.top,
+                footerBottom: footer.bottom,
+                fits,
+                shown:
+                  (fits
+                    ? clear(r.top, r.bottom)
+                    : Math.abs(r.top - header.bottom) < 0.5) &&
+                  clear(line.top, line.bottom) &&
+                  !!hit &&
+                  el.contains(hit),
+                focusInMessage: el.contains(document.activeElement),
+              };
+            }, forms.editor.footer);
+          // A smooth scroll takes a few frames.
+          let m = await view();
+          for (let i = 0; i < 50 && !m.shown; i++) {
+            await page.waitForTimeout(100);
+            m = await view();
+          }
+          return {
+            pass:
+              // It started below the first screen of the fields.
+              m.offset > m.firstScreen && m.shown && !m.focusInMessage,
+            ...m,
+          };
+        } finally {
+          await page.unroute('**/_system/resources/**');
+        }
+      };
   const results = [];
   try {
     for (const [id, run] of Object.entries(checks)) {
