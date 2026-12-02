@@ -52,6 +52,28 @@ export function sdkFailure(cause: unknown): SdkFailure {
   return cause instanceof SdkError ? cause.reason : { code: 'unexpected' };
 }
 
+/** Answered statuses that a read may get differently when it asks again. */
+const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([
+  408, 429, 500, 502, 503, 504,
+]);
+
+/**
+ * Whether a thrown read failure may pass when the same read is sent again:
+ * no answer arrived (`transport` `network`), or the Pod answered `408`,
+ * `429`, `500`, `502`, `503` or `504`, such as a store timeout under load.
+ * Everything else is false: refusals (results, not thrown), cancellation,
+ * untrusted answers, authentication and discovery failures, other statuses
+ * (a `501` stays a `501`) and any value that is not an `SdkError`. It
+ * classifies reads only; a write's unknown outcome is never sent again.
+ */
+export function isTransientFailure(cause: unknown): boolean {
+  const reason = sdkFailure(cause);
+  return (
+    (reason.code === 'transport' && reason.problem === 'network') ||
+    (reason.code === 'http' && TRANSIENT_STATUSES.has(reason.status))
+  );
+}
+
 /** A failed Pod request; the diagnostic names the failure code, never data. */
 export function requestFailure(reason: SdkFailure, cause?: unknown): SdkError {
   return new SdkError(

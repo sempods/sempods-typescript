@@ -710,8 +710,14 @@ export function ResourceEditor<D, U = D>({
    * `'plain'` has no frame and a fixed spacing: the fieldset's direct
    * children stack 12px apart, SDK inputs keep no trailing margin and the
    * actions start 24px below, for a routed screen or an app dialog that
-   * already frames the form. Omitted without `onClose`: the editor is
-   * unframed with the shared field spacing, as before.
+   * already frames the form. Inside a host frame (`data-sempods-frame`, such
+   * as app-ui's `ScreenDialog` content) the actions are the frame's footer:
+   * a sticky row at its bottom edge whose divider spans the frame's padding
+   * (`--sempods-frame-left`, `--sempods-frame-right`,
+   * `--sempods-frame-bottom`, on `--sempods-frame-bg`) and whose actions
+   * line up with the fields; below 20rem high it scrolls with the content.
+   * Omitted without `onClose`: the editor is unframed with the shared field
+   * spacing, as before.
    */
   readonly presentation?: 'card' | 'plain';
   readonly editor: Editor<D, U> | null;

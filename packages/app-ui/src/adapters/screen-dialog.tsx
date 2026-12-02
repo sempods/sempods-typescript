@@ -1,10 +1,10 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { XIcon } from 'lucide-react';
 import { Heading } from 'react-aria-components';
 import { useSdkLocale } from '@sempods/app-sdk/react';
 import { cn } from 'cn';
 import { Button } from '../components/button.js';
-import { Dialog } from '../components/dialog.js';
+import { Dialog, DialogFooter } from '../components/dialog.js';
 
 export interface ScreenDialogProps {
   /** The heading; it also names the dialog. */
@@ -32,6 +32,12 @@ export interface ScreenDialogProps {
  * except below 320px high (a phone in landscape with its keyboard open),
  * where it scrolls with the content. Full screen, the heading and the
  * content keep clear of the device's safe-area insets.
+ *
+ * Its content is a host frame for the SDK (`data-sempods-frame`): it states
+ * its padding as `--sempods-frame-left`, `--sempods-frame-right` and
+ * `--sempods-frame-bottom` (the safe area included) and its surface as
+ * `--sempods-frame-bg`. A plain `ResourceEditor` in it turns its actions
+ * into the dialog's footer; an app's own form ends with `ScreenDialogFooter`.
  */
 export function ScreenDialog({
   title,
@@ -80,9 +86,50 @@ export function ScreenDialog({
           <XIcon />
         </Button>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 [@media(height<20rem)]:min-h-auto [@media(height<20rem)]:overflow-visible [@media(width<40rem),(height<30rem)]:pr-[calc(1rem_+_env(safe-area-inset-right))] [@media(width<40rem),(height<30rem)]:pb-[calc(1rem_+_env(safe-area-inset-bottom))] [@media(width<40rem),(height<30rem)]:pl-[calc(1rem_+_env(safe-area-inset-left))] [@media(width>=40rem)_and_(height>=30rem)]:p-6">
+      {/* The content's padding is the frame's: the tokens let a footer
+          bleed to both edges and inset its buttons by the same amount. The
+          bottom space is a last box rather than padding, so a footer can
+          cover it and sit on the edge (a sticky one too: Chromium keeps
+          sticky boxes inside the scroller's padding). With a footer, a
+          focused field scrolls clear of one row of actions. Centred, the
+          content clips the footer to the dialog's rounded corners. */}
+      <div
+        data-sempods-frame=""
+        className="min-h-0 flex-1 overflow-y-auto pt-4 pr-[var(--sempods-frame-right)] pl-[var(--sempods-frame-left)] after:block after:h-[var(--sempods-frame-bottom)] [--sempods-frame-bg:var(--popover)] [--sempods-frame-bottom:1.5rem] [--sempods-frame-left:1.5rem] [--sempods-frame-right:1.5rem] [@media(height<20rem)]:min-h-auto [@media(height<20rem)]:overflow-visible [@media(width<40rem),(height<30rem)]:[--sempods-frame-bottom:calc(1rem_+_env(safe-area-inset-bottom))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-left:calc(1rem_+_env(safe-area-inset-left))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-right:calc(1rem_+_env(safe-area-inset-right))] [@media(width>=40rem)_and_(height>=30rem)]:rounded-b-xl [@media(width>=40rem)_and_(height>=30rem)]:pt-6 has-[[data-slot=screen-dialog-footer]]:scroll-pb-[calc(61px+var(--sempods-frame-bottom))]"
+      >
         {children}
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * The footer of an app's own form in a `ScreenDialog`, such as a creation
+ * form: the last child of a form that is the dialog's last content and
+ * spans its width. Its divider
+ * reaches both edges of the dialog, as the heading's does, its actions line
+ * up with the fields, it keeps clear of the bottom safe area, and it stays at
+ * the dialog's bottom edge while the content scrolls; below 320px high, as
+ * the heading does, it scrolls with the content. The actions follow
+ * `DialogFooter`: one row in reading order, Cancel first and the confirming
+ * action last, wrapping at the end. A plain `ResourceEditor` brings the same
+ * footer itself.
+ */
+export function ScreenDialogFooter({
+  className,
+  ...props
+}: ComponentProps<'div'>) {
+  return (
+    <DialogFooter
+      data-slot="screen-dialog-footer"
+      // Bleeds across the frame's padding and pads by it again; the same
+      // geometry as the SDK's editor footer in a frame. The fallbacks are
+      // the kit Dialog's 1rem, should it end up outside a ScreenDialog.
+      className={cn(
+        'sticky bottom-0 z-10 mt-6 [@media(height<20rem)]:static mr-[calc(-1*var(--sempods-frame-right,1rem))] mb-[calc(-1*var(--sempods-frame-bottom,1rem))] ml-[calc(-1*var(--sempods-frame-left,1rem))] flex-none rounded-b-none bg-[color:var(--sempods-frame-bg,var(--popover))] pt-4 pr-[var(--sempods-frame-right,1rem)] pb-[var(--sempods-frame-bottom,1rem)] pl-[var(--sempods-frame-left,1rem)]',
+        className,
+      )}
+      {...props}
+    />
   );
 }
