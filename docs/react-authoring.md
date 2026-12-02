@@ -1291,6 +1291,33 @@ function Resource({ iri }: { readonly iri: string }) {
 - Bodies: [JSON-LD reads](../packages/client-sdk/README.md#json-ld-read-bodies)
   and [Pod SELECT terms](../packages/client-sdk/README.md#reading-across-the-pod).
 
+#### Refresh on return
+
+`useList` reads again when the tab becomes visible; a custom read through
+`useLoad` or `usePodLoad` does so only when the app asks. A page that stays
+open for hours, such as a feed others publish to, can revalidate on return
+with the [foreground refresh recipe](../examples/todo/recipes/foreground-refresh.tsx):
+
+```tsx
+const feed = useLoad(readFeed, { retain: true, retry: { transient: 1 } });
+useForegroundRefresh(feed, { interval: 5 * 60_000 });
+```
+
+- It reads again when the tab becomes visible, when the browser restores the
+  page from its back/forward cache, and every `interval` while the page is
+  visible; a hidden tab sends nothing. The interval is the app's choice.
+- It uses the loader's own `reload`: with `retain` the data stays on screen
+  and a failed refresh keeps it beside its notice; `retry` repeats a transient
+  failure first. A new target's `reload` is used from then on; unmount
+  cleans up.
+- Returns that overlap read once, and a running read is not restarted.
+- It refreshes ready data and transient failures, never a refusal, which
+  waits for the person's retry or a grant change. For several loads, pass
+  the recipe's `useOnReturn` a callback that reloads each one whose state is
+  `refreshable`.
+- Comparing records, scheduling and announcing new content (for example with
+  `useNotice`) stay in the app.
+
 ### Reads per connection
 
 To show one resource as each connection's Pod sees it, pass that connection's
