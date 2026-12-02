@@ -595,9 +595,14 @@ supplies save, delete, discard and comparison controls around your inputs.
   so an app frame keeps that space as its last box rather than as
   `padding-bottom`; otherwise the row stops short of the edge. Content after
   the editor, or an outcome notice after the row, keeps that space below
-  itself. The frame scrolls a focused field clear of one row of actions. Below
-  20rem high (a phone in landscape with its keyboard) the row scrolls with the
-  content, so it never covers the focused field.
+  itself. The frame scrolls a focused field clear of one row of actions. A
+  message that appears while the editor shows scrolls into view, smoothly
+  unless the person prefers reduced motion, and the focus stays where it is:
+  each save or delete outcome with a notice (such as "not saved", or a
+  non-quiet "Saved"), a review (whole, or from its top where it is taller than
+  the frame) and a problem. Typing during a review or comparing again does
+  not scroll. Below 20rem high (a phone in landscape with its keyboard) the
+  row scrolls with the content, so it never covers the focused field.
 - The app controller owns the editor, not the component: hiding the screen
   (`<Activity mode="hidden">`) or mounting it again keeps its draft, a pending
   save with its outcome, an open review and its leave guard, and the same
