@@ -16,6 +16,7 @@ import {
 } from '@testing-library/react';
 import { fields, text } from '@sempods/client-sdk/edit';
 import type { JsonLd } from '@sempods/client-sdk';
+import { Activity, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ResourceEditor,
@@ -62,6 +63,13 @@ type Props = Pick<Parameters<typeof ResourceEditor>[0], 'presentation'> & {
   /** The enclosing dialog is a host frame, as app-ui's ScreenDialog content. */
   readonly framed?: boolean;
 };
+/** Hides and reveals the screen with `<Activity>`. */
+const activity: { show?: (visible: boolean) => void } = {};
+function Shown({ children }: { readonly children: ReactNode }) {
+  const [visible, setVisible] = useState(true);
+  activity.show = setVisible;
+  return <Activity mode={visible ? 'visible' : 'hidden'}>{children}</Activity>;
+}
 const outerKeys: string[] = [];
 
 async function setup(props: Props) {
@@ -71,6 +79,7 @@ async function setup(props: Props) {
   let version = 1;
   let answer = 204;
   let read = 200;
+  let held: Promise<void> | undefined;
   let title = 'One';
   const writes: string[] = [];
   f.setResource(async (url, init) => {
@@ -88,6 +97,7 @@ async function setup(props: Props) {
             )
           : new Response(null, { status: 404 });
     writes.push(init?.method ?? '');
+    await held;
     if (answer === 204) {
       version++;
       const patch = JSON.parse(String(init?.body)) as JsonLd;
@@ -137,7 +147,9 @@ async function setup(props: Props) {
           data-sempods-frame={props.framed ? '' : undefined}
           onKeyDown={(e) => outerKeys.push(e.key)}
         >
-          <Screen />
+          <Shown>
+            <Screen />
+          </Shown>
         </div>
       </TargetScreen>
     </SempodsProvider>,
@@ -162,6 +174,12 @@ async function setup(props: Props) {
     /** The Pod's answer to later reads. */
     reads: (status: number) => {
       read = status;
+    },
+    /** Holds the Pod's answers to writes until the returned release. */
+    hold: () => {
+      let release!: () => void;
+      held = new Promise((resolve) => (release = resolve));
+      return release;
     },
   };
 }
@@ -512,4 +530,25 @@ it('in a host frame without scrollIntoView a message still shows (#471)', async 
   fireEvent.change(field, { target: { value: 'Mine' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
+});
+
+it('in a host frame an outcome that arrives while hidden does not scroll on reveal (#471)', async () => {
+  const scrolled = recordScrolls();
+  const { field, answer, hold } = await setup({
+    presentation: 'plain',
+    closable: true,
+    framed: true,
+  });
+  answer(400);
+  const release = hold();
+  fireEvent.change(field, { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  act(() => activity.show!(false));
+  release();
+  await settled();
+  act(() => activity.show!(true));
+  await settled();
+  // The outcome shows where it is, as on a first render.
+  expect(message(notice)).toBeTruthy();
+  expect(scrolled).toEqual([]);
 });

@@ -777,6 +777,15 @@ export function ResourceEditor<D, U = D>({
   const problemKind = editor?.state.problem?.kind;
   const reviewKind = editor?.state.review?.kind;
   const shown = useRef({ editor, outcomes, problemKind, reviewKind });
+  // Set while effects are disconnected (`<Activity mode="hidden">`, an
+  // unmount): a message that arrived meanwhile shows as it is on reveal.
+  const disconnected = useRef(false);
+  useEffect(
+    () => () => {
+      disconnected.current = true;
+    },
+    [],
+  );
   // In a host frame the plain editor's actions stay at its bottom edge while
   // the fields scroll, so a message that appears (an outcome after a Save
   // pressed mid-scroll, a conflict, a lost read) could stay below the
@@ -787,9 +796,12 @@ export function ResourceEditor<D, U = D>({
   useEffect(() => {
     const before = shown.current;
     shown.current = { editor, outcomes, problemKind, reviewKind };
+    const revealed = disconnected.current;
+    disconnected.current = false;
     const root = section.current;
-    // Another editor shows what it kept, as on a first render.
+    // A reveal, or another editor, shows what it kept, as on a first render.
     if (
+      revealed ||
       before.editor !== editor ||
       !ready ||
       presentation !== 'plain' ||
