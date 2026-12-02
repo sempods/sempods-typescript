@@ -59,6 +59,22 @@ function resizeLoopProbe() {
     (el.getAttribute('role') ? `{${el.getAttribute('role')}}` : '') +
     (el.dataset?.placement ? `@${el.dataset.placement}` : '');
   const recent = [];
+  // What React Aria's overlay position reads: the trigger's box, the
+  // document's scroll and size, the visual viewport, and the popover's
+  // limits.
+  const layout = () => {
+    const trigger = document.querySelector('[aria-expanded=true]');
+    const t = trigger?.getBoundingClientRect();
+    const popover = document.querySelector('[data-slot=popover-content]');
+    const root = document.scrollingElement;
+    const v = window.visualViewport;
+    return [
+      `trigger ${t ? `${t.top.toFixed(3)}+${t.height.toFixed(3)}` : '-'}`,
+      `doc ${root?.scrollTop}/${root?.scrollHeight}/${root?.clientHeight}`,
+      `vv ${v ? `${v.offsetTop.toFixed(2)}+${v.height.toFixed(2)}` : '-'}`,
+      `popover ${popover ? `${popover.style.maxHeight} b${popover.style.bottom} h${popover.getBoundingClientRect().height.toFixed(3)}` : '-'}`,
+    ].join(' ');
+  };
   window.__sempodsResizeLoops = [];
   const Native = window.ResizeObserver;
   if (!Native) return;
@@ -72,10 +88,12 @@ function resizeLoopProbe() {
                 (e) =>
                   `${describe(e.target)} ${e.contentRect.width.toFixed(1)}x${e.contentRect.height.toFixed(1)}`,
               )
-              .join(', '),
+              .join(', ') +
+            ` before ${layout()}`,
         );
-        if (recent.length > 16) recent.shift();
         callback(entries, observer);
+        recent.push(`  after ${layout()}`);
+        while (recent.length > 24) recent.shift();
       });
     }
   };

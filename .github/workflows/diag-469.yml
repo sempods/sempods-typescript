@@ -9,14 +9,14 @@ jobs:
   webkit:
     name: WebKit gate repeat (${{ matrix.n }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-resolute
       options: --user 1001 --ipc=host --init
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4]
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,11 +29,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: |
-          for i in 1 2; do
+          for i in 1 2 3; do
             node scripts/test-ui-consumer.mjs --browsers=webkit --lanes=3 2>&1 | grep -E "✗|loop|UI gate|checks failed" || true
             echo "--- full run $i"
           done
-          for i in $(seq 1 8); do
+          for i in $(seq 1 6); do
             node scripts/test-ui-consumer.mjs --browsers=webkit --only=gate 2>&1 | grep -E "✗|loop|UI gate|checks failed" || true
             echo "--- gate run $i"
           done
