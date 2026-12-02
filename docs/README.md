@@ -27,6 +27,9 @@ references for the task at hand, not prerequisites to read in order.
   and the copyable [overview](../examples/todo/recipes/pod-overview.tsx),
   [one-click](../examples/todo/recipes/overview-toggle.tsx) and
   [task-with-note](../examples/todo/recipes/task-with-note.tsx) recipes.
+- [Refresh on return](react-authoring.md#refresh-on-return): the
+  [foreground refresh](../examples/todo/recipes/foreground-refresh.tsx) recipe
+  for custom reads that stay open for hours.
 - [RDF values](rdf-values.md): readable text, exact terms, dates and web
   addresses for values a SPARQL read returns.
 - [Creation and modification times](timestamps.md): instants the standard

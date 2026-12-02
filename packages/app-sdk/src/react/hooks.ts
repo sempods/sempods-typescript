@@ -44,6 +44,7 @@ import { catalogueLists } from '../runtime/binding.js';
 import {
   shallowEqual,
   useAppFacts,
+  useOptionalAppFacts,
   useContextDiscovery,
   useController,
   useView,
@@ -232,6 +233,13 @@ export interface LoadOptions {
    * data, which belongs to the old inputs. Use a string or number.
    */
   readonly key?: unknown;
+  /**
+   * Repeats a read that failed transiently, up to `transient` times (at most
+   * 3), before `failed` shows; see `LoaderOptions` of `createViewLoader`.
+   * Refusals are never repeated. It may change between renders and is read
+   * at each failure.
+   */
+  readonly retry?: { readonly transient: number } | undefined;
 }
 /**
  * `priority: 'current'` for what the person looks at now, such as the selected
@@ -248,6 +256,7 @@ interface PodLoadOptions extends LoadOptions {
 /** What `useLoad` and `usePodLoad` return. */
 type Loaded<T> = ReturnType<typeof useLoad<T>>;
 const selectPod = (s: AppSnapshot) => s.pod;
+const isProvided = () => true;
 const noPod = () => null;
 /**
  * Loads the active BoundPod using the same cancellable/bounded loader as useLoad.
@@ -265,10 +274,14 @@ export function usePodLoad<T>(
  * per connection, with the same loader as the active-Pod form: one loader per
  * handle, so another handle (connection or authorization) starts fresh and
  * never shows the old one's data. Session end, disconnect and lost read access
- * withdraw its result; changed grants refresh ready data. `null` is `loading`
+ * withdraw its result; changed grants refresh ready data and read failed data
+ * once more. `null` is `loading`
  * until startup settles, then `unavailable`. Each call is independent: one
  * source's failure, retry or cancel never touches another. The hook never
- * binds, and never reads another Pod or Context.
+ * binds, and never reads another Pod or Context. Unlike the active-Pod form
+ * it needs no `SempodsProvider`, so a demo can pass a memory Pod
+ * (`@sempods/app-sdk/testing`) without a runtime; there `null` is
+ * `unavailable`.
  */
 export function usePodLoad<T>(
   pod: BoundPod | null,
@@ -282,9 +295,12 @@ export function usePodLoad<T>(
 ): Loaded<T> {
   // The active-Pod form passes the read first; the explicit form a handle.
   const explicit = typeof first !== 'function';
-  // An explicit source does not follow (or re-render for) the active Pod.
-  const active = useAppFacts(explicit ? noPod : selectPod);
-  const settled = useAppFacts(startupSettled);
+  // An explicit source does not follow (or re-render for) the active Pod,
+  // and needs no provider: a memory Pod in a demo has no runtime.
+  const provided = useOptionalAppFacts(isProvided, false);
+  if (!explicit && !provided) throw new Error('SempodsProvider is required.');
+  const active = useOptionalAppFacts(explicit ? noPod : selectPod, null);
+  const settled = useOptionalAppFacts(startupSettled, true);
   const pod = explicit ? first : active;
   const read = (explicit ? second : first) as PodRead<T>;
   const options = (explicit ? third : second) as PodLoadOptions | undefined;
@@ -302,14 +318,20 @@ function useBoundLoad<T, H extends BoundView | BoundPod>(
   view: H | null,
   read: (handle: H, signal: AbortSignal) => ReturnType<ViewRead<T>>,
   empty: LoadState<T> = loading,
-  { retain = false, key, priority }: PodLoadOptions = {},
+  { retain = false, key, priority, retry }: PodLoadOptions = {},
 ) {
   const latest = useCommitted(read);
-  // The loader reads it at each (re)load.
-  const loaderOptions = useRef({ retain });
+  // The loader reads them at each (re)load.
+  const loaderOptions = useRef<{
+    retain: boolean;
+    retry: LoadOptions['retry'];
+  }>({ retain, retry });
+  const transient = retry?.transient;
   useInsertionEffect(() => {
     loaderOptions.current.retain = retain;
-  }, [retain]);
+    loaderOptions.current.retry =
+      transient === undefined ? undefined : { transient };
+  }, [retain, transient]);
   const [active, setActive] = useState<{
     view: H;
     loader: ReturnType<typeof createLoader<T, H>>;
@@ -402,6 +424,7 @@ export function useList<D>(
   );
   const load = useBoundLoad(view, read, loading, {
     retain: options.retain ?? true,
+    ...(options.retry ? { retry: options.retry } : {}),
   });
   // Until the read for a changed definition or type has started, the rows on
   // screen belong to the previous definition and cannot be mutated with the

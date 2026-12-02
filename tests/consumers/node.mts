@@ -29,6 +29,22 @@ assert.equal(
   createLocale({ locale: 'de-DE' }).format.number(1234.5),
   '1.234,5',
 );
+// The memory Pod of the testing entry answers from the app's own store and
+// never reaches the network.
+const { createMemoryPod } = await import('@sempods/app-sdk/testing');
+const memory = createMemoryPod({
+  query: ({ accept }) =>
+    accept === 'application/ld+json'
+      ? JSON.stringify([{ '@id': 'urn:memory' }])
+      : JSON.stringify({ head: { vars: [] }, results: { bindings: [] } }),
+});
+assert.deepEqual(await memory.sparql.construct('CONSTRUCT {} WHERE {}'), {
+  kind: 'ok',
+  body: [{ '@id': 'urn:memory' }],
+});
+memory.changeGrants();
+assert.equal(memory.getSnapshot().revision, 1);
+assert.equal(requests, 0);
 // One classification of stored dates; the formatters return undefined for
 // what they cannot show.
 assert.deepEqual(classifyDate('2026-10-05+02:00'), {

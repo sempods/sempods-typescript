@@ -1,6 +1,6 @@
 export { CatalogueError, decodeCatalogue, isContextIri } from './catalogue.js';
 export type { CatalogueContext, ContextDescription } from './catalogue.js';
-export { SdkError, sdkFailure } from './errors.js';
+export { SdkError, isTransientFailure, sdkFailure } from './errors.js';
 export type { SdkFailure } from './errors.js';
 export type { PodFetch, PodRequestInit } from './transport.js';
 export { anonymous, bearer } from './auth.js';

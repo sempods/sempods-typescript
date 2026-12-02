@@ -145,6 +145,18 @@ export function shallowEqual<T extends object>(a: T, b: T) {
   return (Object.keys(a) as (keyof T)[]).every((k) => Object.is(a[k], b[k]));
 }
 /**
+ * Internal: `useAppFacts` where a provider is optional, for hooks that read
+ * an explicit handle; without `SempodsProvider` it gives `fallback`.
+ */
+export function useOptionalAppFacts<T>(
+  select: (snapshot: AppSnapshot) => T,
+  fallback: T,
+): T {
+  const app = useContext(Context)?.controller ?? null;
+  const read = () => (app ? select(app.getSnapshot()) : fallback);
+  return useSyncExternalStore(app ? app.subscribe : noSubscription, read, read);
+}
+/**
  * Internal: the facts `select` derives from the app snapshot. The component
  * re-renders only when they change by `equal`, not on every publish.
  */

@@ -3,7 +3,7 @@
 Portable browser/Node protocol primitives. Current supported exports:
 
 - `.`: `createPod`, Pod and Context SELECT/CONSTRUCT, Find, context reads/writes, `bearer`/`anonymous`, `PodAuth`,
-  `decodeCatalogue`, `isContextIri`, result/failure and transport types. Membership never implies
+  `decodeCatalogue`, `isContextIri`, `isTransientFailure`, result/failure and transport types. Membership never implies
   context access.
 - `./oauth`: `discoverPod`, `createClientRegistry`, `prepareAuthorization`,
   `exchangeAuthorization`, `refreshAuthorization` and `OAuthError`. Supports
@@ -542,7 +542,10 @@ Rules the client enforces:
   `credentials: 'omit'`, `redirect: 'error'`, no referrer and no cache; an
   answer from another URL is not trusted.
 - Failures are structured (`SdkError.reason`, `sdkFailure(cause)`); messages
-  and causes are diagnostics, not UI text.
+  and causes are diagnostics, not UI text. `isTransientFailure(cause)` says
+  whether a thrown read failure may pass when sent again: no answer, or
+  `408`, `429`, `500`, `502`, `503`, `504`. Refusals are results and never
+  transient; a write's unknown outcome is never sent again.
 
 ## Editing safely (`./edit`)
 
@@ -680,7 +683,12 @@ orDateTime: true })` owns one value that is either a day or a zoned
 - A real conflict becomes review `changed-on-pod`; a lost answer becomes review
   `unconfirmed` (`desiredObserved` is not proof). Nothing is ever resent:
   `continueFromCurrent()` keeps the draft on the compared version, `discard()`
-  takes it.
+  takes it. For a `fields()` editor, continuing keeps only the fields the
+  person changed and takes the compared values for the rest; `review.edited`
+  names the kept fields, following edits made during review. It is absent
+  when continuing keeps the whole draft (other definitions, no base after a
+  read loss, or an absent compared version), so a comparison can show what the
+  next save would write.
 - Failed snapshot updates/deletions and creations expose `problem: EditProblem`
   alongside `reason === problem.kind`: refusals retain their 401/403 status,
   mapping failures their predicate, and SDK failures their structured code.

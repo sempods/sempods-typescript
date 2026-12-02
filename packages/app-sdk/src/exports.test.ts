@@ -65,12 +65,18 @@ it.each([
       'usePodContexts',
       'usePodList',
       'usePodLoad',
+      'usePodLoads',
       'useResourceEditor',
       'useSdkLocale',
       'useSelection',
       'useView',
       'useWorkflowAccess',
     ],
+  ],
+  [
+    '@sempods/app-sdk/testing',
+    () => import('./testing/index.js'),
+    ['createMemoryPod'],
   ],
 ] as const)('%s exports exactly its budget', async (_entry, load, names) => {
   expect(Object.keys(await load()).sort()).toEqual([...names]);

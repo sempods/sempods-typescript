@@ -1,4 +1,10 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import type {
   ResourceEditor as Editor,
   SaveOutcome,
@@ -710,8 +716,16 @@ export function ResourceEditor<D, U = D>({
    * `'plain'` has no frame and a fixed spacing: the fieldset's direct
    * children stack 12px apart, SDK inputs keep no trailing margin and the
    * actions start 24px below, for a routed screen or an app dialog that
-   * already frames the form. Omitted without `onClose`: the editor is
-   * unframed with the shared field spacing, as before.
+   * already frames the form. Inside a host frame (`data-sempods-frame`, such
+   * as app-ui's `ScreenDialog` content) the actions are the frame's footer:
+   * a sticky row at its bottom edge whose divider spans the frame's padding
+   * (`--sempods-frame-left`, `--sempods-frame-right`,
+   * `--sempods-frame-bottom`, on `--sempods-frame-bg`) and whose actions
+   * line up with the fields; below 20rem high it scrolls with the content.
+   * There each save or delete outcome, and a review or problem that
+   * appears, scrolls into view without taking the focus.
+   * Omitted without `onClose`: the editor is unframed with the shared field
+   * spacing, as before.
    */
   readonly presentation?: 'card' | 'plain';
   readonly editor: Editor<D, U> | null;
@@ -754,6 +768,67 @@ export function ResourceEditor<D, U = D>({
   const asking =
     confirming !== null && confirming === editor?.state && confirming.canRemove;
   const askingClose = closing !== null && closing === editor?.state;
+  // Each save or delete outcome with a notice, so pressing Save again brings
+  // its message back into view even when it reads the same.
+  const [outcomes, setOutcomes] = useState(0);
+  const problemAlert = useRef<HTMLParagraphElement>(null);
+  const reviewSection = useRef<HTMLElement>(null);
+  const ready = !!editor && editor.state.phase !== 'loading';
+  const problemKind = editor?.state.problem?.kind;
+  const reviewKind = editor?.state.review?.kind;
+  const shown = useRef({ editor, outcomes, problemKind, reviewKind });
+  // Set while effects are disconnected (`<Activity mode="hidden">`, an
+  // unmount): a message that arrived meanwhile shows as it is on reveal.
+  const disconnected = useRef(false);
+  useEffect(
+    () => () => {
+      disconnected.current = true;
+    },
+    [],
+  );
+  // In a host frame the plain editor's actions stay at its bottom edge while
+  // the fields scroll, so a message that appears (an outcome after a Save
+  // pressed mid-scroll, a conflict, a lost read) could stay below the
+  // visible part or under the actions: the newest one scrolls into view,
+  // gently unless motion is reduced, and the focus stays where it is. Only a
+  // new outcome or a change of kind scrolls; typing during a review or
+  // comparing again does not.
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = { editor, outcomes, problemKind, reviewKind };
+    const revealed = disconnected.current;
+    disconnected.current = false;
+    const root = section.current;
+    // A reveal, or another editor, shows what it kept, as on a first render.
+    if (
+      revealed ||
+      before.editor !== editor ||
+      !ready ||
+      presentation !== 'plain' ||
+      !root?.closest('[data-sempods-frame]')
+    )
+      return;
+    const target =
+      outcomes !== before.outcomes
+        ? root.querySelector(':scope > [data-sempods-ui="notice"]')
+        : reviewKind && reviewKind !== before.reviewKind
+          ? reviewSection.current
+          : problemKind && problemKind !== before.problemKind
+            ? problemAlert.current
+            : null;
+    const still = root.ownerDocument.defaultView?.matchMedia?.(
+      '(prefers-reduced-motion: reduce)',
+    ).matches;
+    // `container` keeps outer documents still where supported; an engine
+    // without scrollIntoView (a test DOM) shows the message where it is. A
+    // review taller than the frame shows from its top.
+    const options: ScrollIntoViewOptions & { container?: 'all' | 'nearest' } = {
+      block: 'nearest',
+      behavior: still ? 'auto' : 'smooth',
+      container: 'nearest',
+    };
+    target?.scrollIntoView?.(options);
+  }, [editor, ready, presentation, outcomes, problemKind, reviewKind]);
   if (!editor || editor.state.phase === 'loading')
     return <Notice>{m.loading}</Notice>;
   const state = editor.state;
@@ -765,6 +840,8 @@ export function ResourceEditor<D, U = D>({
     const pending = action();
     const start = view ? startCount(view) : 0;
     const result = await pending;
+    // A review scrolls into view by its own kind.
+    if (result.kind !== 'review') setOutcomes((n) => n + 1);
     // Review owns its own feedback. Success must not describe edits made
     // while saving; any later editor state also retires this feedback.
     setFeedback(
@@ -834,7 +911,7 @@ export function ResourceEditor<D, U = D>({
         </fieldset>
       )}
       {state.problem && (
-        <p role="alert">
+        <p ref={problemAlert} role="alert">
           {state.problem.kind === 'refused' ||
           state.problem.kind === 'unavailable'
             ? m.readLost
@@ -842,7 +919,7 @@ export function ResourceEditor<D, U = D>({
         </p>
       )}
       {state.review && (
-        <section aria-label={m.changed}>
+        <section ref={reviewSection} aria-label={m.changed}>
           <p role="alert">
             {state.review.kind === 'unconfirmed' ? m.unconfirmed : m.changed}
           </p>

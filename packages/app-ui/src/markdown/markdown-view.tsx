@@ -1,7 +1,7 @@
 import { memo, useMemo, type ReactNode } from 'react';
 import Markdown, { type Components, type ExtraProps } from 'react-markdown';
 import { cn } from 'cn';
-import { strikethrough } from './parse.js';
+import { parseMarkdown, strikethrough, type MarkdownNode } from './parse.js';
 
 /** Only these addresses become links; any other stays its text. */
 const WEB = /^https?:\/\//i;
@@ -16,6 +16,17 @@ export interface MarkdownViewProps {
    * Default 3, below a dialog's or a screen's `h2`.
    */
   readonly headingLevel?: 2 | 3 | 4 | 5 | 6;
+  /**
+   * Shows only the first blocks of `source`, a positive integer: for
+   * example `1` for the opening paragraph as a glance. Every block is a
+   * top-level one, as a paragraph, a heading, a whole list or a quote;
+   * link reference definitions count as none and still resolve wherever
+   * they stand, so the excerpt reads as the start of the full text. Later
+   * blocks are not rendered at all. `countMarkdownBlocks` tells whether
+   * there are more. Omitted, the whole text shows; a value below 1 shows
+   * the first block.
+   */
+  readonly maxBlocks?: number;
   readonly className?: string;
 }
 
@@ -71,6 +82,42 @@ function indent(children: TreeNode[], line = { start: true }) {
     } else if (child.children) indent(child.children, line);
     else line.start = false;
   }
+}
+
+/** A link reference definition, which renders nothing. */
+const isBlock = (node: { readonly type: string }) => node.type !== 'definition';
+
+/** The link reference definitions in `node`, also inside a quote or list. */
+const definitions = (node: TreeNode): TreeNode[] =>
+  node.type === 'definition'
+    ? [node]
+    : (node.children ?? []).flatMap(definitions);
+
+/**
+ * Keeps the first `blocks` top-level blocks and every definition, so a
+ * reference in a kept block still resolves to a definition further down.
+ * A definition applies to the whole text, also from inside a quote or a
+ * list, so a left-out block leaves its definitions in its place: the first
+ * of two with the same label still wins.
+ */
+const excerpt = (blocks: number) => () => (tree: unknown) => {
+  const root = tree as TreeNode;
+  let kept = 0;
+  root.children = root.children?.flatMap((node) =>
+    !isBlock(node) || kept++ < blocks ? [node] : definitions(node),
+  );
+};
+
+/**
+ * How many top-level blocks `MarkdownView` shows for `source`: paragraphs,
+ * headings, lists, quotes, code blocks, rules and HTML shown as text, each
+ * as one; link reference definitions count as none. With `maxBlocks`, more
+ * blocks than that means the excerpt leaves text out. It parses `source`
+ * as the view does, synchronously.
+ */
+export function countMarkdownBlocks(source: string): number {
+  const root: MarkdownNode = parseMarkdown(source);
+  return root.children?.filter(isBlock).length ?? 0;
 }
 
 const remarkPlugins = [strikethrough, typedBreaks];
@@ -158,16 +205,31 @@ const elements: Partial<Components> = {
  * Embedded HTML shows as its text and images as their description, so
  * displaying text from a Pod neither runs nor fetches anything. It renders
  * in the first paint, without loading anything first. It parses again only
- * for a new source or heading level, not when its parent renders again.
+ * for a new source, heading level or `maxBlocks`, not when its parent
+ * renders again.
  */
 export const MarkdownView = memo(function MarkdownView({
   source,
   headingLevel = 3,
+  maxBlocks,
   className,
 }: MarkdownViewProps) {
   const components = useMemo(
     () => ({ ...elements, ...headings(headingLevel) }),
     [headingLevel],
+  );
+  // At least one block, a fraction counted down; `Infinity` (or `NaN`)
+  // shows everything, as no limit does.
+  const blocks =
+    maxBlocks === undefined || !(maxBlocks < Infinity)
+      ? undefined
+      : Math.max(1, Math.floor(maxBlocks));
+  const plugins = useMemo(
+    () =>
+      blocks === undefined
+        ? remarkPlugins
+        : [excerpt(blocks), ...remarkPlugins],
+    [blocks],
   );
   return (
     <div
@@ -177,7 +239,7 @@ export const MarkdownView = memo(function MarkdownView({
         className,
       )}
     >
-      <Markdown components={components} remarkPlugins={remarkPlugins}>
+      <Markdown components={components} remarkPlugins={plugins}>
         {source}
       </Markdown>
     </div>

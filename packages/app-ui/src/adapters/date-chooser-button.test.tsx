@@ -89,3 +89,18 @@ it('applies a preset of its DateChoice and closes', () => {
   expect(onChange).toHaveBeenCalledExactlyOnceWith('2026-11-20');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('names its trigger a dialog popup (#469)', () => {
+  render(
+    <SdkLocaleProvider locale="en-GB" timeZone="Europe/Berlin">
+      <DateChooser label="Start" value={null} onChange={() => {}} optional />
+    </SdkLocaleProvider>,
+  );
+  // As a popup trigger the kit Button keeps still while pressed; the gate's
+  // date-chooser-still-while-pressed checks the geometry.
+  expect(
+    screen
+      .getByRole('button', { name: /^Start: / })
+      .getAttribute('aria-haspopup'),
+  ).toBe('dialog');
+});
