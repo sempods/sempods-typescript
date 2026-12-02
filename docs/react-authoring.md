@@ -191,6 +191,7 @@ The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
 | [Write rows of several Pods](#rows-of-several-connected-pods)                     | `useContextUpdate`, `useContextEditor` with `connection` (React)           | The connection each row was read from                                        |
 | [Read arbitrary resources](#read-arbitrary-resources)                             | `useLoad` (React)                                                          | A `ViewRead`; `key` for its inputs                                           |
 | [Read each connection's Pod](#reads-per-connection)                               | `usePodLoad(pod, read)` + `LoadNotice` (React)                             | A `runtime.bindPod(id)` handle per connection; one component each            |
+| [Many keyed reads at once](#many-keyed-reads-at-once)                             | `usePodLoads` (React)                                                      | The keys shown now; `(pod, key, signal) => read`; `priority`, `keep`         |
 | [Demo or test without a Pod](local-testing.md#demo-modes-and-tests-without-a-pod) | `createMemoryPod` (testing), `usePodLoad(pod, read)` (React)               | A `query` over the app's own store; no provider needed                       |
 | [Custom connection controls](#custom-layouts-without-appaccess)                   | `useApp`, `useAppState`, `useConnections` (React)                          | Guarded actions only                                                         |
 
@@ -596,9 +597,14 @@ supplies save, delete, discard and comparison controls around your inputs.
   so an app frame keeps that space as its last box rather than as
   `padding-bottom`; otherwise the row stops short of the edge. Content after
   the editor, or an outcome notice after the row, keeps that space below
-  itself. The frame scrolls a focused field clear of one row of actions. Below
-  20rem high (a phone in landscape with its keyboard) the row scrolls with the
-  content, so it never covers the focused field.
+  itself. The frame scrolls a focused field clear of one row of actions. A
+  message that appears while the editor shows scrolls into view, smoothly
+  unless the person prefers reduced motion, and the focus stays where it is:
+  each save or delete outcome with a notice (such as "not saved", or a
+  non-quiet "Saved"), a review (whole, or from its top where it is taller than
+  the frame) and a problem. Typing during a review or comparing again does
+  not scroll. Below 20rem high (a phone in landscape with its keyboard) the
+  row scrolls with the content, so it never covers the focused field.
 - The app controller owns the editor, not the component: hiding the screen
   (`<Activity mode="hidden">`) or mounting it again keeps its draft, a pending
   save with its outcome, an open review and its leave guard, and the same
@@ -1344,6 +1350,33 @@ function Resource({ iri }: { readonly iri: string }) {
 - Bodies: [JSON-LD reads](../packages/client-sdk/README.md#json-ld-read-bodies)
   and [Pod SELECT terms](../packages/client-sdk/README.md#reading-across-the-pod).
 
+#### Refresh on return
+
+`useList` reads again when the tab becomes visible; a custom read through
+`useLoad` or `usePodLoad` does so only when the app asks. A page that stays
+open for hours, such as a feed others publish to, can revalidate on return
+with the [foreground refresh recipe](../examples/todo/recipes/foreground-refresh.tsx):
+
+```tsx
+const feed = useLoad(readFeed, { retain: true, retry: { transient: 1 } });
+useForegroundRefresh(feed, { interval: 5 * 60_000 });
+```
+
+- It reads again when the tab becomes visible, when the browser restores the
+  page from its back/forward cache, and every `interval` while the page is
+  visible; a hidden tab sends nothing. The interval is the app's choice.
+- It uses the loader's own `reload`: with `retain` the data stays on screen
+  and a failed refresh keeps it beside its notice; `retry` repeats a transient
+  failure first. A new target's `reload` is used from then on; unmount
+  cleans up.
+- Returns that overlap read once, and a running read is not restarted.
+- It refreshes ready data and transient failures, never a refusal, which
+  waits for the person's retry or a grant change. For several loads, pass
+  the recipe's `useOnReturn` a callback that reloads each one whose state is
+  `refreshable`.
+- Comparing records, scheduling and announcing new content (for example with
+  `useNotice`) stay in the app.
+
 ### Reads per connection
 
 To show one resource as each connection's Pod sees it, pass that connection's
@@ -1458,6 +1491,44 @@ otherwise `previous` when present:
 "Nothing could be searched" means at least one source, and every source is
 `failed`. No sources, or only `loading`, `cancelled` or `unavailable` ones, is
 not a failure. A `ready` source with no hits is a successful empty answer.
+
+### Many keyed reads at once
+
+Some screens show many reads of one kind that come and go, such as one
+`COUNT` per chosen filter value. `usePodLoads(keys, read, options)` keeps one
+loader per key, with the rules of `usePodLoad`; the explicit form
+`usePodLoads(pod, keys, read, options)` takes a handle, as `usePodLoad(pod, …)`
+does, and needs no provider. `keys` are the keys the screen shows now:
+
+```tsx
+// countPeople(pod, restriction, signal) is your COUNT query.
+const counts = usePodLoads(
+  restrictions,
+  (pod, restriction, signal) => countPeople(pod, restriction, signal),
+  { priority: 'current', retain: true, retry: { transient: 1 } },
+);
+// counts.state(key), counts.data(key); counts.reload(key) for a retry button.
+```
+
+- A key that leaves `keys` is not aborted: cancelling would not stop the
+  Pod's work, and toggling a filter back would start it again. Its read goes
+  on at normal priority, in place, and its result is kept; when the key
+  returns, it shows its last state at once without reading again.
+- `keep` (default 50) bounds the settled keys no longer shown; the ones shown
+  longest ago go first. `keep` never drops a running read, so it aborts
+  nothing. A dropped key is `undefined` and reads again when it returns.
+- Changed grants refresh the shown keys (ready ones, and failed ones once, as
+  `usePodLoad`) and drop the others, also while they run, since their
+  results belong to the old grants. Lost read access withdraws the shown keys
+  (`unavailable`) and drops the others; when it is back, only the shown keys
+  read. A new handle starts every key fresh, and unmount stops them all.
+- `state(key)` is `loading` at least for a shown key, the last state for a
+  kept one and `undefined` for any other. `reload(key)` reads one key;
+  `reload()` reads every shown key whose read is not running, refused ones
+  included, so call it from a button, not a timer. There is no `cancel`.
+- A read that needs another's result, such as counts that need each space's
+  readers, is two hooks: the app passes the first one's data into the
+  second's keys or read.
 
 ## Part 4: Customizing
 

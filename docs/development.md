@@ -141,9 +141,12 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     confirmations, on Close and in the heading menu and date chooser; Close
     then Cancel (question on top, centred, Tab kept); focus trap with the page
     behind inert; focus restored to the opener; Save after a cancelled close;
-    closing the dialog, a menu and the date chooser right after opening;
-    1280 → 375 → 1280px with a draft; Back and
-    Forward, and Back with a dirty draft, staying and discarding;
+    closing the dialog, a menu and the date chooser right after opening; the
+    date chooser's trigger still while pressed, so a slow press places the
+    popover as a quick click does (#469); 1280 → 375 → 1280px with a draft;
+    Back and Forward, and Back with a dirty draft, staying and discarding
+    (a ResizeObserver loop there reports the last observed elements and the
+    popover's geometry with its page error);
   - the compact `Dialog` around an SDK editor: Close, then Cancel or Escape in
     the SDK's question, and Cancel in its delete question, keep the dialog
     and the draft; a press beside it asks, and discarding closes it unsaved;
@@ -199,7 +202,11 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     Chromium only): its divider meets the heading's edges, its actions start
     and end with the fields, it sits on the dialog's surface at its bottom
     edge above the bottom inset and covers the content while it scrolls, and
-    below 320px high it scrolls with the content (#428);
+    below 320px high it scrolls with the content (#428); on the phone and at
+    740 × 360, a save the Pod refuses or answers with a conflict while the
+    fields are scrolled to the top brings its notice, or the review from its
+    top, into view clear of the footer, without moving the focus to it
+    (#471);
   - the calendar-date roundtrip with the SDK's `date` field in
     Europe/Berlin, UTC+14 and UTC−11: stored `xsd:date` after Apply and Save,
     nothing written after a cancelled chooser or edit, a zoned `xsd:dateTime`

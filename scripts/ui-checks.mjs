@@ -46,6 +46,57 @@ function addressOf(page) {
 const tabKey = (engine) =>
   engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
 
+/**
+ * Page script for the gate (#469): records the last ResizeObserver callbacks
+ * (observed element and size, by time) and, when the browser reports a
+ * ResizeObserver loop, keeps them with the trigger's and the open popover's
+ * geometry at that moment, so the page error says which observer looped.
+ */
+function resizeLoopProbe() {
+  const describe = (el) =>
+    el.tagName.toLowerCase() +
+    (el.dataset?.slot ? `[${el.dataset.slot}]` : '') +
+    (el.getAttribute('role') ? `{${el.getAttribute('role')}}` : '') +
+    (el.dataset?.placement ? `@${el.dataset.placement}` : '');
+  const recent = [];
+  window.__sempodsResizeLoops = [];
+  const Native = window.ResizeObserver;
+  if (!Native) return;
+  window.ResizeObserver = class extends Native {
+    constructor(callback) {
+      super((entries, observer) => {
+        recent.push(
+          `${performance.now().toFixed(1)} ` +
+            entries
+              .map(
+                (e) =>
+                  `${describe(e.target)} ${e.contentRect.width.toFixed(1)}x${e.contentRect.height.toFixed(1)}`,
+              )
+              .join(', '),
+        );
+        if (recent.length > 16) recent.shift();
+        callback.call(observer, entries, observer);
+      });
+    }
+  };
+  window.addEventListener('error', (event) => {
+    if (!/ResizeObserver loop/.test(event.message)) return;
+    // What an overlay's position reads: its trigger and its own limits.
+    const trigger = document
+      .querySelector('[aria-expanded=true]')
+      ?.getBoundingClientRect();
+    const popover = document.querySelector('[data-slot=popover-content]');
+    const box = popover?.getBoundingClientRect();
+    window.__sempodsResizeLoops.push(
+      `at ${performance.now().toFixed(1)}; trigger ${trigger ? trigger.top.toFixed(3) : '-'}; popover ${popover?.getAttribute('style') ?? '-'} rect ${box ? [box.top, box.height].map((n) => n.toFixed(1)).join('/') : '-'} scroll ${popover ? `${popover.scrollHeight}/${popover.clientHeight}` : '-'}; last callbacks: ${recent.join(' | ')}`,
+    );
+  });
+}
+
+/** The ResizeObserver loops the probe kept on this page. */
+const resizeLoops = (page) =>
+  page.evaluate(() => window.__sempodsResizeLoops ?? []).catch(() => []);
+
 async function newPage(browser, options = {}) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -385,6 +436,53 @@ const gateChecks = {
       ...s,
     };
   },
+  // The date chooser's trigger keeps still while pressed, so a slow press
+  // places the popover as a quick click does. Placed against the pressed
+  // shift, the height-limited popover was a pixel off and corrected itself
+  // inside its ResizeObserver callback: a loop WebKit reports (#469).
+  'date-chooser-still-while-pressed': async (c, page) => {
+    await c.open();
+    const trigger = page.getByRole('button', { name: /^Start considering:/ });
+    const gap = () =>
+      page.evaluate(() => {
+        const t = [...document.querySelectorAll('button')]
+          .find((b) =>
+            /^Start considering:/.test(b.getAttribute('aria-label') ?? ''),
+          )
+          .getBoundingClientRect();
+        const p = document
+          .querySelector('[data-slot=popover-content]')
+          .getBoundingClientRect();
+        return p.top >= t.bottom ? p.top - t.bottom : t.top - p.bottom;
+      });
+    const close = async () => {
+      await page.keyboard.press('Escape');
+      await hidden(page.getByRole('grid'));
+      await settle(page);
+    };
+    await trigger.click();
+    await page.getByRole('grid').waitFor();
+    await settle(page);
+    const quick = await gap();
+    await close();
+    const rest = await trigger.boundingBox();
+    await page.mouse.move(rest.x + 20, rest.y + rest.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(250);
+    const held = await trigger.boundingBox();
+    await page.mouse.up();
+    await page.getByRole('grid').waitFor();
+    await settle(page);
+    const slow = await gap();
+    await close();
+    return {
+      pass: Math.abs(held.y - rest.y) < 0.1 && Math.abs(slow - quick) < 0.5,
+      rest: rest.y,
+      held: held.y,
+      quick,
+      slow,
+    };
+  },
   // Escape in the SDK delete question closes only that question.
   'escape-delete-confirm': async (c, page) => {
     await c.open();
@@ -563,6 +661,7 @@ const gateChecks = {
 async function gate({ browser, origin, engine }) {
   const tab = tabKey(engine);
   const { context, page, errors } = await newPage(browser);
+  await page.addInitScript(resizeLoopProbe);
   await signIn(page, origin);
   const c = {
     tab,
@@ -589,6 +688,8 @@ async function gate({ browser, origin, engine }) {
     await page.locator('.zen-title').waitFor();
     await fetch(origin + '/__reset');
     results.push(await attemptOn(errors, id, () => run(c, page)));
+    for (const loop of await resizeLoops(page))
+      errors.push(`${id}: ResizeObserver loop context: ${loop}`);
   }
   results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
   await context.close();
@@ -3944,6 +4045,105 @@ async function screenFooter({ browser, origin, engine }) {
       ...m,
     };
   };
+  // A save pressed while the fields are scrolled to the top (#471). A
+  // refused one: its "not saved" notice follows the sticky footer, below the
+  // visible part. A conflict: the review above the footer, at the end of
+  // the fields. Each scrolls into view whole, or from its top where it is
+  // taller, clear of the footer and the heading, without taking the focus.
+  const answers = {
+    refused: {
+      status: 400,
+      message: '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]',
+    },
+    conflict: {
+      status: 412,
+      message: '[data-sempods-ui="editor"] > section[aria-label]',
+    },
+  };
+  for (const [answer, { status, message }] of Object.entries(answers))
+    for (const layout of ['phone', 'landscape'])
+      checks[`screen-footer-editor-${answer}-save-${layout}`] = async () => {
+        await measure('editor', layout);
+        const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
+        await page.route('**/_system/resources/**', (route) =>
+          route.request().method() === 'GET'
+            ? route.fallback()
+            : route.fulfill({ status }),
+        );
+        try {
+          await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
+          await dialog.evaluate((host) => {
+            host.children[1].scrollTop = 0;
+          });
+          const save = dialog.getByRole('button', {
+            name: 'Save',
+            exact: true,
+          });
+          await save.click();
+          const shown = dialog.locator(message);
+          await shown.waitFor();
+          const view = () =>
+            shown.evaluate((el, selector) => {
+              const host = el.closest('[role=dialog]');
+              const content = host.children[1];
+              const r = el.getBoundingClientRect();
+              const header = host.children[0].getBoundingClientRect();
+              const box = content.getBoundingClientRect();
+              const footer = host
+                .querySelector(selector)
+                .getBoundingClientRect();
+              // Its first line: a review taller than the frame shows its top.
+              const line = (
+                el.querySelector('[role=alert]') ?? el
+              ).getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                (line.left + line.right) / 2,
+                (line.top + line.bottom) / 2,
+              );
+              const clear = (top, end) =>
+                top >= header.bottom - 0.5 &&
+                (end <= footer.top + 0.5 || top >= footer.bottom - 0.5) &&
+                end <= box.bottom + 0.5;
+              // Whole where it fits beside the footer; otherwise from its top.
+              const fits =
+                r.height <= box.bottom - header.bottom - footer.height;
+              return {
+                top: r.top,
+                bottom: r.bottom,
+                // Where it sits in the fields scrolled to the top.
+                offset: r.top - box.top + content.scrollTop,
+                firstScreen: content.clientHeight,
+                headerBottom: header.bottom,
+                contentBottom: box.bottom,
+                footerTop: footer.top,
+                footerBottom: footer.bottom,
+                fits,
+                shown:
+                  (fits
+                    ? clear(r.top, r.bottom)
+                    : Math.abs(r.top - header.bottom) < 0.5) &&
+                  clear(line.top, line.bottom) &&
+                  !!hit &&
+                  el.contains(hit),
+                focusInMessage: el.contains(document.activeElement),
+              };
+            }, forms.editor.footer);
+          // A smooth scroll takes a few frames.
+          let m = await view();
+          for (let i = 0; i < 50 && !m.shown; i++) {
+            await page.waitForTimeout(100);
+            m = await view();
+          }
+          return {
+            pass:
+              // It started below the first screen of the fields.
+              m.offset > m.firstScreen && m.shown && !m.focusInMessage,
+            ...m,
+          };
+        } finally {
+          await page.unroute('**/_system/resources/**');
+        }
+      };
   const results = [];
   try {
     for (const [id, run] of Object.entries(checks)) {
