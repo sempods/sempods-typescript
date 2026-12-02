@@ -48,9 +48,9 @@ const tabKey = (engine) =>
 
 /**
  * Page script for the gate (#469): records the last ResizeObserver callbacks
- * (observed element, size, frame time) and, when the browser reports a
- * ResizeObserver loop, keeps them with the open popover's geometry, so the
- * page error says which observer looped.
+ * (observed element and size, by time) and, when the browser reports a
+ * ResizeObserver loop, keeps them with the trigger's and the open popover's
+ * geometry at that moment, so the page error says which observer looped.
  */
 function resizeLoopProbe() {
   const describe = (el) =>
@@ -59,22 +59,6 @@ function resizeLoopProbe() {
     (el.getAttribute('role') ? `{${el.getAttribute('role')}}` : '') +
     (el.dataset?.placement ? `@${el.dataset.placement}` : '');
   const recent = [];
-  // What React Aria's overlay position reads: the trigger's box, the
-  // document's scroll and size, the visual viewport, and the popover's
-  // limits.
-  const layout = () => {
-    const trigger = document.querySelector('[aria-expanded=true]');
-    const t = trigger?.getBoundingClientRect();
-    const popover = document.querySelector('[data-slot=popover-content]');
-    const root = document.scrollingElement;
-    const v = window.visualViewport;
-    return [
-      `trigger ${t ? `${t.top.toFixed(3)}+${t.height.toFixed(3)}` : '-'}`,
-      `doc ${root?.scrollTop}/${root?.scrollHeight}/${root?.clientHeight}`,
-      `vv ${v ? `${v.offsetTop.toFixed(2)}+${v.height.toFixed(2)}` : '-'}`,
-      `popover ${popover ? `${popover.style.maxHeight} b${popover.style.bottom} h${popover.getBoundingClientRect().height.toFixed(3)}` : '-'}`,
-    ].join(' ');
-  };
   window.__sempodsResizeLoops = [];
   const Native = window.ResizeObserver;
   if (!Native) return;
@@ -88,22 +72,23 @@ function resizeLoopProbe() {
                 (e) =>
                   `${describe(e.target)} ${e.contentRect.width.toFixed(1)}x${e.contentRect.height.toFixed(1)}`,
               )
-              .join(', ') +
-            ` before ${layout()}`,
+              .join(', '),
         );
-        callback(entries, observer);
-        recent.push(`  after ${layout()}`);
-        while (recent.length > 24) recent.shift();
+        if (recent.length > 16) recent.shift();
+        callback.call(observer, entries, observer);
       });
     }
   };
   window.addEventListener('error', (event) => {
     if (!/ResizeObserver loop/.test(event.message)) return;
+    // What an overlay's position reads: its trigger and its own limits.
+    const trigger = document
+      .querySelector('[aria-expanded=true]')
+      ?.getBoundingClientRect();
     const popover = document.querySelector('[data-slot=popover-content]');
-    const style = popover?.getAttribute('style') ?? '';
     const box = popover?.getBoundingClientRect();
     window.__sempodsResizeLoops.push(
-      `at ${performance.now().toFixed(1)}; popover ${style} rect ${box ? [box.top, box.height].map((n) => n.toFixed(1)).join('/') : '-'} scroll ${popover ? `${popover.scrollHeight}/${popover.clientHeight}` : '-'}; last callbacks: ${recent.join(' | ')}`,
+      `at ${performance.now().toFixed(1)}; trigger ${trigger ? trigger.top.toFixed(3) : '-'}; popover ${popover?.getAttribute('style') ?? '-'} rect ${box ? [box.top, box.height].map((n) => n.toFixed(1)).join('/') : '-'} scroll ${popover ? `${popover.scrollHeight}/${popover.clientHeight}` : '-'}; last callbacks: ${recent.join(' | ')}`,
     );
   });
 }
@@ -449,6 +434,53 @@ const gateChecks = {
         /Start considering/.test(s.focus),
       gridOpen,
       ...s,
+    };
+  },
+  // The date chooser's trigger keeps still while pressed, so a slow press
+  // places the popover as a quick click does. Placed against the pressed
+  // shift, the height-limited popover was a pixel off and corrected itself
+  // inside its ResizeObserver callback: a loop WebKit reports (#469).
+  'date-chooser-still-while-pressed': async (c, page) => {
+    await c.open();
+    const trigger = page.getByRole('button', { name: /^Start considering:/ });
+    const gap = () =>
+      page.evaluate(() => {
+        const t = [...document.querySelectorAll('button')]
+          .find((b) =>
+            /^Start considering:/.test(b.getAttribute('aria-label') ?? ''),
+          )
+          .getBoundingClientRect();
+        const p = document
+          .querySelector('[data-slot=popover-content]')
+          .getBoundingClientRect();
+        return p.top >= t.bottom ? p.top - t.bottom : t.top - p.bottom;
+      });
+    const close = async () => {
+      await page.keyboard.press('Escape');
+      await hidden(page.getByRole('grid'));
+      await settle(page);
+    };
+    await trigger.click();
+    await page.getByRole('grid').waitFor();
+    await settle(page);
+    const quick = await gap();
+    await close();
+    const rest = await trigger.boundingBox();
+    await page.mouse.move(rest.x + 20, rest.y + rest.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(250);
+    const held = await trigger.boundingBox();
+    await page.mouse.up();
+    await page.getByRole('grid').waitFor();
+    await settle(page);
+    const slow = await gap();
+    await close();
+    return {
+      pass: Math.abs(held.y - rest.y) < 0.1 && Math.abs(slow - quick) < 0.5,
+      rest: rest.y,
+      held: held.y,
+      quick,
+      slow,
     };
   },
   // Escape in the SDK delete question closes only that question.

@@ -94,9 +94,15 @@ export function DateChooser({
           setOpen(next);
         }}
       >
+        {/* It opens a dialog; as a popup trigger it also keeps still while
+            pressed (the kit Button's press shift), so React Aria places the
+            popover against where it rests. Placed against a shifted
+            trigger, a height-limited popover was off by a pixel, and its
+            correction inside a ResizeObserver callback looped (#469). */}
         <Button
           variant="outline"
           className="h-11 justify-between text-base font-normal"
+          aria-haspopup="dialog"
           aria-label={`${label}: ${shown}`}
           isDisabled={isDisabled}
         >
