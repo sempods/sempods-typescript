@@ -1978,7 +1978,9 @@ Pod once there are several, as `ContextSwitch` groups them. Its value is the
 chosen source's badge. The kit's `SelectTrigger` keeps one line and clips its
 value: `data-[size=default]:h-auto` lets it grow, and `line-clamp-none` lifts
 the clamp, which also lays the value out as a block instead of a flex row,
-enough for one badge.
+enough for one badge. Its `SelectItem` keeps its text on one line too, and
+the list clips it at the control's width; the `*:first:` classes let a long
+source name wrap there, so names that differ only at the end stay apart.
 
 ```tsx
 // source-select.tsx
@@ -2005,7 +2007,12 @@ export function SaveIn({
 }) {
   const pods = [...new Set(sources.map((s) => s.connectionId))];
   const item = (source: ContextSource) => (
-    <SelectItem key={source.key} id={source.key} textValue={source.text}>
+    <SelectItem
+      key={source.key}
+      id={source.key}
+      textValue={source.text}
+      className="*:first:min-w-0 *:first:shrink *:first:whitespace-normal *:first:wrap-anywhere"
+    >
       {source.text}
     </SelectItem>
   );

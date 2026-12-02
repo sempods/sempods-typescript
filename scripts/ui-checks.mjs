@@ -5567,6 +5567,32 @@ async function sourceBadges({ browser, origin }) {
     const groups = await listbox
       .locator('[data-slot=select-label]')
       .allTextContents();
+    // Every option shows its whole text: a long one wraps inside the list
+    // instead of running past its edge, where the list clips it.
+    const options = await listbox.evaluate((list) => {
+      const edge = list.getBoundingClientRect();
+      return [...list.querySelectorAll('[role=option]')].map((option) => {
+        const text = option.querySelector(':scope > span');
+        const box = text.getBoundingClientRect();
+        const line = Number.parseFloat(getComputedStyle(text).lineHeight);
+        return {
+          text: text.textContent,
+          whole:
+            text.scrollWidth <= text.clientWidth + 1 &&
+            box.left >= edge.left - 1 &&
+            box.right <= edge.right + 1,
+          lines: Math.round(box.height / line),
+        };
+      });
+    });
+    results.push({
+      id: 'source-badges-destination-options',
+      pass:
+        options.length === 4 &&
+        options.every((o) => o.whole) &&
+        options.some((o) => o.text.startsWith(long) && o.lines > 1),
+      options,
+    });
     await listbox
       .getByRole('option', { name: `${long} · ${family}`, exact: true })
       .click();
