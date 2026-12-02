@@ -184,14 +184,22 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     the `SuggestField` gets up to five runs to land there;
   - `ScreenDialog` full screen with safe-area insets, emulated through the
     DevTools protocol in Chromium only (other engines report a skip): Close
-    below a 47px top inset, the last action after scrolling above a 34px
-    bottom inset, heading, Close and fields beside 44px landscape side
-    insets; the ordinary phone padding without insets in every engine, and
+    below a 47px top inset, heading and Close beside 44px landscape side
+    insets (the fields and the last action belong to the footer checks
+    below); the ordinary phone padding without insets in every engine, and
     the centred dialog unmoved by insets; and, in every engine, a keyboard
     opening over a typed draft, as a shrinking viewport: 915px wide from 340
     to 150px high and 375px wide from 700 to 260px, the dialog full screen
     before and after, the field still focused, holding its draft and not
     under the heading, the last action reachable (#314);
+  - the `ScreenDialog` footer of the README's task dialog (a plain SDK
+    `ResourceEditor`) and of its creation form (`ScreenDialogFooter`) at
+    1280px, on a 375 × 360 phone with 47/34px insets, at 740 × 360 with
+    44px side and a 21px bottom inset, and at 740 × 300 (insets emulated in
+    Chromium only): its divider meets the heading's edges, its actions start
+    and end with the fields, it sits on the dialog's surface at its bottom
+    edge above the bottom inset and covers the content while it scrolls, and
+    below 320px high it scrolls with the content (#428);
   - the calendar-date roundtrip with the SDK's `date` field in
     Europe/Berlin, UTC+14 and UTC−11: stored `xsd:date` after Apply and Save,
     nothing written after a cancelled chooser or edit, a zoned `xsd:dateTime`
@@ -393,7 +401,16 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     and under a host without Preflight (#427), the reading view, the
     toolbar and the writer, rich with a long draft and source, keep within
     the field and the field within the dialog, and the focused writer keeps
-    room for its focus ring.
+    room for its focus ring. With `fill` (#439), in a form of fixed height
+    at 1280 and 375px, the field reaches from the title to the footer's gap
+    while empty, reading, writing formatted and writing Markdown, and
+    switching moves neither the field nor the footer; a long rendered text
+    takes the focus and scrolls with Page Down; typing at the end of a long
+    formatted text scrolls the text with the caret in view, while the
+    toolbar and the footer stay, and the link row opens above the text
+    within the field; the Markdown source fills the field and, at 1280px,
+    its preview beside it has the same height and takes the focus to
+    scroll, also once typing makes a short text overflow.
 
   Sizes and contrast are measured with reduced motion, so a zoom or fade that
   headless WebKit on Linux stretches over seconds cannot catch an overlay
@@ -410,6 +427,12 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   and restoring preserved sessions after widening the policy. Also covers
   editor composition, conditional saves, conflicts and an applied write
   whose answer is withheld at the test network boundary (no SDK resend).
+  Mixed SDK versions: a page bundled against the published
+  `@sempods/app-sdk@0.8.0` (the last release that stores a re-authorization
+  with its session as `previous`) shares its records with the packed SDK.
+  An update while at the Pod restores that session with its token, keeps the
+  attempt through a renewal and completes the callback; a rollback renews, drops the pending attempt, and
+  the late callback fails with `attempt` while the session stays.
   A Pod issuing four-second tokens refuses expired ones with and without a
   Bearer challenge; the overview recipe renews expired tokens before dispatch,
   so the Pod never receives one, and a refused renewal ends in a visible
@@ -418,7 +441,8 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
 
 The consumer harness uses npm to install exact SDK tarballs and exact direct test
 versions; normal workspace development uses pinned pnpm. Consumer directories are
-removed after the run. Installing tools may use the registry; runtime fixtures
+removed after the run. Installing tools and the published SDK of the
+mixed-version check may use the registry; runtime fixtures
 and page traffic stay on loopback. Chromium is the automated browser target; see the
 [support matrix](../README.md#supported-environments) for the public support scope. Live Kotlin validation and independent human authoring remain follow-up work.
 The runnable TODO/Node examples and React authoring layer are described in

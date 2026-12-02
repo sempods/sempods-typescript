@@ -17,6 +17,7 @@ it.each([
       'createPod',
       'decodeCatalogue',
       'isContextIri',
+      'isTransientFailure',
       'sdkFailure',
     ],
   ],

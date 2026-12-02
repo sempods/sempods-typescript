@@ -8,7 +8,7 @@
 // against its own Pod and browser instance.
 //
 // Usage: node scripts/test-ui-consumer.mjs [--browsers=chromium,webkit,firefox]
-//        [--only=contexts,contextQualifiers,sourceBadges,gate,roundtrip,interaction,integration,contrast,routing,theme,compact,insets,workspace,search,accessSettings,startup,addPod,checkbox,confirmation,menuDialog,popoverTouch,viewTabs,viewStrip,ghost,solid,editorFooter,dateChoice,rename,deleteIcon,markdown]
+//        [--only=contexts,contextQualifiers,sourceBadges,gate,roundtrip,interaction,integration,contrast,routing,theme,compact,insets,screenFooter,workspace,search,accessSettings,startup,addPod,checkbox,confirmation,menuDialog,popoverTouch,viewTabs,viewStrip,ghost,solid,editorFooter,dateChoice,rename,deleteIcon,markdown]
 //        [--lanes=<suites at once per browser, default 1>]
 //        [--evidence=<directory for JSON results>] [--keep]
 import assert from 'node:assert/strict';
@@ -159,12 +159,13 @@ try {
   );
   const app = join(temp, 'app');
   await cp(join(root, 'tests/ui-browser'), app, { recursive: true });
-  // The installed README's examples: its task dialog, its quick edit, its
-  // workspace, its view links, its view strip, its confirmation, its "Not
-  // today" action, its delete actions, its task notes, its destination
-  // control with sources and its address model are the reference screen's,
-  // so the checks run them as shipped; other TSX examples are only compiled.
-  // Its stylesheet setup is the one the screen uses.
+  // The installed README's examples: its task dialog, its creation form,
+  // its quick edit, its workspace, its view links, its view strip, its
+  // confirmation, its "Not today" action, its delete actions, its task
+  // notes, its destination control with sources and its address model are
+  // the reference screen's, so the checks run them as shipped; other TSX
+  // examples are only compiled. Its stylesheet setup is the one the screen
+  // uses.
   const readme = await readFile(
     join(temp, 'node_modules/@sempods/app-ui/README.md'),
     'utf8',
@@ -182,6 +183,7 @@ try {
   };
   const shipped = [
     await ship('tsx', 'task-dialog.tsx'),
+    await ship('tsx', 'new-task.tsx'),
     await ship('tsx', 'quick-edit.tsx'),
     await ship('tsx', 'workspace.tsx'),
     await ship('tsx', 'view-tabs.tsx'),

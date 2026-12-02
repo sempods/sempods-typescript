@@ -454,3 +454,105 @@ it('names its actions in the provider language, and takes the app’s labels', a
   expect(button('Fett')).toBeTruthy();
   expect(button('Vorschau')).toBeTruthy();
 });
+
+it('fills its height in every presentation only when asked to', () => {
+  const source = '# Plan\n\nBuy **milk**';
+  const { container } = render(<Notes initial={source} />);
+  const field = () =>
+    container.querySelector<HTMLElement>('[data-slot=markdown-field]')!;
+  // Without fill the rendered text is the field's own row, as before.
+  expect(field().className).not.toContain('min-h-48');
+  expect(field().lastElementChild?.getAttribute('data-slot')).toBe(
+    'markdown-view',
+  );
+  cleanup();
+
+  const filled = render(<Notes initial={source} fill />).container;
+  const root = filled.querySelector<HTMLElement>('[data-slot=markdown-field]')!;
+  expect(root.className).toContain('min-h-48');
+  expect(root.className).toContain('grid-rows-[auto_minmax(0,1fr)]');
+  // The rendered text scrolls in the second row.
+  const reader = root.lastElementChild as HTMLElement;
+  expect(reader.style.gridArea).toMatch(/^2 \/ 1/);
+  expect(reader.className).toContain('overflow-y-auto');
+  expect(reader.firstElementChild?.getAttribute('data-slot')).toBe(
+    'markdown-view',
+  );
+  // Writing, the writer takes that cell and may shrink below its text.
+  act(() => fireEvent.click(button('Edit text')));
+  const writer = root.children[1] as HTMLElement;
+  expect(writer.style.gridArea).toMatch(/^2 \/ 1/);
+  expect(writer.style.gridTemplateRows).toMatch(/^minmax\(0(px)?, 1fr\)$/);
+  expect(writer.style.minHeight).toBe('0px');
+});
+
+it('lets the class replace the least height it fills', () => {
+  const { container } = render(<Notes fill className="min-h-60" />);
+  const root = container.querySelector('[data-slot=markdown-field]')!;
+  expect(root.className).toContain('min-h-60');
+  expect(root.className).not.toContain('min-h-48');
+  expect(root.className).toContain('flex-[1_1_0]');
+  expect(root.className).toContain('grid-rows-[auto_minmax(0,1fr)]');
+});
+
+it('scrolls the Markdown source at the height it is given', () => {
+  render(<Notes initial="Some `code`" defaultPresentation="write" fill />);
+  expect(text().className).toMatch(/\bh-full\b/);
+  expect(text().className).toMatch(/\bresize-none\b/);
+  expect(text().className).toMatch(/\bfield-sizing-fixed\b/);
+  expect(text().className).not.toMatch(/\bmin-h-40\b/);
+});
+
+it('takes the focus for rendered text only while it has more to scroll', () => {
+  const scroll = vi
+    .spyOn(Element.prototype, 'scrollHeight', 'get')
+    .mockReturnValue(0);
+  try {
+    const first = render(<Notes initial="Short" fill />);
+    expect(screen.queryByRole('region', { name: 'Notes' })).toBeNull();
+    expect(
+      first.container
+        .querySelector('[data-slot=markdown-field]')!
+        .lastElementChild!.hasAttribute('tabindex'),
+    ).toBe(false);
+    cleanup();
+    scroll.mockReturnValue(500);
+    render(<Notes initial="Long" fill />);
+    const region = screen.getByRole('region', { name: 'Notes' });
+    expect(region.tabIndex).toBe(0);
+    expect(region.textContent).toBe('Long');
+  } finally {
+    scroll.mockRestore();
+  }
+});
+
+it('takes the focus for the preview beside the source only while it scrolls', () => {
+  const width = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue({ width: 800 } as DOMRect);
+  const scroll = vi
+    .spyOn(Element.prototype, 'scrollHeight', 'get')
+    .mockReturnValue(500);
+  try {
+    render(<Notes initial="Some `x`" defaultPresentation="write" fill />);
+    const preview = screen.getByRole('region', { name: 'Preview' });
+    expect(preview.tabIndex).toBe(0);
+    expect(preview.className).toContain('overflow-y-auto');
+    cleanup();
+    // Filling, with nothing more to scroll: no stop for the keyboard.
+    scroll.mockReturnValue(0);
+    render(<Notes initial="Some `x`" defaultPresentation="write" fill />);
+    expect(
+      screen.getByRole('region', { name: 'Preview' }).hasAttribute('tabindex'),
+    ).toBe(false);
+    cleanup();
+    scroll.mockReturnValue(500);
+    render(<Notes initial="Some `x`" defaultPresentation="write" />);
+    expect(
+      screen.getByRole('region', { name: 'Preview' }).hasAttribute('tabindex'),
+    ).toBe(false);
+  } finally {
+    scroll.mockRestore();
+    width.mockRestore();
+  }
+});
