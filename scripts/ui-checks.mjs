@@ -5571,6 +5571,273 @@ async function contextQualifiers({ browser, origin }) {
 }
 
 /**
+ * SourceBadge in its four placements (#425), at 375px with a long Context
+ * label and, once a second Pod is connected, a long Pod name: under a row's
+ * title, in details, directly in a flex row of a grouped confirmation and as
+ * the value of the README's destination control, which groups the writable
+ * Contexts by Pod and saves in the one chosen. With one Pod a badge names
+ * the Context only, with two every badge adds its Pod. In light and dark the
+ * badges wrap inside the screen without sideways scroll, keep their row's
+ * count on screen, stay whole inside the control, keep their text's
+ * contrast, paint two tints that differ from each other and from the page,
+ * and are passive (no role, not focusable). In forced colours the tint gives
+ * way to the page's colour while text and border stay.
+ */
+async function sourceBadges({ browser, origin }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 375, height: 812 },
+  });
+  const long =
+    'Gemeinsame Einkaufsliste für das Ferienhaus am See mit allen Gästen';
+  const family = 'Familie Mustermann-Schmidt aus der Gartenstraße';
+  await page.route('**/_system/contexts/*', (route) => {
+    const iri = route.request().url();
+    return route.fulfill({
+      json: {
+        '@id': iri,
+        '@type': ['http://www.w3.org/ns/sparql-service-description#NamedGraph'],
+        'http://www.w3.org/ns/sparql-service-description#name': [
+          { '@id': iri },
+        ],
+        'https://schema.sempods.org/public': [{ '@value': false }],
+        'http://www.w3.org/2000/01/rdf-schema#label': [
+          { '@value': iri.endsWith('/work') ? long : 'Haushalt' },
+        ],
+      },
+    });
+  });
+  const valueBadge = page.locator(
+    '[data-slot=select-trigger] [data-slot=source-badge]',
+  );
+  const measure = () =>
+    page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const paint = canvas.getContext('2d', { willReadFrequently: true });
+      // A colour as the browser paints it, whatever syntax it computes to.
+      const painted = (css) => {
+        paint.clearRect(0, 0, 1, 1);
+        paint.fillStyle = css;
+        paint.fillRect(0, 0, 1, 1);
+        return [...paint.getImageData(0, 0, 1, 1).data].join(',');
+      };
+      const all = [
+        ...document.querySelectorAll('main [data-slot=source-badge]'),
+      ];
+      const tinted = all.filter((b) => b.hasAttribute('data-tint'));
+      const rows = document.querySelectorAll('[aria-label=Rows] li').length;
+      const trigger = document.querySelector('[data-slot=select-trigger]');
+      const inTrigger = trigger?.querySelector('[data-slot=source-badge]');
+      const box = (el) => el.getBoundingClientRect();
+      const style = (el) => getComputedStyle(el);
+      const line = (b) => parseFloat(style(b).lineHeight);
+      return {
+        // Each Context in a row and in the confirmation, plus the details
+        // and the control's value.
+        count: tinted.length,
+        expected: rows * 2 + 2,
+        inside: tinted.every(
+          (b) => box(b).left >= 0 && box(b).right <= innerWidth,
+        ),
+        counts: [...document.querySelectorAll('[data-count]')].every(
+          (c) => box(c).right <= innerWidth,
+        ),
+        scroll: document.documentElement.scrollWidth - innerWidth,
+        wrapped: tinted.every(
+          (b) => b.textContent.length < 40 || box(b).height > line(b) * 1.5,
+        ),
+        texts: tinted.map((b) => b.textContent),
+        control: inTrigger
+          ? {
+              whole:
+                box(inTrigger).top >= box(trigger).top &&
+                box(inTrigger).bottom <= box(trigger).bottom &&
+                box(inTrigger).right <= box(trigger).right,
+              badge: box(inTrigger).toJSON(),
+              trigger: box(trigger).toJSON(),
+            }
+          : null,
+        passive: all.every(
+          (b) =>
+            !b.hasAttribute('role') &&
+            !b.hasAttribute('tabindex') &&
+            b.tabIndex === -1,
+        ),
+        placeholder: all.find((b) => !b.hasAttribute('data-tint'))?.textContent,
+        tints: [...new Set(tinted.map((b) => b.dataset.tint))],
+        // The rows' badges by Pod: each Pod's Contexts paint apart.
+        podsApart: Object.values(
+          Object.groupBy(
+            [...document.querySelectorAll('[aria-label=Rows] li')],
+            (li) => li.dataset.connection,
+          ),
+        ).every((lis) => {
+          const own = lis.map((li) =>
+            painted(
+              style(li.querySelector('[data-slot=source-badge]'))
+                .backgroundColor,
+            ),
+          );
+          return new Set(own).size === own.length;
+        }),
+        backgrounds: tinted.map((b) => painted(style(b).backgroundColor)),
+        page: painted(style(document.body).backgroundColor),
+        text: tinted.map((b) => painted(style(b).color)),
+        pageText: painted(style(document.body).color),
+        borders: tinted.map((b) => [
+          style(b).borderTopStyle,
+          parseFloat(style(b).borderTopWidth),
+        ]),
+      };
+    });
+  const results = [];
+  try {
+    await signIn(page, origin, '/?screen=contexts&part=sources&lang=de', {
+      choose: false,
+    });
+    await valueBadge.getByText(long, { exact: true }).waitFor();
+    const one = await measure();
+    // One Pod: the Context's label alone, on every badge.
+    results.push({
+      id: 'source-badges-one-pod',
+      pass:
+        one.count === one.expected &&
+        one.count > 0 &&
+        one.texts.every((t) => t === long || t === 'Haushalt'),
+      texts: one.texts,
+    });
+    await page.getByRole('button', { name: 'Connect second Pod' }).click();
+    await page
+      .locator('main [data-slot=source-badge]')
+      .getByText(`${long} · ${family}`, { exact: true })
+      .first()
+      .waitFor();
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme, forcedColors: 'none' });
+      await settle(page);
+      const measured = await measure();
+      await page.addScriptTag({ content: contrastScript });
+      // Each tinted badge in view in turn, so every one is measured.
+      const tinted = page.locator('main [data-slot=source-badge][data-tint]');
+      const contrast = [];
+      for (let i = 0; i < (await tinted.count()); i++) {
+        await tinted.nth(i).scrollIntoViewIfNeeded();
+        contrast.push(
+          await tinted.nth(i).evaluate((b) => window.uiContrast(b)),
+        );
+      }
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const failing = contrast.flat().filter((r) => !r.pass);
+      results.push({
+        id: `source-badges-${scheme}`,
+        pass:
+          measured.count === measured.expected &&
+          // Two Pods: every badge adds its Pod.
+          measured.texts.every(
+            (t) => t.endsWith(' · Privat') || t.endsWith(` · ${family}`),
+          ) &&
+          measured.inside &&
+          measured.counts &&
+          measured.scroll <= 0 &&
+          measured.wrapped &&
+          measured.control?.whole === true &&
+          measured.passive &&
+          measured.placeholder === '…' &&
+          measured.backgrounds.every((bg) => bg !== measured.page) &&
+          // Each tint index paints its own colour; Contexts of one Pod differ.
+          new Set(measured.backgrounds).size === measured.tints.length &&
+          measured.podsApart,
+        measured,
+      });
+      results.push({
+        id: `source-badges-contrast-${scheme}`,
+        // Every tinted badge's text was measured, and none falls short.
+        pass:
+          contrast.length === measured.count &&
+          contrast.every((r) => r.length > 0) &&
+          failing.length === 0,
+        measured: contrast.map((r) => r.length),
+        failing,
+      });
+    }
+    // The destination control groups by Pod and saves in the chosen one.
+    await page.locator('[data-slot=select-trigger]').click();
+    const listbox = page.getByRole('listbox');
+    await listbox.waitFor();
+    const groups = await listbox
+      .locator('[data-slot=select-label]')
+      .allTextContents();
+    // Every option shows its whole text: a long one wraps inside the list
+    // instead of running past its edge, where the list clips it.
+    const options = await listbox.evaluate((list) => {
+      const edge = list.getBoundingClientRect();
+      return [...list.querySelectorAll('[role=option]')].map((option) => {
+        const text = option.querySelector(':scope > span');
+        const box = text.getBoundingClientRect();
+        const line = Number.parseFloat(getComputedStyle(text).lineHeight);
+        return {
+          text: text.textContent,
+          whole:
+            text.scrollWidth <= text.clientWidth + 1 &&
+            box.left >= edge.left - 1 &&
+            box.right <= edge.right + 1,
+          lines: Math.round(box.height / line),
+        };
+      });
+    });
+    results.push({
+      id: 'source-badges-destination-options',
+      pass:
+        options.length === 4 &&
+        options.every((o) => o.whole) &&
+        options.some((o) => o.text.startsWith(long) && o.lines > 1),
+      options,
+    });
+    await listbox
+      .getByRole('option', { name: `${long} · ${family}`, exact: true })
+      .click();
+    await hidden(listbox);
+    const chosen = await valueBadge.textContent();
+    results.push({
+      id: 'source-badges-destination',
+      pass:
+        groups.length === 2 &&
+        groups.includes('Privat') &&
+        groups.includes(family) &&
+        chosen === `${long} · ${family}`,
+      groups,
+      chosen,
+    });
+    await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
+    await settle(page);
+    const forced = await measure();
+    results.push({
+      id: 'source-badges-forced-colors',
+      pass:
+        forced.count === forced.expected &&
+        forced.count > 0 &&
+        // The page's colour, or none where an engine only matches the query.
+        forced.backgrounds.every(
+          (bg) => bg === forced.page || bg.endsWith(',0'),
+        ) &&
+        forced.text.every((c) => c === forced.pageText) &&
+        forced.borders.every(([kind, width]) => kind === 'solid' && width >= 1),
+      forced,
+    });
+    await page.emulateMedia({ colorScheme: null, forcedColors: null });
+  } catch (error) {
+    results.push({
+      id: 'source-badges-journey',
+      pass: false,
+      error: String(error),
+    });
+  }
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+  await context.close();
+  return results;
+}
+
+/**
  * The app's settings in the access gate (#282): a corner button opens them
  * above the gate, which stays open; language and appearance change in place;
  * Escape closes only the settings, also on repeated presses; on a phone they
@@ -7836,6 +8103,7 @@ async function dateChoice({ browser, origin, engine }) {
 export const suites = {
   contexts,
   contextQualifiers,
+  sourceBadges,
   gate,
   roundtrip,
   interaction,

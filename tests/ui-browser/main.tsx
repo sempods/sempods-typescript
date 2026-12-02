@@ -63,17 +63,19 @@
 // DateChooser, a Select and a SuggestField (#452).
 // With `?screen=solid`, the page is filled primary controls on curved edges
 // beside the variants that keep their surface inside the border (#440).
+// With `?screen=contexts&part=sources`, the page is SourceBadge in its four
+// placements after sign-in, the last in the README's destination control,
+// source-select.tsx (#425).
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
 // the creation form, new-task.tsx, the quick edit, quick-edit.tsx, the
 // workspace, workspace.tsx, the view links, view-tabs.tsx, the view strip,
 // view-strip.tsx, the confirmation, confirm-dialog.tsx, the renamed rows,
-// rename-row.tsx, the "Not today"
-// action, not-today.tsx, the delete actions, delete-actions.tsx, and the
-// address model, places.ts, are the package
-// README's examples, which
-// the test writes next to this file as they are shipped; the package's
-// router moves between the places.
+// rename-row.tsx, the "Not today" action, not-today.tsx, the delete actions,
+// delete-actions.tsx, the destination control, source-select.tsx, and the
+// address model, places.ts, are the package README's examples, which the
+// test writes next to this file as they are shipped; the package's router
+// moves between the places.
 import {
   StrictMode,
   useEffect,
@@ -134,6 +136,7 @@ import { ConfirmDialog } from './confirm-dialog';
 import { DeleteActions } from './delete-actions';
 import './index.css';
 import { ContextSwitchGate } from './context-switch';
+import { SourcesGate } from './sources';
 import { MenuConfirmGate } from './menu-confirm';
 import { NoticesGate } from './notices';
 import { ShoppingList } from './rename-row';
@@ -457,7 +460,11 @@ function App() {
       {...(longLabels ? { messages: longLabels } : {})}
     >
       {contextSwitch ? (
-        <ContextSwitchGate />
+        contextSettings.get('part') === 'sources' ? (
+          <SourcesGate />
+        ) : (
+          <ContextSwitchGate />
+        )
       ) : search ? (
         <SearchGate />
       ) : checkboxes ? (

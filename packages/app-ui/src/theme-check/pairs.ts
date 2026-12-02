@@ -55,6 +55,10 @@ export const themePairs: readonly ThemePair[] = [
   // A ghost link to the shown place (`aria-current="page"`).
   pair('current link text', 'foreground', 'muted'),
   pair('selected day', 'primary-foreground', 'primary'),
+  // SourceBadge's text on each tint (ContextSource.tint).
+  ...[0, 1, 2, 3, 4, 5, 6, 7].map((n) =>
+    pair('source text on tint ' + n, 'foreground', 'source-tint-' + n),
+  ),
   pair('destructive action', 'destructive', 'destructive-tint', {
     backdrops: surfaces,
   }),

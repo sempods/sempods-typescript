@@ -242,6 +242,18 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     pressed and focused controls; the List state measures the filter chips,
     the Tabs state both view links. Each of these loads its own state, so four
     signed-in pages measure them side by side;
+  - `SourceBadge` (#425) on `?screen=contexts&part=sources` after sign-in,
+    with a long Context label at 375px: under a row's title, in details,
+    directly in a flex row of a grouped confirmation beside its count and in
+    the README's destination control (`source-select.tsx`). With one Pod a
+    badge names the Context; after a second Pod with a long name connects,
+    every badge adds its Pod. In light and dark every badge wraps inside the
+    screen without sideways scroll, keeps its count on screen, stays whole
+    inside the control and keeps its text's contrast, measured badge by
+    badge in view; painted tints differ from the page and between the
+    Contexts of one Pod, and no badge has a role or takes the focus. The
+    control groups its Contexts by Pod and saves in one of the second Pod.
+    In forced colours the tint gives way while text and border stay;
   - the routing matrix of the template's routing spike (#114), 29 checks with
     the package's router: a resource link, one with a named source Context and
     an invalid legacy link keep their address through sign-in; direct entry,

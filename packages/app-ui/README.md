@@ -133,6 +133,7 @@ system's light or dark mode:
 | `input`                             | Boundaries of fields and outlined controls; keep 3:1          |
 | `ring`                              | The focus outline; keep 3:1                                   |
 | `radius`                            | Corner radius; the scale `rounded-sm` … `rounded-4xl` follows |
+| `source-tint-0` … `source-tint-7`   | `SourceBadge`'s tints; by default mixed into `background`     |
 
 Text pairs need 4.5:1, icons, field boundaries and focus 3:1, in both modes.
 
@@ -195,6 +196,14 @@ the page, a card or a popover.
 | all      | muted-foreground            | popover                | background                | rest  | 4.5           |
 | all      | foreground                  | muted                  | background                | rest  | 4.5           |
 | all      | primary-foreground          | primary                | background                | rest  | 4.5           |
+| all      | foreground                  | source-tint-0          | background                | rest  | 4.5           |
+| all      | foreground                  | source-tint-1          | background                | rest  | 4.5           |
+| all      | foreground                  | source-tint-2          | background                | rest  | 4.5           |
+| all      | foreground                  | source-tint-3          | background                | rest  | 4.5           |
+| all      | foreground                  | source-tint-4          | background                | rest  | 4.5           |
+| all      | foreground                  | source-tint-5          | background                | rest  | 4.5           |
+| all      | foreground                  | source-tint-6          | background                | rest  | 4.5           |
+| all      | foreground                  | source-tint-7          | background                | rest  | 4.5           |
 | all      | destructive                 | destructive-tint       | background, card, popover | rest  | 4.5           |
 | all      | destructive                 | destructive-hover      | background, card, popover | hover | 4.5           |
 | all      | input                       | background             | background                | rest  | 3             |
@@ -833,6 +842,36 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   Apps supply domain words and content, not a second catalogue, guard or
   generic recovery UI. `AppAccess` keeps access management and its own focus
   target. No global Button or menu padding changes are needed.
+
+- **`SourceBadge`**: names where a row comes from in a view that combines
+  Contexts or Pods. Pass `source` from app-sdk's `useContextSources().of(row)`
+  ([naming a row's source](https://github.com/sempods/sempods-typescript/blob/v0.9.0/docs/react-authoring.md#naming-a-rows-source)).
+  Call the hook once per screen, with the same `podNames` as `ContextSwitch`.
+  It leaves `AppAccess` its own Context chooser, so mount `ContextSwitch`
+  only where the app works in a selected Context.
+
+  The text is `source.text` and is the identity: the Context's label in one
+  Pod ("Tasks · work"), and its Pod's label on every badge once a second Pod
+  is connected ("Tasks · work · Alice"). The badge is the kit's outline
+  `Badge`, but long names wrap instead of being cut at 375px. A quiet tint
+  from `source.tint` (the properties `--source-tint-0` to `--source-tint-7`
+  in `styles.css`, eight hues mixed into the page colour) only decorates it.
+  The theme check verifies foreground text on each tint, and an app's
+  `theme.css` may set its own. In forced colours the browser drops the tint
+  and keeps the text and border. The badge is passive: a `<span>` without a
+  role, not focusable and without actions; put those on the row or control
+  around it. While `source` is `null` (its Pod has not listed the Context)
+  it renders nothing, or `placeholder` when given.
+
+  Use the same badge in four places:
+
+  1. under the row's title;
+  2. in its details, as the value of a "Saved in" term;
+  3. in a grouped confirmation, beside each area with its count;
+  4. as the selected value of a labelled destination control ("Save in").
+
+  The [destination control](#a-destination-control-with-sources) shows how
+  the fourth one wraps.
 
 - **`HeaderMenu`**: a round 44px icon button (`icon="menu"` or `"more"`) with a
   menu of actions, separators (`null`) and groups of checked choices
@@ -1930,6 +1969,95 @@ The adapters' texts ("Menu", "No date", "Apply", "Remove date", the
 suggestion field's announcements) follow the SDK provider's language
 (English or German); the menu's and the date chooser's can be passed as
 props.
+
+### A destination control with sources
+
+A "Save in" control in a combined view offers the writable Contexts
+(`sources.choices.filter((s) => s.writable && s.selectable)`), grouped by
+Pod once there are several, as `ContextSwitch` groups them. Its value is the
+chosen source's badge. The kit's `SelectTrigger` keeps one line and clips its
+value: `data-[size=default]:h-auto` lets it grow, and `line-clamp-none` lifts
+the clamp, which also lays the value out as a block instead of a flex row,
+enough for one badge. Its `SelectItem` keeps its text on one line too, and
+the list clips it at the control's width; the `*:first:` classes let a long
+source name wrap there, so names that differ only at the end stay apart.
+
+```tsx
+// source-select.tsx
+import type { ContextSource } from '@sempods/app-sdk/react';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+  SourceBadge,
+} from '@sempods/app-ui';
+
+export function SaveIn({
+  sources,
+  value,
+  onChange,
+}: {
+  readonly sources: readonly ContextSource[];
+  readonly value: string | null;
+  readonly onChange: (key: string) => void;
+}) {
+  const pods = [...new Set(sources.map((s) => s.connectionId))];
+  const item = (source: ContextSource) => (
+    <SelectItem
+      key={source.key}
+      id={source.key}
+      textValue={source.text}
+      className="*:first:min-w-0 *:first:shrink *:first:whitespace-normal *:first:wrap-anywhere"
+    >
+      {source.text}
+    </SelectItem>
+  );
+  return (
+    <Select
+      aria-label="Save in"
+      placeholder="Choose where to save"
+      value={value}
+      onChange={(key) => {
+        if (key !== null) onChange(String(key));
+      }}
+    >
+      <SelectTrigger className="whitespace-normal data-[size=default]:h-auto *:data-[slot=select-value]:line-clamp-none">
+        <SelectValue>
+          {({ isPlaceholder, defaultChildren }) =>
+            isPlaceholder ? (
+              defaultChildren
+            ) : (
+              <SourceBadge
+                source={sources.find((s) => s.key === value) ?? null}
+              />
+            )
+          }
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {pods.length > 1
+          ? pods.map((pod) => {
+              const own = sources.filter((s) => s.connectionId === pod);
+              return (
+                <SelectGroup key={pod}>
+                  <SelectLabel>{own[0]?.podLabel}</SelectLabel>
+                  {own.map(item)}
+                </SelectGroup>
+              );
+            })
+          : sources.map(item)}
+      </SelectContent>
+    </Select>
+  );
+}
+```
+
+`aria-label` names the control. Where the app shows a visible label, connect
+it with `aria-labelledby` instead.
 
 ## Markdown text
 
