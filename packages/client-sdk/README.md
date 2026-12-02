@@ -683,7 +683,12 @@ orDateTime: true })` owns one value that is either a day or a zoned
 - A real conflict becomes review `changed-on-pod`; a lost answer becomes review
   `unconfirmed` (`desiredObserved` is not proof). Nothing is ever resent:
   `continueFromCurrent()` keeps the draft on the compared version, `discard()`
-  takes it.
+  takes it. For a `fields()` editor, continuing keeps only the fields the
+  person changed and takes the compared values for the rest; `review.edited`
+  names the kept fields, following edits made during review. It is absent
+  when continuing keeps the whole draft (other definitions, no base after a
+  read loss, or an absent compared version), so a comparison can show what the
+  next save would write.
 - Failed snapshot updates/deletions and creations expose `problem: EditProblem`
   alongside `reason === problem.kind`: refusals retain their 401/403 status,
   mapping failures their predicate, and SDK failures their structured code.

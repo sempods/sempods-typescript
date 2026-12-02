@@ -211,9 +211,9 @@ export function parseSessionRecord(
         config.redirectUri,
         config.development,
       );
-      // SDK 0.6 to 0.9 kept a re-authorized session as `previous` of its
-      // attempt: read as that session with the attempt pending, which the
-      // next write stores.
+      // SDK 0.6 to 0.8 and 0.9.0 up to dev.3 kept a re-authorized session
+      // as `previous` of its attempt: read as that session with the attempt
+      // pending, which the next write stores.
       parsed =
         value.previous === undefined
           ? {

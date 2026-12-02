@@ -959,6 +959,7 @@ describe('resource editor scenarios', () => {
       mine: { title: 'Mine', done: false },
       current: { title: 'Buy milk', done: false },
       desiredObserved: false,
+      edited: ['title'],
     });
     await editor.refresh();
     expect(editor.state.review).toMatchObject({ desiredObserved: false });
@@ -1130,11 +1131,124 @@ describe('resource editor scenarios', () => {
       return real();
     });
     expect(await editor.save()).toEqual({ kind: 'review' });
+    // The draft shows the rebased `done: true` against `false` on the Pod, but
+    // only `title` is kept (#437).
+    expect(editor.state.draft).toEqual({ title: 'Mine', done: true });
+    expect(editor.state.review).toMatchObject({
+      current: { done: false },
+      edited: ['title'],
+    });
     editor.continueFromCurrent();
     expect(editor.state.draft).toEqual({ title: 'Mine', done: false });
     expect(await editor.save()).toEqual({ kind: 'saved' });
     expect(task.read(pod.body()!)).toEqual({ title: 'Mine', done: false });
     expect(pod.count('patch')).toBe(3);
+  });
+
+  it('names the fields continueFromCurrent keeps, following the live draft (#437)', async () => {
+    const pod = memoryPod();
+    const editor = await opened(createResourceEditor(pod.source, TASK, task));
+    editor.change({ title: 'Mine', done: false });
+    pod.write({ [NAME]: [{ '@value': 'Theirs', '@language': 'en' }] });
+    expect(await editor.save()).toEqual({ kind: 'review' });
+    expect(editor.state.review).toMatchObject({
+      kind: 'changed-on-pod',
+      current: { title: 'Theirs', done: false },
+      edited: ['title'],
+    });
+    // Unchanged evidence keeps the same review object.
+    const before = editor.state.review;
+    editor.change({ title: 'Mine, newer' });
+    expect(editor.state.review).toBe(before);
+    // An edit made during review is kept too, in definition order.
+    editor.change({ done: true });
+    expect(editor.state.review?.edited).toEqual(['title', 'done']);
+    expect(Object.isFrozen(editor.state.review?.edited)).toBe(true);
+    // Back to the base value: continuing takes the compared value instead.
+    editor.change({ done: false });
+    expect(editor.state.review?.edited).toEqual(['title']);
+    editor.continueFromCurrent();
+    expect(editor.state).toMatchObject({
+      phase: 'ready',
+      review: null,
+      draft: { title: 'Mine, newer', done: false },
+    });
+  });
+
+  it('reports no edited fields when continuing keeps the whole draft (#437)', async () => {
+    // A definition not created by fields(): the whole draft is kept.
+    const pod = memoryPod();
+    const copy = await opened(
+      createResourceEditor(pod.source, TASK, { ...task }),
+    );
+    copy.change({ title: 'Mine', done: false });
+    pod.write({ [STATUS]: [{ '@id': DONE }] });
+    expect(await copy.save()).toEqual({ kind: 'review' });
+    expect(copy.state.review).toMatchObject({ current: { done: true } });
+    expect(copy.state.review).not.toHaveProperty('edited');
+    copy.continueFromCurrent();
+    expect(copy.state.draft).toEqual({ title: 'Mine', done: false });
+
+    // No base after read loss: a fields() draft is kept whole as well.
+    const lostPod = memoryPod();
+    const editor = await opened(
+      createResourceEditor(lostPod.source, TASK, task),
+    );
+    lostPod.once('patch', async (real) => {
+      await real();
+      return lost;
+    });
+    editor.change({ title: 'Mine', done: false });
+    expect(await editor.save()).toEqual({ kind: 'review' });
+    expect(editor.state.review).toMatchObject({
+      kind: 'unconfirmed',
+      edited: ['title'],
+    });
+    editor.setAccess({ read: false, write: false });
+    expect(editor.state.review).not.toHaveProperty('edited');
+    lostPod.write({ [STATUS]: [{ '@id': DONE }] });
+    editor.setAccess({ read: true, write: true });
+    await editor.refresh();
+    expect(editor.state.review).toMatchObject({ current: { done: true } });
+    expect(editor.state.review).not.toHaveProperty('edited');
+    editor.continueFromCurrent();
+    expect(editor.state.draft).toEqual({ title: 'Mine', done: false });
+
+    // An absent compared version: continuing keeps the whole draft, blocked.
+    const gonePod = memoryPod();
+    const gone = await opened(createResourceEditor(gonePod.source, TASK, task));
+    gone.change({ title: 'Mine' });
+    gonePod.write({ [STATUS]: [{ '@id': DONE }] });
+    // The rebase read and the comparison read both find no resource.
+    gonePod.once('get', async () => ({ kind: 'not-found' }));
+    gonePod.once('get', async () => ({ kind: 'not-found' }));
+    expect(await gone.save()).toEqual({ kind: 'review' });
+    expect(gone.state.review).toMatchObject({ current: null });
+    expect(gone.state.review).not.toHaveProperty('edited');
+    gone.continueFromCurrent();
+    expect(gone.state).toMatchObject({
+      phase: 'blocked',
+      draft: { title: 'Mine', done: false },
+    });
+  });
+
+  it('names the kept fields of a removal that met a change (#437)', async () => {
+    const pod = memoryPod();
+    const editor = await opened(createResourceEditor(pod.source, TASK, task));
+    pod.write({ [STATUS]: [{ '@id': DONE }] });
+    expect(await editor.remove()).toEqual({ kind: 'review' });
+    expect(editor.state.review).toMatchObject({
+      intent: 'remove',
+      current: { done: true },
+      edited: [],
+    });
+    editor.change({ title: 'Mine' });
+    expect(editor.state.review?.edited).toEqual(['title']);
+    editor.continueFromCurrent();
+    expect(editor.state).toMatchObject({
+      phase: 'ready',
+      draft: { title: 'Mine', done: true },
+    });
   });
 
   it('R3: a subscriber reacting to the rebase can still stop the retry', async () => {

@@ -29,6 +29,10 @@ client-sdk's `edit` entry, whose classification of stored dates the `date`
 field and the formatters share, and is released with them; app-sdk and
 client-sdk never depend on it and stay free of a UI framework. Apps own their
 palette, screens and copy, and take anything else from React Aria directly.
+The kit shapes SDK surfaces only through app-sdk's public hooks: the theme
+tokens, and the host frame (`data-sempods-frame` with `--sempods-frame-*`)
+whose footer a plain `ResourceEditor` becomes (#428). It never uses SDK class
+names or markup.
 
 _Why:_ a UI kit copied into every app drifts apart, and an update cannot reach
 a customised copy. The kit's correctness depends on SDK behaviour (Escape
@@ -498,6 +502,26 @@ without them: in the one session store, forgetting, `rememberPods` and tab
 sharing stay one mechanism, and SDKs without that record kind leave it
 untouched. The analysis is in
 [#240](https://github.com/sempods/sempods-typescript/issues/240#issuecomment-6751445738).
+
+## A memory Pod beside the runtime, without an RDF engine
+
+`@sempods/app-sdk/testing` offers `createMemoryPod`: a `BoundPod` for demo
+modes and tests that answers from the app's own store. It is the client's
+`createPod` over an in-memory `fetch`, bound by the same internal read
+function as the runtime's `bindPod` (cancellation, invalidation, revision,
+`podReadLimit` admission and `priority`), with controls for grant changes,
+lost access and retirement. The app passes one function that answers a query
+in the Pod's wire format (SPARQL JSON results, JSON-LD), or a `Response`. The
+package takes no RDF engine, not even as an optional peer. The explicit-handle
+form of `usePodLoad` needs no provider, so a demo renders real components
+without a runtime. Context views, writes and Find stay out of it.
+
+_Why:_ apps built their demos by casting a stand-in to `BoundPod`, which hid
+the parts the loaders need and broke silently when `BoundPod` grew (#435).
+Sharing the read function and the client's decoding keeps the memory Pod in
+step by construction. A WASM engine as a peer would be the package's first
+heavy optional dependency, while apps already choose their own store
+(Oxigraph's browser or Node build, n3); the adapter is three lines.
 
 ## Not implemented yet
 

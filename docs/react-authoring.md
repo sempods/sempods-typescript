@@ -156,40 +156,42 @@ Disable edits by operation eligibility; `<AccessNotice only="write" />` beside
 ### API at a glance
 
 The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
-**React** = `@sempods/app-sdk/react`, **edit** = `@sempods/client-sdk/edit`.
+**React** = `@sempods/app-sdk/react`, **edit** = `@sempods/client-sdk/edit`,
+**testing** = `@sempods/app-sdk/testing`.
 
-| Task                                                                    | Hook or component (entry)                                                  | What to pass                                                                 |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| [Start the browser session](#runtime-and-provider)                      | `createBrowserRuntime` (app)                                               | Identity, optional `preset`/`allowedPods`; one stable runtime outside render |
-| [Bind the UI](#runtime-and-provider)                                    | `SempodsProvider`, `TargetScreen` (React)                                  | The runtime; your screen inside `TargetScreen`                               |
-| [Sign-in, Context choice, recovery](#appaccess-props)                   | `AppAccess` (React)                                                        | `appName`; a host button sets `open`                                         |
-| [Place access prompts yourself](#access-prompts-and-your-own-placement) | `AccessGate`, `ContextAccess`, `AccessPrompts`, `useAccessPrompts` (React) | `AppAccess only="management"` for management                                 |
-| [App-wide notices](#app-wide-notices)                                   | `Notices`, `useNotice`, `useNotices` (React)                               | A stable `key`, localized `text`; render `<Notices />` once                  |
-| [Startup screen and splash](#startup-screen-and-static-splash)          | `AppStartup`, `useAppState().starting` (React)                             | `appName`, `icon`; match the static HTML splash to it                        |
-| [App settings before sign-in](#app-settings-before-sign-in)             | `AppAccess`, `AccessGate` (React)                                          | `settings={{ label, content }}` with the app's own controls                  |
-| [Describe your data](#field-definitions)                                | `fields`, `text`, `flag`, `iri`, `dateTime`, `date` (edit)                 | Type and predicate IRIs, explicit text language, `trim: true` for text       |
-| [Show a list](#lists-uselist-and-loadnotice)                            | `useList`, `LoadNotice` (React)                                            | The definition; render `list.data?.items` and `<LoadNotice {...list} />`     |
-| [Add an item](#creating-usecreation)                                    | `useCreation` (React)                                                      | `{ initial, collection }`; inputs to `canEdit`, submit to `canCreate`        |
-| [Update or delete a row](#updating-and-deleting-rows-usefieldupdate)    | `useFieldUpdate`, `RemoveButton`, `UnresolvedNotices` (React)              | One hook per list; `const row = mutate.for(item)` per row                    |
-| [Rename one value in a row](#renaming-one-value-in-a-row)               | `useFieldUpdate` (React), `InlineTextEdit` (app-ui)                        | `row.update(change)`, the app's draft, `pending` and `readOnly`              |
-| [Edit one item in a form](#editing-a-form-useresourceeditor)            | `useResourceEditor`, `ResourceEditor` (React)                              | Selected IRI and definition; inputs calling `change`; `onClose` in place     |
-| [Explain an outcome](#notices-updatenotice)                             | `UpdateNotice` (React)                                                     | `{...creation.notice}` or `{...row.notice}`; `quiet` when the row confirms   |
-| [Open another item](#selection-useselection)                            | `useSelection` (React)                                                     | Guarded `select(iri)`; `select(null)` closes                                 |
-| [Translate the app's texts](#app-texts-usemessages)                     | `useMessages` (React)                                                      | One `{ en, de }` catalogue outside components                                |
-| [Switch between Contexts](#apps-that-switch-contexts)                   | `useContexts` (React)                                                      | Mount outside `TargetScreen`                                                 |
-| [Switch across Pods](#one-chooser-across-pods)                          | `usePodContexts` (React)                                                   | Optional `podNames`; `select({ connectionId, contextIri })`                  |
-| [Share more Contexts with the app](#changing-what-the-app-may-access)   | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
-| [Add another Pod while signed in](#adding-another-pod-while-signed-in)  | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
-| [Create in another Context](#creating-in-an-explicit-context)           | `useCreation` with `context` (React), `bindCreation` (app)                 | The Context IRI; one hook per Context                                        |
-| [Read across the Pod](#pod-overviews-with-contexts-on-demand)           | `usePodLoad` (React)                                                       | `pod.sparql.select`/`construct`; provider `contextSelection="on-demand"`     |
-| [Search across Pods](#search-across-pods)                               | `usePodLoad` with `runtime.bindPod(id)` (React)                            | `pod.find(text)`; one source per connection                                  |
-| [One type across Contexts](#pod-overviews-with-contexts-on-demand)      | `usePodList` + `LoadNotice` (React)                                        | A `fields()` definition with a `type`                                        |
-| [One-click overview rows](#one-click-overview-rows)                     | `useContextUpdate` (React)                                                 | The same definition as `usePodList`                                          |
-| [Edit a Pod-overview row](#editing-an-overview-row)                     | `useContextEditor`, `ResourceEditor` (React)                               | The row's subject and `GRAPH` Context                                        |
-| [Write rows of several Pods](#rows-of-several-connected-pods)           | `useContextUpdate`, `useContextEditor` with `connection` (React)           | The connection each row was read from                                        |
-| [Read arbitrary resources](#read-arbitrary-resources)                   | `useLoad` (React)                                                          | A `ViewRead`; `key` for its inputs                                           |
-| [Read each connection's Pod](#reads-per-connection)                     | `usePodLoad(pod, read)` + `LoadNotice` (React)                             | A `runtime.bindPod(id)` handle per connection; one component each            |
-| [Custom connection controls](#custom-layouts-without-appaccess)         | `useApp`, `useAppState`, `useConnections` (React)                          | Guarded actions only                                                         |
+| Task                                                                              | Hook or component (entry)                                                  | What to pass                                                                 |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [Start the browser session](#runtime-and-provider)                                | `createBrowserRuntime` (app)                                               | Identity, optional `preset`/`allowedPods`; one stable runtime outside render |
+| [Bind the UI](#runtime-and-provider)                                              | `SempodsProvider`, `TargetScreen` (React)                                  | The runtime; your screen inside `TargetScreen`                               |
+| [Sign-in, Context choice, recovery](#appaccess-props)                             | `AppAccess` (React)                                                        | `appName`; a host button sets `open`                                         |
+| [Place access prompts yourself](#access-prompts-and-your-own-placement)           | `AccessGate`, `ContextAccess`, `AccessPrompts`, `useAccessPrompts` (React) | `AppAccess only="management"` for management                                 |
+| [App-wide notices](#app-wide-notices)                                             | `Notices`, `useNotice`, `useNotices` (React)                               | A stable `key`, localized `text`; render `<Notices />` once                  |
+| [Startup screen and splash](#startup-screen-and-static-splash)                    | `AppStartup`, `useAppState().starting` (React)                             | `appName`, `icon`; match the static HTML splash to it                        |
+| [App settings before sign-in](#app-settings-before-sign-in)                       | `AppAccess`, `AccessGate` (React)                                          | `settings={{ label, content }}` with the app's own controls                  |
+| [Describe your data](#field-definitions)                                          | `fields`, `text`, `flag`, `iri`, `dateTime`, `date` (edit)                 | Type and predicate IRIs, explicit text language, `trim: true` for text       |
+| [Show a list](#lists-uselist-and-loadnotice)                                      | `useList`, `LoadNotice` (React)                                            | The definition; render `list.data?.items` and `<LoadNotice {...list} />`     |
+| [Add an item](#creating-usecreation)                                              | `useCreation` (React)                                                      | `{ initial, collection }`; inputs to `canEdit`, submit to `canCreate`        |
+| [Update or delete a row](#updating-and-deleting-rows-usefieldupdate)              | `useFieldUpdate`, `RemoveButton`, `UnresolvedNotices` (React)              | One hook per list; `const row = mutate.for(item)` per row                    |
+| [Rename one value in a row](#renaming-one-value-in-a-row)                         | `useFieldUpdate` (React), `InlineTextEdit` (app-ui)                        | `row.update(change)`, the app's draft, `pending` and `readOnly`              |
+| [Edit one item in a form](#editing-a-form-useresourceeditor)                      | `useResourceEditor`, `ResourceEditor` (React)                              | Selected IRI and definition; inputs calling `change`; `onClose` in place     |
+| [Explain an outcome](#notices-updatenotice)                                       | `UpdateNotice` (React)                                                     | `{...creation.notice}` or `{...row.notice}`; `quiet` when the row confirms   |
+| [Open another item](#selection-useselection)                                      | `useSelection` (React)                                                     | Guarded `select(iri)`; `select(null)` closes                                 |
+| [Translate the app's texts](#app-texts-usemessages)                               | `useMessages` (React)                                                      | One `{ en, de }` catalogue outside components                                |
+| [Switch between Contexts](#apps-that-switch-contexts)                             | `useContexts` (React)                                                      | Mount outside `TargetScreen`                                                 |
+| [Switch across Pods](#one-chooser-across-pods)                                    | `usePodContexts` (React)                                                   | Optional `podNames`; `select({ connectionId, contextIri })`                  |
+| [Share more Contexts with the app](#changing-what-the-app-may-access)             | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
+| [Add another Pod while signed in](#adding-another-pod-while-signed-in)            | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
+| [Create in another Context](#creating-in-an-explicit-context)                     | `useCreation` with `context` (React), `bindCreation` (app)                 | The Context IRI; one hook per Context                                        |
+| [Read across the Pod](#pod-overviews-with-contexts-on-demand)                     | `usePodLoad` (React)                                                       | `pod.sparql.select`/`construct`; provider `contextSelection="on-demand"`     |
+| [Search across Pods](#search-across-pods)                                         | `usePodLoad` with `runtime.bindPod(id)` (React)                            | `pod.find(text)`; one source per connection                                  |
+| [One type across Contexts](#pod-overviews-with-contexts-on-demand)                | `usePodList` + `LoadNotice` (React)                                        | A `fields()` definition with a `type`                                        |
+| [One-click overview rows](#one-click-overview-rows)                               | `useContextUpdate` (React)                                                 | The same definition as `usePodList`                                          |
+| [Edit a Pod-overview row](#editing-an-overview-row)                               | `useContextEditor`, `ResourceEditor` (React)                               | The row's subject and `GRAPH` Context                                        |
+| [Write rows of several Pods](#rows-of-several-connected-pods)                     | `useContextUpdate`, `useContextEditor` with `connection` (React)           | The connection each row was read from                                        |
+| [Read arbitrary resources](#read-arbitrary-resources)                             | `useLoad` (React)                                                          | A `ViewRead`; `key` for its inputs                                           |
+| [Read each connection's Pod](#reads-per-connection)                               | `usePodLoad(pod, read)` + `LoadNotice` (React)                             | A `runtime.bindPod(id)` handle per connection; one component each            |
+| [Demo or test without a Pod](local-testing.md#demo-modes-and-tests-without-a-pod) | `createMemoryPod` (testing), `usePodLoad(pod, read)` (React)               | A `query` over the app's own store; no provider needed                       |
+| [Custom connection controls](#custom-layouts-without-appaccess)                   | `useApp`, `useAppState`, `useConnections` (React)                          | Guarded actions only                                                         |
 
 ### Field definitions
 
@@ -580,6 +582,22 @@ supplies save, delete, discard and comparison controls around your inputs.
   6px gap below a label text but no trailing margin, and the actions start 24px
   below the last field, also after an app-owned control. Lay out a richer form
   in one app grid as the fieldset's child; no SDK margin reaches into it.
+- In a host frame, `'plain'` actions are the frame's footer. A frame is an
+  element with `data-sempods-frame`, such as app-ui's `ScreenDialog` content.
+  It states its padding in `--sempods-frame-left`, `--sempods-frame-right` and
+  `--sempods-frame-bottom`, safe-area insets included, and its surface in
+  `--sempods-frame-bg`. Each token defaults to `0px`, or to `--sempods-bg` for
+  the surface. The row stays a fixed row at the frame's bottom edge while the
+  content scrolls. Its divider (`--sempods-line`) spans the frame's padding to
+  both edges, and its actions are inset by that padding again, so they line
+  up with the fields. Make the editor the frame's one plain editor and its last
+  content, spanning its width. The row then covers the frame's bottom space,
+  so an app frame keeps that space as its last box rather than as
+  `padding-bottom`; otherwise the row stops short of the edge. Content after
+  the editor, or an outcome notice after the row, keeps that space below
+  itself. The frame scrolls a focused field clear of one row of actions. Below
+  20rem high (a phone in landscape with its keyboard) the row scrolls with the
+  content, so it never covers the focused field.
 - The app controller owns the editor, not the component: hiding the screen
   (`<Activity mode="hidden">`) or mounting it again keeps its draft, a pending
   save with its outcome, an open review and its leave guard, and the same
@@ -1375,6 +1393,10 @@ function Source(props: {
   ([bounded Pod reads](browser-runtime.md#bounded-pod-reads)).
   [Resource cards](resource-cards.md) is a complete recipe for this: cards
   with pictures from every reading connection.
+- The explicit form needs no `SempodsProvider`, unlike the active-Pod form:
+  a demo or a test can pass a memory Pod from `@sempods/app-sdk/testing`
+  without a runtime ([demo modes and tests](local-testing.md#demo-modes-and-tests-without-a-pod)).
+  Without a provider, `null` is `unavailable`.
 
 #### Search across Pods
 
@@ -2091,7 +2113,8 @@ handles, scopes and the specification rules behind them.
 focus, wrapping comparisons; no stylesheet import or UI framework. The app's
 own header, rows and controls stay unstyled. `ResourceEditor` styles its fields
 and actions; in place it is a quiet tinted card, or unframed with
-`presentation="plain"`. `RemoveButton` brings its own
+`presentation="plain"`, whose actions become the footer of a host frame
+([editing a form](#editing-a-form-useresourceeditor)). `RemoveButton` brings its own
 icon look. Notices and editors are transparent; `AppAccess` keeps its themed
 background.
 

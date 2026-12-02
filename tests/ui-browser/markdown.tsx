@@ -42,9 +42,12 @@ const LONG = Array.from(
  * sign-in: a reading view of `SAMPLE`, and a form with a title and the
  * notes as a `MarkdownField`, followed by a button. `notes=empty` starts the
  * notes empty, `notes=short` with “Buy milk”, `notes=marks` with marks between letters, `notes=boundary` with bold next to a space, `notes=linebreak` with a link over two lines, `notes=long` with a long draft, `write` in the write
- * presentation. The draft and the number of changes the field reported are
+ * presentation. `notes=longsource` is the long draft with HTML and
+ * `notes=code` a short text with code, both written as Markdown. The draft and the number of changes the field reported are
  * on the page. With `dialog`, an open dialog holds the reading view and the
- * field, without the title (#427). With `part=editor`, after sign-in, the README's
+ * field, without the title (#427). With `fill`, a form of fixed height
+ * holds the title, the field with `fill` and a footer, and nothing else
+ * (#439). With `part=editor`, after sign-in, the README's
  * `task-notes.tsx` edits the fixture's plumber task in its source Context.
  */
 export function MarkdownGate({
@@ -52,11 +55,13 @@ export function MarkdownGate({
   notes,
   write,
   dialog,
+  fill,
 }: {
   readonly part: string | null;
   readonly notes: string | null;
   readonly write: boolean;
   readonly dialog: boolean;
+  readonly fill: boolean;
 }) {
   if (part === 'editor')
     return (
@@ -71,17 +76,21 @@ export function MarkdownGate({
         </TargetScreen>
       </main>
     );
-  return <MarkdownForm notes={notes} write={write} dialog={dialog} />;
+  return (
+    <MarkdownForm notes={notes} write={write} dialog={dialog} fill={fill} />
+  );
 }
 
 function MarkdownForm({
   notes,
   write,
   dialog,
+  fill,
 }: {
   readonly notes: string | null;
   readonly write: boolean;
   readonly dialog: boolean;
+  readonly fill: boolean;
 }) {
   const [title, setTitle] = useState('Call the plumber');
   const [value, setValue] = useState(
@@ -93,6 +102,8 @@ function MarkdownForm({
         boundary: 'Keep **(optional)** items',
         linebreak: '[First\\\nSecond](https://example.org)',
         long: LONG,
+        longsource: LONG + '\n\n<b>html</b>',
+        code: 'Some `code`',
       })[notes ?? ''] ?? SAMPLE,
   );
   const [changes, setChanges] = useState(0);
@@ -101,6 +112,7 @@ function MarkdownForm({
       label="Notes"
       value={value}
       defaultPresentation={write ? 'write' : 'read'}
+      fill={fill}
       onChange={(source) => {
         setChanges((n) => n + 1);
         setValue(source);
@@ -110,6 +122,26 @@ function MarkdownForm({
   const output = (
     <output data-draft={JSON.stringify(value)} data-changes={changes} />
   );
+  if (fill)
+    return (
+      <main className="gate-main">
+        <form
+          aria-label="Fill"
+          className="flex h-[min(36rem,calc(100dvh-2rem))] flex-col gap-4"
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <label className="grid gap-1.5">
+            Title
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
+          {field}
+          <footer className="flex justify-end">
+            <button type="button">Save</button>
+          </footer>
+        </form>
+        {output}
+      </main>
+    );
   if (dialog)
     return (
       <main className="gate-main">
