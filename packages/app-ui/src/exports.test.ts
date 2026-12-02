@@ -69,6 +69,7 @@ it('exports the adapters, the router and the shadcn/ui components', async () => 
     'PopoverTrigger',
     'RangeCalendar',
     'ScreenDialog',
+    'ScreenDialogFooter',
     'Select',
     'SelectContent',
     'SelectEmpty',
@@ -100,6 +101,7 @@ it('exports the Markdown view and field from their own entry', async () => {
   expect(Object.keys(await import('./markdown/index.js')).sort()).toEqual([
     'MarkdownField',
     'MarkdownView',
+    'countMarkdownBlocks',
   ]);
 });
 

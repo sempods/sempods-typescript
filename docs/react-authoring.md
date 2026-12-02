@@ -583,6 +583,22 @@ supplies save, delete, discard and comparison controls around your inputs.
   6px gap below a label text but no trailing margin, and the actions start 24px
   below the last field, also after an app-owned control. Lay out a richer form
   in one app grid as the fieldset's child; no SDK margin reaches into it.
+- In a host frame, `'plain'` actions are the frame's footer. A frame is an
+  element with `data-sempods-frame`, such as app-ui's `ScreenDialog` content.
+  It states its padding in `--sempods-frame-left`, `--sempods-frame-right` and
+  `--sempods-frame-bottom`, safe-area insets included, and its surface in
+  `--sempods-frame-bg`. Each token defaults to `0px`, or to `--sempods-bg` for
+  the surface. The row stays a fixed row at the frame's bottom edge while the
+  content scrolls. Its divider (`--sempods-line`) spans the frame's padding to
+  both edges, and its actions are inset by that padding again, so they line
+  up with the fields. Make the editor the frame's one plain editor and its last
+  content, spanning its width. The row then covers the frame's bottom space,
+  so an app frame keeps that space as its last box rather than as
+  `padding-bottom`; otherwise the row stops short of the edge. Content after
+  the editor, or an outcome notice after the row, keeps that space below
+  itself. The frame scrolls a focused field clear of one row of actions. Below
+  20rem high (a phone in landscape with its keyboard) the row scrolls with the
+  content, so it never covers the focused field.
 - The app controller owns the editor, not the component: hiding the screen
   (`<Activity mode="hidden">`) or mounting it again keeps its draft, a pending
   save with its outcome, an open review and its leave guard, and the same
@@ -2109,7 +2125,8 @@ handles, scopes and the specification rules behind them.
 focus, wrapping comparisons; no stylesheet import or UI framework. The app's
 own header, rows and controls stay unstyled. `ResourceEditor` styles its fields
 and actions; in place it is a quiet tinted card, or unframed with
-`presentation="plain"`. `RemoveButton` brings its own
+`presentation="plain"`, whose actions become the footer of a host frame
+([editing a form](#editing-a-form-useresourceeditor)). `RemoveButton` brings its own
 icon look. Notices and editors are transparent; `AppAccess` keeps its themed
 background.
 

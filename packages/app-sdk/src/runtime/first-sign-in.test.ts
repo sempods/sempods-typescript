@@ -622,7 +622,7 @@ it('rejects silent without a default Pod or a did:web identity, before any I/O',
   );
 });
 
-it('recognizes the answer to a silent sign-in an SDK 0.9 tab started', async () => {
+it('recognizes the answer to a silent sign-in an SDK 0.9.0-dev.3 tab started', async () => {
   const f = silent();
   await f.runtime.initialize();
   const state = new URL(f.navigate.mock.calls.at(-1)![0]).searchParams.get(

@@ -1,8 +1,9 @@
 // The UI gate's reference screen, ported from the template's spike #120: a
 // Focus-like Zen view with its actions in a group and a List view with
 // filter chips, switched from a header menu (View submenu with checked
-// choices), a routed task dialog holding an SDK
-// ResourceEditor, its "Not today" action address, a creation address and
+// choices), a routed task dialog holding a plain SDK
+// ResourceEditor, its "Not today" action address, a creation address with
+// the app's own form (both with the dialog's footer, #428) and
 // explicit not-found pages, a calendar-date chooser inside the editor fields.
 // With `?dialog=compact`, a task address opens the compact quick edit
 // instead of the task dialog. With `?workspace`, the screen is the README's
@@ -64,9 +65,10 @@
 // beside the variants that keep their surface inside the border (#440).
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
-// the quick edit, quick-edit.tsx, the workspace, workspace.tsx, the view
-// links, view-tabs.tsx, the view strip, view-strip.tsx, the confirmation,
-// confirm-dialog.tsx, the renamed rows, rename-row.tsx, the "Not today"
+// the creation form, new-task.tsx, the quick edit, quick-edit.tsx, the
+// workspace, workspace.tsx, the view links, view-tabs.tsx, the view strip,
+// view-strip.tsx, the confirmation, confirm-dialog.tsx, the renamed rows,
+// rename-row.tsx, the "Not today"
 // action, not-today.tsx, the delete actions, delete-actions.tsx, and the
 // address model, places.ts, are the package
 // README's examples, which
@@ -123,6 +125,7 @@ import { places, type Place } from './places';
 import { checkTheme, readTheme } from '@sempods/app-ui/theme-check';
 import { TaskDialog, taskFields } from './task-dialog';
 import { QuickEdit } from './quick-edit';
+import { NewTaskDialog } from './new-task';
 import { Workspace } from './workspace';
 import { WorkspaceNotices } from './workspace-notices';
 import { ViewTabs } from './view-tabs';
@@ -154,8 +157,6 @@ const texts = {
     previous: 'Previous task',
     next: 'Next task',
     emptyZen: 'Enjoy your day.',
-    newTask: 'New task',
-    newTaskText: 'A new task would be written here.',
     notFound: 'Not found',
     invalid: 'This task link is not valid.',
     unknown: 'This address does not lead anywhere in Focus.',
@@ -181,8 +182,6 @@ const texts = {
     previous: 'Vorherige Aufgabe',
     next: 'Nächste Aufgabe',
     emptyZen: 'Genieß deinen Tag.',
-    newTask: 'Neue Aufgabe',
-    newTaskText: 'Hier entstünde eine neue Aufgabe.',
     notFound: 'Nicht gefunden',
     invalid: 'Dieser Aufgabenlink ist nicht gültig.',
     unknown: 'Diese Adresse führt in Focus nirgendwohin.',
@@ -506,6 +505,7 @@ function App() {
           notes={markdownSettings.get('notes')}
           write={markdownSettings.has('write')}
           dialog={markdownSettings.has('dialog')}
+          fill={markdownSettings.has('fill')}
         />
       ) : gateSettings ? (
         <GateSettingsScreen settings={appSettings} />
@@ -757,13 +757,10 @@ function Tasks({
           }}
         />
       )}
-      <ScreenDialog
-        title={t.newTask}
+      <NewTaskDialog
         open={place.kind === 'new'}
-        onRequestClose={() => nav.close({ kind: 'zen' })}
-      >
-        <p>{t.newTaskText}</p>
-      </ScreenDialog>
+        leave={() => nav.close({ kind: 'zen' })}
+      />
     </>
   );
 }
