@@ -178,11 +178,8 @@ it('drops a failed Pod refresh’s retained data when the grants change', async 
   await second;
   expect(loader.getSnapshot()).toMatchObject({ previous: 'rows' });
   change({ revision: 2 });
-  // Still failed, waiting for an explicit retry, but without the old data.
-  expect(loader.getSnapshot()).toEqual({
-    kind: 'failed',
-    error: { kind: 'refused', status: 403 },
-  });
-  expect(read).toHaveBeenCalledTimes(2);
+  // The new grants read again (#436), without the old grants' data.
+  expect(loader.getSnapshot()).toEqual({ kind: 'loading' });
+  expect(read).toHaveBeenCalledTimes(3);
   loader.dispose();
 });

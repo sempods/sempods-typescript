@@ -3,7 +3,7 @@
 Portable browser/Node protocol primitives. Current supported exports:
 
 - `.`: `createPod`, Pod and Context SELECT/CONSTRUCT, Find, context reads/writes, `bearer`/`anonymous`, `PodAuth`,
-  `decodeCatalogue`, `isContextIri`, result/failure and transport types. Membership never implies
+  `decodeCatalogue`, `isContextIri`, `isTransientFailure`, result/failure and transport types. Membership never implies
   context access.
 - `./oauth`: `discoverPod`, `createClientRegistry`, `prepareAuthorization`,
   `exchangeAuthorization`, `refreshAuthorization` and `OAuthError`. Supports
@@ -542,7 +542,10 @@ Rules the client enforces:
   `credentials: 'omit'`, `redirect: 'error'`, no referrer and no cache; an
   answer from another URL is not trusted.
 - Failures are structured (`SdkError.reason`, `sdkFailure(cause)`); messages
-  and causes are diagnostics, not UI text.
+  and causes are diagnostics, not UI text. `isTransientFailure(cause)` says
+  whether a thrown read failure may pass when sent again: no answer, or
+  `408`, `429`, `500`, `502`, `503`, `504`. Refusals are results and never
+  transient; a write's unknown outcome is never sent again.
 
 ## Editing safely (`./edit`)
 

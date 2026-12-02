@@ -156,40 +156,44 @@ Disable edits by operation eligibility; `<AccessNotice only="write" />` beside
 ### API at a glance
 
 The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
-**React** = `@sempods/app-sdk/react`, **edit** = `@sempods/client-sdk/edit`.
+**React** = `@sempods/app-sdk/react`, **edit** = `@sempods/client-sdk/edit`,
+**testing** = `@sempods/app-sdk/testing`.
 
-| Task                                                                    | Hook or component (entry)                                                  | What to pass                                                                 |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| [Start the browser session](#runtime-and-provider)                      | `createBrowserRuntime` (app)                                               | Identity, optional `preset`/`allowedPods`; one stable runtime outside render |
-| [Bind the UI](#runtime-and-provider)                                    | `SempodsProvider`, `TargetScreen` (React)                                  | The runtime; your screen inside `TargetScreen`                               |
-| [Sign-in, Context choice, recovery](#appaccess-props)                   | `AppAccess` (React)                                                        | `appName`; a host button sets `open`                                         |
-| [Place access prompts yourself](#access-prompts-and-your-own-placement) | `AccessGate`, `ContextAccess`, `AccessPrompts`, `useAccessPrompts` (React) | `AppAccess only="management"` for management                                 |
-| [App-wide notices](#app-wide-notices)                                   | `Notices`, `useNotice`, `useNotices` (React)                               | A stable `key`, localized `text`; render `<Notices />` once                  |
-| [Startup screen and splash](#startup-screen-and-static-splash)          | `AppStartup`, `useAppState().starting` (React)                             | `appName`, `icon`; match the static HTML splash to it                        |
-| [App settings before sign-in](#app-settings-before-sign-in)             | `AppAccess`, `AccessGate` (React)                                          | `settings={{ label, content }}` with the app's own controls                  |
-| [Describe your data](#field-definitions)                                | `fields`, `text`, `flag`, `iri`, `dateTime`, `date` (edit)                 | Type and predicate IRIs, explicit text language, `trim: true` for text       |
-| [Show a list](#lists-uselist-and-loadnotice)                            | `useList`, `LoadNotice` (React)                                            | The definition; render `list.data?.items` and `<LoadNotice {...list} />`     |
-| [Add an item](#creating-usecreation)                                    | `useCreation` (React)                                                      | `{ initial, collection }`; inputs to `canEdit`, submit to `canCreate`        |
-| [Update or delete a row](#updating-and-deleting-rows-usefieldupdate)    | `useFieldUpdate`, `RemoveButton`, `UnresolvedNotices` (React)              | One hook per list; `const row = mutate.for(item)` per row                    |
-| [Rename one value in a row](#renaming-one-value-in-a-row)               | `useFieldUpdate` (React), `InlineTextEdit` (app-ui)                        | `row.update(change)`, the app's draft, `pending` and `readOnly`              |
-| [Edit one item in a form](#editing-a-form-useresourceeditor)            | `useResourceEditor`, `ResourceEditor` (React)                              | Selected IRI and definition; inputs calling `change`; `onClose` in place     |
-| [Explain an outcome](#notices-updatenotice)                             | `UpdateNotice` (React)                                                     | `{...creation.notice}` or `{...row.notice}`; `quiet` when the row confirms   |
-| [Open another item](#selection-useselection)                            | `useSelection` (React)                                                     | Guarded `select(iri)`; `select(null)` closes                                 |
-| [Translate the app's texts](#app-texts-usemessages)                     | `useMessages` (React)                                                      | One `{ en, de }` catalogue outside components                                |
-| [Switch between Contexts](#apps-that-switch-contexts)                   | `useContexts` (React)                                                      | Mount outside `TargetScreen`                                                 |
-| [Switch across Pods](#one-chooser-across-pods)                          | `usePodContexts` (React)                                                   | Optional `podNames`; `select({ connectionId, contextIri })`                  |
-| [Share more Contexts with the app](#changing-what-the-app-may-access)   | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
-| [Add another Pod while signed in](#adding-another-pod-while-signed-in)  | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
-| [Create in another Context](#creating-in-an-explicit-context)           | `useCreation` with `context` (React), `bindCreation` (app)                 | The Context IRI; one hook per Context                                        |
-| [Read across the Pod](#pod-overviews-with-contexts-on-demand)           | `usePodLoad` (React)                                                       | `pod.sparql.select`/`construct`; provider `contextSelection="on-demand"`     |
-| [Search across Pods](#search-across-pods)                               | `usePodLoad` with `runtime.bindPod(id)` (React)                            | `pod.find(text)`; one source per connection                                  |
-| [One type across Contexts](#pod-overviews-with-contexts-on-demand)      | `usePodList` + `LoadNotice` (React)                                        | A `fields()` definition with a `type`                                        |
-| [One-click overview rows](#one-click-overview-rows)                     | `useContextUpdate` (React)                                                 | The same definition as `usePodList`                                          |
-| [Edit a Pod-overview row](#editing-an-overview-row)                     | `useContextEditor`, `ResourceEditor` (React)                               | The row's subject and `GRAPH` Context                                        |
-| [Write rows of several Pods](#rows-of-several-connected-pods)           | `useContextUpdate`, `useContextEditor` with `connection` (React)           | The connection each row was read from                                        |
-| [Read arbitrary resources](#read-arbitrary-resources)                   | `useLoad` (React)                                                          | A `ViewRead`; `key` for its inputs                                           |
-| [Read each connection's Pod](#reads-per-connection)                     | `usePodLoad(pod, read)` + `LoadNotice` (React)                             | A `runtime.bindPod(id)` handle per connection; one component each            |
-| [Custom connection controls](#custom-layouts-without-appaccess)         | `useApp`, `useAppState`, `useConnections` (React)                          | Guarded actions only                                                         |
+| Task                                                                              | Hook or component (entry)                                                  | What to pass                                                                 |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [Start the browser session](#runtime-and-provider)                                | `createBrowserRuntime` (app)                                               | Identity, optional `preset`/`allowedPods`; one stable runtime outside render |
+| [Bind the UI](#runtime-and-provider)                                              | `SempodsProvider`, `TargetScreen` (React)                                  | The runtime; your screen inside `TargetScreen`                               |
+| [Sign-in, Context choice, recovery](#appaccess-props)                             | `AppAccess` (React)                                                        | `appName`; a host button sets `open`                                         |
+| [Place access prompts yourself](#access-prompts-and-your-own-placement)           | `AccessGate`, `ContextAccess`, `AccessPrompts`, `useAccessPrompts` (React) | `AppAccess only="management"` for management                                 |
+| [App-wide notices](#app-wide-notices)                                             | `Notices`, `useNotice`, `useNotices` (React)                               | A stable `key`, localized `text`; render `<Notices />` once                  |
+| [Startup screen and splash](#startup-screen-and-static-splash)                    | `AppStartup`, `useAppState().starting` (React)                             | `appName`, `icon`; match the static HTML splash to it                        |
+| [App settings before sign-in](#app-settings-before-sign-in)                       | `AppAccess`, `AccessGate` (React)                                          | `settings={{ label, content }}` with the app's own controls                  |
+| [Describe your data](#field-definitions)                                          | `fields`, `text`, `flag`, `iri`, `dateTime`, `date` (edit)                 | Type and predicate IRIs, explicit text language, `trim: true` for text       |
+| [Show a list](#lists-uselist-and-loadnotice)                                      | `useList`, `LoadNotice` (React)                                            | The definition; render `list.data?.items` and `<LoadNotice {...list} />`     |
+| [Add an item](#creating-usecreation)                                              | `useCreation` (React)                                                      | `{ initial, collection }`; inputs to `canEdit`, submit to `canCreate`        |
+| [Update or delete a row](#updating-and-deleting-rows-usefieldupdate)              | `useFieldUpdate`, `RemoveButton`, `UnresolvedNotices` (React)              | One hook per list; `const row = mutate.for(item)` per row                    |
+| [Rename one value in a row](#renaming-one-value-in-a-row)                         | `useFieldUpdate` (React), `InlineTextEdit` (app-ui)                        | `row.update(change)`, the app's draft, `pending` and `readOnly`              |
+| [Edit one item in a form](#editing-a-form-useresourceeditor)                      | `useResourceEditor`, `ResourceEditor` (React)                              | Selected IRI and definition; inputs calling `change`; `onClose` in place     |
+| [Explain an outcome](#notices-updatenotice)                                       | `UpdateNotice` (React)                                                     | `{...creation.notice}` or `{...row.notice}`; `quiet` when the row confirms   |
+| [Open another item](#selection-useselection)                                      | `useSelection` (React)                                                     | Guarded `select(iri)`; `select(null)` closes                                 |
+| [Translate the app's texts](#app-texts-usemessages)                               | `useMessages` (React)                                                      | One `{ en, de }` catalogue outside components                                |
+| [Switch between Contexts](#apps-that-switch-contexts)                             | `useContexts` (React)                                                      | Mount outside `TargetScreen`                                                 |
+| [Switch across Pods](#one-chooser-across-pods)                                    | `usePodContexts` (React)                                                   | Optional `podNames`; `select({ connectionId, contextIri })`                  |
+| [Name a row's source](#naming-a-rows-source)                                      | `useContextSources` (React), `SourceBadge` (app-ui)                        | Optional `podNames`; `of({ connection, context })` per row                   |
+| [Share more Contexts with the app](#changing-what-the-app-may-access)             | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
+| [Add another Pod while signed in](#adding-another-pod-while-signed-in)            | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
+| [Create in another Context](#creating-in-an-explicit-context)                     | `useCreation` with `context` (React), `bindCreation` (app)                 | The Context IRI; one hook per Context                                        |
+| [Read across the Pod](#pod-overviews-with-contexts-on-demand)                     | `usePodLoad` (React)                                                       | `pod.sparql.select`/`construct`; provider `contextSelection="on-demand"`     |
+| [Search across Pods](#search-across-pods)                                         | `usePodLoad` with `runtime.bindPod(id)` (React)                            | `pod.find(text)`; one source per connection                                  |
+| [One type across Contexts](#pod-overviews-with-contexts-on-demand)                | `usePodList` + `LoadNotice` (React)                                        | A `fields()` definition with a `type`                                        |
+| [One-click overview rows](#one-click-overview-rows)                               | `useContextUpdate` (React)                                                 | The same definition as `usePodList`                                          |
+| [Edit a Pod-overview row](#editing-an-overview-row)                               | `useContextEditor`, `ResourceEditor` (React)                               | The row's subject and `GRAPH` Context                                        |
+| [Write rows of several Pods](#rows-of-several-connected-pods)                     | `useContextUpdate`, `useContextEditor` with `connection` (React)           | The connection each row was read from                                        |
+| [Read arbitrary resources](#read-arbitrary-resources)                             | `useLoad` (React)                                                          | A `ViewRead`; `key` for its inputs                                           |
+| [Read each connection's Pod](#reads-per-connection)                               | `usePodLoad(pod, read)` + `LoadNotice` (React)                             | A `runtime.bindPod(id)` handle per connection; one component each            |
+| [Many keyed reads at once](#many-keyed-reads-at-once)                             | `usePodLoads` (React)                                                      | The keys shown now; `(pod, key, signal) => read`; `priority`, `keep`         |
+| [Demo or test without a Pod](local-testing.md#demo-modes-and-tests-without-a-pod) | `createMemoryPod` (testing), `usePodLoad(pod, read)` (React)               | A `query` over the app's own store; no provider needed                       |
+| [Custom connection controls](#custom-layouts-without-appaccess)                   | `useApp`, `useAppState`, `useConnections` (React)                          | Guarded actions only                                                         |
 
 ### Field definitions
 
@@ -593,9 +597,14 @@ supplies save, delete, discard and comparison controls around your inputs.
   so an app frame keeps that space as its last box rather than as
   `padding-bottom`; otherwise the row stops short of the edge. Content after
   the editor, or an outcome notice after the row, keeps that space below
-  itself. The frame scrolls a focused field clear of one row of actions. Below
-  20rem high (a phone in landscape with its keyboard) the row scrolls with the
-  content, so it never covers the focused field.
+  itself. The frame scrolls a focused field clear of one row of actions. A
+  message that appears while the editor shows scrolls into view, smoothly
+  unless the person prefers reduced motion, and the focus stays where it is:
+  each save or delete outcome with a notice (such as "not saved", or a
+  non-quiet "Saved"), a review (whole, or from its top where it is taller than
+  the frame) and a problem. Typing during a review or comparing again does
+  not scroll. Below 20rem high (a phone in landscape with its keyboard) the
+  row scrolls with the content, so it never covers the focused field.
 - The app controller owns the editor, not the component: hiding the screen
   (`<Activity mode="hidden">`) or mounting it again keeps its draft, a pending
   save with its outcome, an open review and its leave guard, and the same
@@ -824,6 +833,58 @@ contract below; the standard component already does so.
 - Unlike `useContexts` it selects nothing by itself; the runtime restores a
   remembered or preset Context. While mounted, `AppAccess` shows no chooser.
 
+#### Naming a row's source
+
+A view that combines Contexts or Pods (an overview from `usePodList`, rows
+of several connected Pods) names where each row comes from. Read those names
+with `useContextSources`, not `usePodContexts`: it chooses nothing, so
+`AppAccess` keeps its own chooser where a Context flow needs one.
+
+```tsx
+import { useContextSources } from '@sempods/app-sdk/react';
+
+// Once per screen; the same podNames as the app's ContextSwitch.
+const sources = useContextSources({ podNames });
+// Per row: { context, connection? }, as usePodList or a read per connection
+// gives it; without `connection`, the active one.
+const source = sources.of(row);
+// source: { text, tint, label, podLabel, podUrl, contextIri, key, writable, … } or null
+```
+
+- `source.text` is the row's source as the view shows it: `label` ("Tasks ·
+  work") while one connection is listed, and `label · podLabel` ("Tasks ·
+  work · Alice") on every source once more are, as the `ContextSwitch`
+  trigger names its selection. It counts listed connections, not their state,
+  so the text does not change when another Pod's Contexts load. Never build
+  it from IRIs or `name`.
+- `of` returns `null` while that connection's catalogue does not list the
+  Context: before it is read, once the connection signs out or ends, and for
+  a Context an exact preset leaves out. Show nothing or a placeholder then. A
+  source keeps its text while its catalogue reloads or after a failed reload.
+- `source.tint` is a decorative index from 0 to 7 for a colour. It comes from
+  the Pod's address and the Context's IRI, and up to eight Contexts of one
+  Pod get different indexes. Sorting, labels, write access and a reload do
+  not change it. A Context the Pod starts or stops listing (sharing changed,
+  or the last connection listing it signed out) can move another one whose
+  index it collides with. The text stays the identity; a colour only
+  decorates it.
+- `sources.pods` and `sources.choices` list every readable Context as
+  `usePodContexts` does, for example for a filter. There is no `select`:
+  naming a source never chooses one.
+- `SourceBadge` from `@sempods/app-ui` shows a source: the text, a quiet
+  tint and no actions. Use the same badge under the row's title, in its
+  details, beside each area of a grouped confirmation
+  ([several rows from one decision](#several-rows-from-one-decision)) and as
+  the selected value of a labelled destination control ("Save in"). Its
+  README's destination control lets the trigger grow so a long name wraps.
+  Mount `ContextSwitch` beside it only where the app works in a selected
+  Context.
+- It reads what `usePodContexts` reads: under `contextSelection="on-demand"`
+  each signed-in connection's catalogue and the labels of up to 20 Contexts
+  per Pod, shared with every other reader of the same labels. An overview
+  that otherwise reads with `usePodLoad` alone, without catalogue requests,
+  gains these.
+
 ### Changing what the app may access
 
 The Pod's consent page is where the person shares more Contexts with this app,
@@ -948,8 +1009,9 @@ To read through several connections at once, pass each one's handle instead:
   requests in this mode, also with remembered or preset Contexts. `AppAccess`
   hides for usable Pod access and leaves the overview mounted.
 - A Pod `403` is `failed`, without catalogue recovery, until an explicit
-  `reload()`; a grant change refreshes only ready results. Reauthorization
-  creates a new handle and loader.
+  `reload()` or the next grant change: changed grants refresh ready results
+  and read a failed one again once. Reauthorization creates a new handle and
+  loader.
 - `TargetScreen` demands the active connection's catalogue as soon as it
   mounts, also before login completes. Then `AppAccess` offers the chooser and
   **Check access**; settled catalogues are reused without retry loops. Opening
@@ -1288,6 +1350,33 @@ function Resource({ iri }: { readonly iri: string }) {
 - Bodies: [JSON-LD reads](../packages/client-sdk/README.md#json-ld-read-bodies)
   and [Pod SELECT terms](../packages/client-sdk/README.md#reading-across-the-pod).
 
+#### Refresh on return
+
+`useList` reads again when the tab becomes visible; a custom read through
+`useLoad` or `usePodLoad` does so only when the app asks. A page that stays
+open for hours, such as a feed others publish to, can revalidate on return
+with the [foreground refresh recipe](../examples/todo/recipes/foreground-refresh.tsx):
+
+```tsx
+const feed = useLoad(readFeed, { retain: true, retry: { transient: 1 } });
+useForegroundRefresh(feed, { interval: 5 * 60_000 });
+```
+
+- It reads again when the tab becomes visible, when the browser restores the
+  page from its back/forward cache, and every `interval` while the page is
+  visible; a hidden tab sends nothing. The interval is the app's choice.
+- It uses the loader's own `reload`: with `retain` the data stays on screen
+  and a failed refresh keeps it beside its notice; `retry` repeats a transient
+  failure first. A new target's `reload` is used from then on; unmount
+  cleans up.
+- Returns that overlap read once, and a running read is not restarted.
+- It refreshes ready data and transient failures, never a refusal, which
+  waits for the person's retry or a grant change. For several loads, pass
+  the recipe's `useOnReturn` a callback that reloads each one whose state is
+  `refreshable`.
+- Comparing records, scheduling and announcing new content (for example with
+  `useNotice`) stay in the app.
+
 ### Reads per connection
 
 To show one resource as each connection's Pod sees it, pass that connection's
@@ -1347,7 +1436,8 @@ function Source(props: {
   same.
 - Sign-out, a session that ends or lost read access withdraws that source's
   data (`unavailable`), also from a handle the app kept; changed grants
-  refresh ready data. `null` is `loading` until startup settles, then
+  refresh ready data and read failed data again once. `null` is `loading`
+  until startup settles, then
   `unavailable`.
 - Which connections to read is the app's choice: filter `useConnections()`
   further, for example to the Pods the person enabled. Each source shows
@@ -1362,6 +1452,10 @@ function Source(props: {
   ([bounded Pod reads](browser-runtime.md#bounded-pod-reads)).
   [Resource cards](resource-cards.md) is a complete recipe for this: cards
   with pictures from every reading connection.
+- The explicit form needs no `SempodsProvider`, unlike the active-Pod form:
+  a demo or a test can pass a memory Pod from `@sempods/app-sdk/testing`
+  without a runtime ([demo modes and tests](local-testing.md#demo-modes-and-tests-without-a-pod)).
+  Without a provider, `null` is `unavailable`.
 
 #### Search across Pods
 
@@ -1397,6 +1491,44 @@ otherwise `previous` when present:
 "Nothing could be searched" means at least one source, and every source is
 `failed`. No sources, or only `loading`, `cancelled` or `unavailable` ones, is
 not a failure. A `ready` source with no hits is a successful empty answer.
+
+### Many keyed reads at once
+
+Some screens show many reads of one kind that come and go, such as one
+`COUNT` per chosen filter value. `usePodLoads(keys, read, options)` keeps one
+loader per key, with the rules of `usePodLoad`; the explicit form
+`usePodLoads(pod, keys, read, options)` takes a handle, as `usePodLoad(pod, …)`
+does, and needs no provider. `keys` are the keys the screen shows now:
+
+```tsx
+// countPeople(pod, restriction, signal) is your COUNT query.
+const counts = usePodLoads(
+  restrictions,
+  (pod, restriction, signal) => countPeople(pod, restriction, signal),
+  { priority: 'current', retain: true, retry: { transient: 1 } },
+);
+// counts.state(key), counts.data(key); counts.reload(key) for a retry button.
+```
+
+- A key that leaves `keys` is not aborted: cancelling would not stop the
+  Pod's work, and toggling a filter back would start it again. Its read goes
+  on at normal priority, in place, and its result is kept; when the key
+  returns, it shows its last state at once without reading again.
+- `keep` (default 50) bounds the settled keys no longer shown; the ones shown
+  longest ago go first. `keep` never drops a running read, so it aborts
+  nothing. A dropped key is `undefined` and reads again when it returns.
+- Changed grants refresh the shown keys (ready ones, and failed ones once, as
+  `usePodLoad`) and drop the others, also while they run, since their
+  results belong to the old grants. Lost read access withdraws the shown keys
+  (`unavailable`) and drops the others; when it is back, only the shown keys
+  read. A new handle starts every key fresh, and unmount stops them all.
+- `state(key)` is `loading` at least for a shown key, the last state for a
+  kept one and `undefined` for any other. `reload(key)` reads one key;
+  `reload()` reads every shown key whose read is not running, refused ones
+  included, so call it from a button, not a timer. There is no `cancel`.
+- A read that needs another's result, such as counts that need each space's
+  readers, is two hooks: the app passes the first one's data into the
+  second's keys or read.
 
 ## Part 4: Customizing
 
@@ -2298,6 +2430,7 @@ host runtime and provider, without `AppAccess` in every widget.
 | `refused` (`401` or `403`)                                     | `failed`; `error` is the result, e.g. `{ kind: 'refused', status: 403 }` |
 | another kind (an unwrapped `not-found` is a type error)        | `failed`; `error` is the result                                          |
 | a thrown error, such as an `SdkError`                          | `failed`; `error` is the thrown value                                    |
+| a transient thrown error, with `retry`                         | sent again after a pause, still `loading`; `failed` once spent           |
 
 - `reload()` starts a new cycle, `cancel()` stops one; late results are
   ignored even if a reader ignores abort. A new target starts a new loader;
@@ -2305,9 +2438,20 @@ host runtime and provider, without `AppAccess` in every widget.
 - Before a Context read reports `403` the runtime
   [reloads the catalogue](browser-runtime.md#subscribe-and-bind): no longer
   readable gives `unavailable`, otherwise `failed`. An unrenewable `401` is
-  `failed`. Nothing repeats a refusal; offer `reload()`. `sdkFailure(error)`
-  from `@sempods/client-sdk` gives an `SdkError`'s reason. A guard stop arrives
-  as `invalidated`.
+  `failed`. Nothing repeats a refusal under the same grants; offer
+  `reload()`. When a Pod's grants change, a failed Pod load (a refusal
+  included) reads once more under the new grants; a Context load keeps its
+  failure. `sdkFailure(error)` from `@sempods/client-sdk` gives an
+  `SdkError`'s reason. A guard stop arrives as `invalidated`.
+- `retry: { transient: 1 }` (at most 3, default 0) repeats a read that failed
+  transiently, as `isTransientFailure(error)` from `@sempods/client-sdk`
+  tells: no answer, or `408`, `429`, `500`, `502`, `503`, `504`, such as a
+  Pod's store timeout under load. The loader waits about 1, 4 and 16 seconds
+  first and stays `loading` (with `previous` under `retain`); only the last
+  failure shows. With `podReadLimit` the repeat waits for a slot like a new
+  read, with the loader's current priority. `reload()`, `cancel()`, changed
+  grants and lost read access end a waiting repeat. A refusal or another
+  failure is never repeated, and writes are never sent again.
 - With `retain` a reload shows `{ kind: 'loading', previous }` and a failed
   refresh `{ kind: 'failed', error, previous }` (unconfirmed by that read).
   Retained data is only what a read returned; another connection,

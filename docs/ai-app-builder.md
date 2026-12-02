@@ -168,9 +168,12 @@ needs them; preserve the minimal screen's recovery when adapting it.
   credential-bearing fetch or OAuth callback handler. A request to share
   another list is [changing sharing](react-authoring.md#changing-what-the-app-may-access),
   not a custom OAuth flow. Use `ContextSwitch` from `@sempods/app-ui` for the standard
-  Context picker (`useContexts`/`usePodContexts` supply custom headless views) and `usePodList`/`usePodLoad` for Pod-wide reads;
+  Context picker (`useContexts`/`usePodContexts` supply custom headless views),
+  `useContextSources` to name a row's source in a combined view without
+  choosing one, and `usePodList`/`usePodLoad` for Pod-wide reads;
   [one read per connection](react-authoring.md#reads-per-connection) passes
-  each `runtime.bindPod(id)` handle to `usePodLoad`, not an own loader hook.
+  each `runtime.bindPod(id)` handle to `usePodLoad`, not an own loader hook;
+  many keyed reads that come and go use [`usePodLoads`](react-authoring.md#many-keyed-reads-at-once).
   Every write names a Context; an empty selection never means all Contexts.
   Choose the [app shape](react-authoring.md#choose-the-app-shape) from the
   user's interaction, not by asking them to choose APIs. An app that only reads

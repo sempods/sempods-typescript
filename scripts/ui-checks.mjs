@@ -46,6 +46,57 @@ function addressOf(page) {
 const tabKey = (engine) =>
   engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
 
+/**
+ * Page script for the gate (#469): records the last ResizeObserver callbacks
+ * (observed element and size, by time) and, when the browser reports a
+ * ResizeObserver loop, keeps them with the trigger's and the open popover's
+ * geometry at that moment, so the page error says which observer looped.
+ */
+function resizeLoopProbe() {
+  const describe = (el) =>
+    el.tagName.toLowerCase() +
+    (el.dataset?.slot ? `[${el.dataset.slot}]` : '') +
+    (el.getAttribute('role') ? `{${el.getAttribute('role')}}` : '') +
+    (el.dataset?.placement ? `@${el.dataset.placement}` : '');
+  const recent = [];
+  window.__sempodsResizeLoops = [];
+  const Native = window.ResizeObserver;
+  if (!Native) return;
+  window.ResizeObserver = class extends Native {
+    constructor(callback) {
+      super((entries, observer) => {
+        recent.push(
+          `${performance.now().toFixed(1)} ` +
+            entries
+              .map(
+                (e) =>
+                  `${describe(e.target)} ${e.contentRect.width.toFixed(1)}x${e.contentRect.height.toFixed(1)}`,
+              )
+              .join(', '),
+        );
+        if (recent.length > 16) recent.shift();
+        callback.call(observer, entries, observer);
+      });
+    }
+  };
+  window.addEventListener('error', (event) => {
+    if (!/ResizeObserver loop/.test(event.message)) return;
+    // What an overlay's position reads: its trigger and its own limits.
+    const trigger = document
+      .querySelector('[aria-expanded=true]')
+      ?.getBoundingClientRect();
+    const popover = document.querySelector('[data-slot=popover-content]');
+    const box = popover?.getBoundingClientRect();
+    window.__sempodsResizeLoops.push(
+      `at ${performance.now().toFixed(1)}; trigger ${trigger ? trigger.top.toFixed(3) : '-'}; popover ${popover?.getAttribute('style') ?? '-'} rect ${box ? [box.top, box.height].map((n) => n.toFixed(1)).join('/') : '-'} scroll ${popover ? `${popover.scrollHeight}/${popover.clientHeight}` : '-'}; last callbacks: ${recent.join(' | ')}`,
+    );
+  });
+}
+
+/** The ResizeObserver loops the probe kept on this page. */
+const resizeLoops = (page) =>
+  page.evaluate(() => window.__sempodsResizeLoops ?? []).catch(() => []);
+
 async function newPage(browser, options = {}) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -385,6 +436,53 @@ const gateChecks = {
       ...s,
     };
   },
+  // The date chooser's trigger keeps still while pressed, so a slow press
+  // places the popover as a quick click does. Placed against the pressed
+  // shift, the height-limited popover was a pixel off and corrected itself
+  // inside its ResizeObserver callback: a loop WebKit reports (#469).
+  'date-chooser-still-while-pressed': async (c, page) => {
+    await c.open();
+    const trigger = page.getByRole('button', { name: /^Start considering:/ });
+    const gap = () =>
+      page.evaluate(() => {
+        const t = [...document.querySelectorAll('button')]
+          .find((b) =>
+            /^Start considering:/.test(b.getAttribute('aria-label') ?? ''),
+          )
+          .getBoundingClientRect();
+        const p = document
+          .querySelector('[data-slot=popover-content]')
+          .getBoundingClientRect();
+        return p.top >= t.bottom ? p.top - t.bottom : t.top - p.bottom;
+      });
+    const close = async () => {
+      await page.keyboard.press('Escape');
+      await hidden(page.getByRole('grid'));
+      await settle(page);
+    };
+    await trigger.click();
+    await page.getByRole('grid').waitFor();
+    await settle(page);
+    const quick = await gap();
+    await close();
+    const rest = await trigger.boundingBox();
+    await page.mouse.move(rest.x + 20, rest.y + rest.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(250);
+    const held = await trigger.boundingBox();
+    await page.mouse.up();
+    await page.getByRole('grid').waitFor();
+    await settle(page);
+    const slow = await gap();
+    await close();
+    return {
+      pass: Math.abs(held.y - rest.y) < 0.1 && Math.abs(slow - quick) < 0.5,
+      rest: rest.y,
+      held: held.y,
+      quick,
+      slow,
+    };
+  },
   // Escape in the SDK delete question closes only that question.
   'escape-delete-confirm': async (c, page) => {
     await c.open();
@@ -563,6 +661,7 @@ const gateChecks = {
 async function gate({ browser, origin, engine }) {
   const tab = tabKey(engine);
   const { context, page, errors } = await newPage(browser);
+  await page.addInitScript(resizeLoopProbe);
   await signIn(page, origin);
   const c = {
     tab,
@@ -589,6 +688,8 @@ async function gate({ browser, origin, engine }) {
     await page.locator('.zen-title').waitFor();
     await fetch(origin + '/__reset');
     results.push(await attemptOn(errors, id, () => run(c, page)));
+    for (const loop of await resizeLoops(page))
+      errors.push(`${id}: ResizeObserver loop context: ${loop}`);
   }
   results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
   await context.close();
@@ -3944,6 +4045,105 @@ async function screenFooter({ browser, origin, engine }) {
       ...m,
     };
   };
+  // A save pressed while the fields are scrolled to the top (#471). A
+  // refused one: its "not saved" notice follows the sticky footer, below the
+  // visible part. A conflict: the review above the footer, at the end of
+  // the fields. Each scrolls into view whole, or from its top where it is
+  // taller, clear of the footer and the heading, without taking the focus.
+  const answers = {
+    refused: {
+      status: 400,
+      message: '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]',
+    },
+    conflict: {
+      status: 412,
+      message: '[data-sempods-ui="editor"] > section[aria-label]',
+    },
+  };
+  for (const [answer, { status, message }] of Object.entries(answers))
+    for (const layout of ['phone', 'landscape'])
+      checks[`screen-footer-editor-${answer}-save-${layout}`] = async () => {
+        await measure('editor', layout);
+        const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
+        await page.route('**/_system/resources/**', (route) =>
+          route.request().method() === 'GET'
+            ? route.fallback()
+            : route.fulfill({ status }),
+        );
+        try {
+          await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
+          await dialog.evaluate((host) => {
+            host.children[1].scrollTop = 0;
+          });
+          const save = dialog.getByRole('button', {
+            name: 'Save',
+            exact: true,
+          });
+          await save.click();
+          const shown = dialog.locator(message);
+          await shown.waitFor();
+          const view = () =>
+            shown.evaluate((el, selector) => {
+              const host = el.closest('[role=dialog]');
+              const content = host.children[1];
+              const r = el.getBoundingClientRect();
+              const header = host.children[0].getBoundingClientRect();
+              const box = content.getBoundingClientRect();
+              const footer = host
+                .querySelector(selector)
+                .getBoundingClientRect();
+              // Its first line: a review taller than the frame shows its top.
+              const line = (
+                el.querySelector('[role=alert]') ?? el
+              ).getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                (line.left + line.right) / 2,
+                (line.top + line.bottom) / 2,
+              );
+              const clear = (top, end) =>
+                top >= header.bottom - 0.5 &&
+                (end <= footer.top + 0.5 || top >= footer.bottom - 0.5) &&
+                end <= box.bottom + 0.5;
+              // Whole where it fits beside the footer; otherwise from its top.
+              const fits =
+                r.height <= box.bottom - header.bottom - footer.height;
+              return {
+                top: r.top,
+                bottom: r.bottom,
+                // Where it sits in the fields scrolled to the top.
+                offset: r.top - box.top + content.scrollTop,
+                firstScreen: content.clientHeight,
+                headerBottom: header.bottom,
+                contentBottom: box.bottom,
+                footerTop: footer.top,
+                footerBottom: footer.bottom,
+                fits,
+                shown:
+                  (fits
+                    ? clear(r.top, r.bottom)
+                    : Math.abs(r.top - header.bottom) < 0.5) &&
+                  clear(line.top, line.bottom) &&
+                  !!hit &&
+                  el.contains(hit),
+                focusInMessage: el.contains(document.activeElement),
+              };
+            }, forms.editor.footer);
+          // A smooth scroll takes a few frames.
+          let m = await view();
+          for (let i = 0; i < 50 && !m.shown; i++) {
+            await page.waitForTimeout(100);
+            m = await view();
+          }
+          return {
+            pass:
+              // It started below the first screen of the fields.
+              m.offset > m.firstScreen && m.shown && !m.focusInMessage,
+            ...m,
+          };
+        } finally {
+          await page.unroute('**/_system/resources/**');
+        }
+      };
   const results = [];
   try {
     for (const [id, run] of Object.entries(checks)) {
@@ -5361,6 +5561,273 @@ async function contextQualifiers({ browser, origin }) {
   } catch (error) {
     results.push({
       id: 'qualifier-journey',
+      pass: false,
+      error: String(error),
+    });
+  }
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+  await context.close();
+  return results;
+}
+
+/**
+ * SourceBadge in its four placements (#425), at 375px with a long Context
+ * label and, once a second Pod is connected, a long Pod name: under a row's
+ * title, in details, directly in a flex row of a grouped confirmation and as
+ * the value of the README's destination control, which groups the writable
+ * Contexts by Pod and saves in the one chosen. With one Pod a badge names
+ * the Context only, with two every badge adds its Pod. In light and dark the
+ * badges wrap inside the screen without sideways scroll, keep their row's
+ * count on screen, stay whole inside the control, keep their text's
+ * contrast, paint two tints that differ from each other and from the page,
+ * and are passive (no role, not focusable). In forced colours the tint gives
+ * way to the page's colour while text and border stay.
+ */
+async function sourceBadges({ browser, origin }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 375, height: 812 },
+  });
+  const long =
+    'Gemeinsame Einkaufsliste für das Ferienhaus am See mit allen Gästen';
+  const family = 'Familie Mustermann-Schmidt aus der Gartenstraße';
+  await page.route('**/_system/contexts/*', (route) => {
+    const iri = route.request().url();
+    return route.fulfill({
+      json: {
+        '@id': iri,
+        '@type': ['http://www.w3.org/ns/sparql-service-description#NamedGraph'],
+        'http://www.w3.org/ns/sparql-service-description#name': [
+          { '@id': iri },
+        ],
+        'https://schema.sempods.org/public': [{ '@value': false }],
+        'http://www.w3.org/2000/01/rdf-schema#label': [
+          { '@value': iri.endsWith('/work') ? long : 'Haushalt' },
+        ],
+      },
+    });
+  });
+  const valueBadge = page.locator(
+    '[data-slot=select-trigger] [data-slot=source-badge]',
+  );
+  const measure = () =>
+    page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const paint = canvas.getContext('2d', { willReadFrequently: true });
+      // A colour as the browser paints it, whatever syntax it computes to.
+      const painted = (css) => {
+        paint.clearRect(0, 0, 1, 1);
+        paint.fillStyle = css;
+        paint.fillRect(0, 0, 1, 1);
+        return [...paint.getImageData(0, 0, 1, 1).data].join(',');
+      };
+      const all = [
+        ...document.querySelectorAll('main [data-slot=source-badge]'),
+      ];
+      const tinted = all.filter((b) => b.hasAttribute('data-tint'));
+      const rows = document.querySelectorAll('[aria-label=Rows] li').length;
+      const trigger = document.querySelector('[data-slot=select-trigger]');
+      const inTrigger = trigger?.querySelector('[data-slot=source-badge]');
+      const box = (el) => el.getBoundingClientRect();
+      const style = (el) => getComputedStyle(el);
+      const line = (b) => parseFloat(style(b).lineHeight);
+      return {
+        // Each Context in a row and in the confirmation, plus the details
+        // and the control's value.
+        count: tinted.length,
+        expected: rows * 2 + 2,
+        inside: tinted.every(
+          (b) => box(b).left >= 0 && box(b).right <= innerWidth,
+        ),
+        counts: [...document.querySelectorAll('[data-count]')].every(
+          (c) => box(c).right <= innerWidth,
+        ),
+        scroll: document.documentElement.scrollWidth - innerWidth,
+        wrapped: tinted.every(
+          (b) => b.textContent.length < 40 || box(b).height > line(b) * 1.5,
+        ),
+        texts: tinted.map((b) => b.textContent),
+        control: inTrigger
+          ? {
+              whole:
+                box(inTrigger).top >= box(trigger).top &&
+                box(inTrigger).bottom <= box(trigger).bottom &&
+                box(inTrigger).right <= box(trigger).right,
+              badge: box(inTrigger).toJSON(),
+              trigger: box(trigger).toJSON(),
+            }
+          : null,
+        passive: all.every(
+          (b) =>
+            !b.hasAttribute('role') &&
+            !b.hasAttribute('tabindex') &&
+            b.tabIndex === -1,
+        ),
+        placeholder: all.find((b) => !b.hasAttribute('data-tint'))?.textContent,
+        tints: [...new Set(tinted.map((b) => b.dataset.tint))],
+        // The rows' badges by Pod: each Pod's Contexts paint apart.
+        podsApart: Object.values(
+          Object.groupBy(
+            [...document.querySelectorAll('[aria-label=Rows] li')],
+            (li) => li.dataset.connection,
+          ),
+        ).every((lis) => {
+          const own = lis.map((li) =>
+            painted(
+              style(li.querySelector('[data-slot=source-badge]'))
+                .backgroundColor,
+            ),
+          );
+          return new Set(own).size === own.length;
+        }),
+        backgrounds: tinted.map((b) => painted(style(b).backgroundColor)),
+        page: painted(style(document.body).backgroundColor),
+        text: tinted.map((b) => painted(style(b).color)),
+        pageText: painted(style(document.body).color),
+        borders: tinted.map((b) => [
+          style(b).borderTopStyle,
+          parseFloat(style(b).borderTopWidth),
+        ]),
+      };
+    });
+  const results = [];
+  try {
+    await signIn(page, origin, '/?screen=contexts&part=sources&lang=de', {
+      choose: false,
+    });
+    await valueBadge.getByText(long, { exact: true }).waitFor();
+    const one = await measure();
+    // One Pod: the Context's label alone, on every badge.
+    results.push({
+      id: 'source-badges-one-pod',
+      pass:
+        one.count === one.expected &&
+        one.count > 0 &&
+        one.texts.every((t) => t === long || t === 'Haushalt'),
+      texts: one.texts,
+    });
+    await page.getByRole('button', { name: 'Connect second Pod' }).click();
+    await page
+      .locator('main [data-slot=source-badge]')
+      .getByText(`${long} · ${family}`, { exact: true })
+      .first()
+      .waitFor();
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme, forcedColors: 'none' });
+      await settle(page);
+      const measured = await measure();
+      await page.addScriptTag({ content: contrastScript });
+      // Each tinted badge in view in turn, so every one is measured.
+      const tinted = page.locator('main [data-slot=source-badge][data-tint]');
+      const contrast = [];
+      for (let i = 0; i < (await tinted.count()); i++) {
+        await tinted.nth(i).scrollIntoViewIfNeeded();
+        contrast.push(
+          await tinted.nth(i).evaluate((b) => window.uiContrast(b)),
+        );
+      }
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const failing = contrast.flat().filter((r) => !r.pass);
+      results.push({
+        id: `source-badges-${scheme}`,
+        pass:
+          measured.count === measured.expected &&
+          // Two Pods: every badge adds its Pod.
+          measured.texts.every(
+            (t) => t.endsWith(' · Privat') || t.endsWith(` · ${family}`),
+          ) &&
+          measured.inside &&
+          measured.counts &&
+          measured.scroll <= 0 &&
+          measured.wrapped &&
+          measured.control?.whole === true &&
+          measured.passive &&
+          measured.placeholder === '…' &&
+          measured.backgrounds.every((bg) => bg !== measured.page) &&
+          // Each tint index paints its own colour; Contexts of one Pod differ.
+          new Set(measured.backgrounds).size === measured.tints.length &&
+          measured.podsApart,
+        measured,
+      });
+      results.push({
+        id: `source-badges-contrast-${scheme}`,
+        // Every tinted badge's text was measured, and none falls short.
+        pass:
+          contrast.length === measured.count &&
+          contrast.every((r) => r.length > 0) &&
+          failing.length === 0,
+        measured: contrast.map((r) => r.length),
+        failing,
+      });
+    }
+    // The destination control groups by Pod and saves in the chosen one.
+    await page.locator('[data-slot=select-trigger]').click();
+    const listbox = page.getByRole('listbox');
+    await listbox.waitFor();
+    const groups = await listbox
+      .locator('[data-slot=select-label]')
+      .allTextContents();
+    // Every option shows its whole text: a long one wraps inside the list
+    // instead of running past its edge, where the list clips it.
+    const options = await listbox.evaluate((list) => {
+      const edge = list.getBoundingClientRect();
+      return [...list.querySelectorAll('[role=option]')].map((option) => {
+        const text = option.querySelector(':scope > span');
+        const box = text.getBoundingClientRect();
+        const line = Number.parseFloat(getComputedStyle(text).lineHeight);
+        return {
+          text: text.textContent,
+          whole:
+            text.scrollWidth <= text.clientWidth + 1 &&
+            box.left >= edge.left - 1 &&
+            box.right <= edge.right + 1,
+          lines: Math.round(box.height / line),
+        };
+      });
+    });
+    results.push({
+      id: 'source-badges-destination-options',
+      pass:
+        options.length === 4 &&
+        options.every((o) => o.whole) &&
+        options.some((o) => o.text.startsWith(long) && o.lines > 1),
+      options,
+    });
+    await listbox
+      .getByRole('option', { name: `${long} · ${family}`, exact: true })
+      .click();
+    await hidden(listbox);
+    const chosen = await valueBadge.textContent();
+    results.push({
+      id: 'source-badges-destination',
+      pass:
+        groups.length === 2 &&
+        groups.includes('Privat') &&
+        groups.includes(family) &&
+        chosen === `${long} · ${family}`,
+      groups,
+      chosen,
+    });
+    await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
+    await settle(page);
+    const forced = await measure();
+    results.push({
+      id: 'source-badges-forced-colors',
+      pass:
+        forced.count === forced.expected &&
+        forced.count > 0 &&
+        // The page's colour, or none where an engine only matches the query.
+        forced.backgrounds.every(
+          (bg) => bg === forced.page || bg.endsWith(',0'),
+        ) &&
+        forced.text.every((c) => c === forced.pageText) &&
+        forced.borders.every(([kind, width]) => kind === 'solid' && width >= 1),
+      forced,
+    });
+    await page.emulateMedia({ colorScheme: null, forcedColors: null });
+  } catch (error) {
+    results.push({
+      id: 'source-badges-journey',
       pass: false,
       error: String(error),
     });
@@ -7770,6 +8237,7 @@ async function dateChoice({ browser, origin, engine }) {
 export const suites = {
   contexts,
   contextQualifiers,
+  sourceBadges,
   gate,
   roundtrip,
   interaction,

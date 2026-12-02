@@ -35,6 +35,7 @@ export {
   useAppState,
   useConnections,
   useContexts,
+  useContextSources,
   usePodContexts,
   useView,
   useWorkflowAccess,
@@ -43,6 +44,9 @@ export type {
   AppActions,
   ContextChoice,
   ContextList,
+  ContextSource,
+  ContextSourceList,
+  ContextSourceRef,
   PodContextChoice,
   PodContextGroup,
   PodContextList,
@@ -70,6 +74,8 @@ export type {
   NotSent,
 } from './hooks.js';
 export { usePodList } from './pod-list.js';
+export { usePodLoads } from './pod-loads.js';
+export type { PodKeyRead, PodLoads, PodLoadsOptions } from './pod-loads.js';
 export { useContextUpdate } from './context-update.js';
 export type {
   ContextResource,
