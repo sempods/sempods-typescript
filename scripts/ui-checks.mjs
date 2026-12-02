@@ -46,6 +46,54 @@ function addressOf(page) {
 const tabKey = (engine) =>
   engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
 
+/**
+ * Page script for the gate (#469): records the last ResizeObserver callbacks
+ * (observed element, size, frame time) and, when the browser reports a
+ * ResizeObserver loop, keeps them with the open popover's geometry, so the
+ * page error says which observer looped.
+ */
+function resizeLoopProbe() {
+  const describe = (el) =>
+    el.tagName.toLowerCase() +
+    (el.dataset?.slot ? `[${el.dataset.slot}]` : '') +
+    (el.getAttribute('role') ? `{${el.getAttribute('role')}}` : '') +
+    (el.dataset?.placement ? `@${el.dataset.placement}` : '');
+  const recent = [];
+  window.__sempodsResizeLoops = [];
+  const Native = window.ResizeObserver;
+  if (!Native) return;
+  window.ResizeObserver = class extends Native {
+    constructor(callback) {
+      super((entries, observer) => {
+        recent.push(
+          `${performance.now().toFixed(1)} ` +
+            entries
+              .map(
+                (e) =>
+                  `${describe(e.target)} ${e.contentRect.width.toFixed(1)}x${e.contentRect.height.toFixed(1)}`,
+              )
+              .join(', '),
+        );
+        if (recent.length > 16) recent.shift();
+        callback(entries, observer);
+      });
+    }
+  };
+  window.addEventListener('error', (event) => {
+    if (!/ResizeObserver loop/.test(event.message)) return;
+    const popover = document.querySelector('[data-slot=popover-content]');
+    const style = popover?.getAttribute('style') ?? '';
+    const box = popover?.getBoundingClientRect();
+    window.__sempodsResizeLoops.push(
+      `at ${performance.now().toFixed(1)}; popover ${style} rect ${box ? [box.top, box.height].map((n) => n.toFixed(1)).join('/') : '-'} scroll ${popover ? `${popover.scrollHeight}/${popover.clientHeight}` : '-'}; last callbacks: ${recent.join(' | ')}`,
+    );
+  });
+}
+
+/** The ResizeObserver loops the probe kept on this page. */
+const resizeLoops = (page) =>
+  page.evaluate(() => window.__sempodsResizeLoops ?? []).catch(() => []);
+
 async function newPage(browser, options = {}) {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -563,6 +611,7 @@ const gateChecks = {
 async function gate({ browser, origin, engine }) {
   const tab = tabKey(engine);
   const { context, page, errors } = await newPage(browser);
+  await page.addInitScript(resizeLoopProbe);
   await signIn(page, origin);
   const c = {
     tab,
@@ -589,6 +638,8 @@ async function gate({ browser, origin, engine }) {
     await page.locator('.zen-title').waitFor();
     await fetch(origin + '/__reset');
     results.push(await attemptOn(errors, id, () => run(c, page)));
+    for (const loop of await resizeLoops(page))
+      errors.push(`${id}: ResizeObserver loop context: ${loop}`);
   }
   results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
   await context.close();
