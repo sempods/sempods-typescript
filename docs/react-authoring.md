@@ -179,6 +179,7 @@ The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
 | [Translate the app's texts](#app-texts-usemessages)                               | `useMessages` (React)                                                      | One `{ en, de }` catalogue outside components                                |
 | [Switch between Contexts](#apps-that-switch-contexts)                             | `useContexts` (React)                                                      | Mount outside `TargetScreen`                                                 |
 | [Switch across Pods](#one-chooser-across-pods)                                    | `usePodContexts` (React)                                                   | Optional `podNames`; `select({ connectionId, contextIri })`                  |
+| [Name a row's source](#naming-a-rows-source)                                      | `useContextSources` (React)                                                | Optional `podNames`; `of({ connection, context })` per row                   |
 | [Share more Contexts with the app](#changing-what-the-app-may-access)             | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
 | [Add another Pod while signed in](#adding-another-pod-while-signed-in)            | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
 | [Create in another Context](#creating-in-an-explicit-context)                     | `useCreation` with `context` (React), `bindCreation` (app)                 | The Context IRI; one hook per Context                                        |
@@ -831,6 +832,50 @@ contract below; the standard component already does so.
   question and switches nothing.
 - Unlike `useContexts` it selects nothing by itself; the runtime restores a
   remembered or preset Context. While mounted, `AppAccess` shows no chooser.
+
+#### Naming a row's source
+
+A view that combines Contexts or Pods (an overview from `usePodList`, rows
+of several connected Pods) names where each row comes from. Read those names
+with `useContextSources`, not `usePodContexts`: it chooses nothing, so
+`AppAccess` keeps its own chooser where a Context flow needs one.
+
+```tsx
+import { useContextSources } from '@sempods/app-sdk/react';
+
+// Once per screen; the same podNames as the app's ContextSwitch.
+const sources = useContextSources({ podNames });
+// Per row: { context, connection? }, as usePodList or a read per connection
+// gives it; without `connection`, the active one.
+const source = sources.of(row);
+// source: { text, tint, label, podLabel, podUrl, contextIri, key, writable, … } or null
+```
+
+- `source.text` is the row's source as the view shows it: `label` ("Tasks ·
+  work") while one connection is listed, and `label · podLabel` ("Tasks ·
+  work · Alice") on every source once more are, as the `ContextSwitch`
+  trigger names its selection. It counts listed connections, not their state,
+  so the text does not change when another Pod's Contexts load. Never build
+  it from IRIs or `name`.
+- `of` returns `null` while that connection's catalogue does not list the
+  Context: before it is read, once the connection signs out or ends, and for
+  a Context an exact preset leaves out. Show nothing or a placeholder then. A
+  source keeps its text while its catalogue reloads or after a failed reload.
+- `source.tint` is a decorative index from 0 to 7 for a colour. It comes from
+  the Pod's address and the Context's IRI, and up to eight Contexts of one
+  Pod get different indexes. Sorting, labels, write access and a reload do
+  not change it. A Context the Pod starts or stops listing (sharing changed,
+  or the last connection listing it signed out) can move another one whose
+  index it collides with. The text stays the identity; a colour only
+  decorates it.
+- `sources.pods` and `sources.choices` list every readable Context as
+  `usePodContexts` does, for example for a filter. There is no `select`:
+  naming a source never chooses one.
+- It reads what `usePodContexts` reads: under `contextSelection="on-demand"`
+  each signed-in connection's catalogue and the labels of up to 20 Contexts
+  per Pod, shared with every other reader of the same labels. An overview
+  that otherwise reads with `usePodLoad` alone, without catalogue requests,
+  gains these.
 
 ### Changing what the app may access
 
