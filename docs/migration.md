@@ -27,6 +27,13 @@ to `useLoad`, `usePodLoad`, `useList` or `createViewLoader` instead of an own
 `reload()` after such a failure; `isTransientFailure` of `@sempods/client-sdk`
 replaces an own check. See [load states](react-authoring.md#load-states).
 
+### Keyed Pod loads
+
+An app that kept its own map of `createViewLoader` loaders per key, to keep
+results and avoid aborting reads when keys come and go, can use
+`usePodLoads(keys, read, { priority, retain, retry, keep })` instead. See
+[many keyed reads at once](react-authoring.md#many-keyed-reads-at-once).
+
 ## From 0.8.0 to 0.9.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to
