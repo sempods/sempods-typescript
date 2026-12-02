@@ -44,6 +44,7 @@ import { catalogueLists } from '../runtime/binding.js';
 import {
   shallowEqual,
   useAppFacts,
+  useOptionalAppFacts,
   useContextDiscovery,
   useController,
   useView,
@@ -248,6 +249,7 @@ interface PodLoadOptions extends LoadOptions {
 /** What `useLoad` and `usePodLoad` return. */
 type Loaded<T> = ReturnType<typeof useLoad<T>>;
 const selectPod = (s: AppSnapshot) => s.pod;
+const isProvided = () => true;
 const noPod = () => null;
 /**
  * Loads the active BoundPod using the same cancellable/bounded loader as useLoad.
@@ -268,7 +270,10 @@ export function usePodLoad<T>(
  * withdraw its result; changed grants refresh ready data. `null` is `loading`
  * until startup settles, then `unavailable`. Each call is independent: one
  * source's failure, retry or cancel never touches another. The hook never
- * binds, and never reads another Pod or Context.
+ * binds, and never reads another Pod or Context. Unlike the active-Pod form
+ * it needs no `SempodsProvider`, so a demo can pass a memory Pod
+ * (`@sempods/app-sdk/testing`) without a runtime; there `null` is
+ * `unavailable`.
  */
 export function usePodLoad<T>(
   pod: BoundPod | null,
@@ -282,9 +287,12 @@ export function usePodLoad<T>(
 ): Loaded<T> {
   // The active-Pod form passes the read first; the explicit form a handle.
   const explicit = typeof first !== 'function';
-  // An explicit source does not follow (or re-render for) the active Pod.
-  const active = useAppFacts(explicit ? noPod : selectPod);
-  const settled = useAppFacts(startupSettled);
+  // An explicit source does not follow (or re-render for) the active Pod,
+  // and needs no provider: a memory Pod in a demo has no runtime.
+  const provided = useOptionalAppFacts(isProvided, false);
+  if (!explicit && !provided) throw new Error('SempodsProvider is required.');
+  const active = useOptionalAppFacts(explicit ? noPod : selectPod, null);
+  const settled = useOptionalAppFacts(startupSettled, true);
   const pod = explicit ? first : active;
   const read = (explicit ? second : first) as PodRead<T>;
   const options = (explicit ? third : second) as PodLoadOptions | undefined;
