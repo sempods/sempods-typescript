@@ -12,6 +12,7 @@ import {
   type ContextSourceList,
   type ContextUpdate,
   type ContextUpdateItem,
+  type PodContextGroup,
 } from '@sempods/app-sdk/react';
 import {
   ActionButton,
@@ -70,6 +71,7 @@ export type Area = 'all' | string;
 export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
   const sources = useContextSources();
   const overview = useContextUpdate(taskFields);
+  const { activeId } = useAppState();
   const [area, setArea] = useState<Area>('all');
   const [gone, setGone] = useState(false);
   const chosen =
@@ -82,11 +84,18 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
     setArea('all');
     setGone(true);
   }
-  // A row shows while its source is listed: rows of an area that can no
-  // longer be read leave the lists, their counts and the bulk action.
+  // A row leaves the lists, their counts and the bulk action once its area
+  // can no longer be read: a catalogue read now no longer lists it, or its
+  // connection stopped reading. While that is not known yet (the catalogue
+  // is unread, reading or failed), All areas keeps the row, without a badge.
   const visible = rows.filter((row) => {
     const source = sources.of(row);
-    return source !== null && (!chosen || source.key === chosen.key);
+    if (chosen) return source?.key === chosen.key;
+    if (source) return true;
+    const group = sources.pods.find(
+      (pod) => pod.connectionId === (row.connection ?? activeId),
+    );
+    return group !== undefined && !settled(group.status);
   });
   const open = visible.filter((row) => !overview.for(row).data.done);
   const done = visible.filter((row) => overview.for(row).data.done);
@@ -125,6 +134,14 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
   );
 }
 
+/**
+ * Whether a connection's status settles that a Context it does not list is
+ * gone: its catalogue was read now, or it no longer reads at all.
+ */
+function settled(status: PodContextGroup['status']) {
+  return status === 'ready' || status === 'signed-out' || status === 'ended';
+}
+
 /** The header choice; it only filters. */
 function AreaChoice({
   sources,
@@ -144,9 +161,7 @@ function AreaChoice({
       all="All areas"
       value={value?.key ?? 'all'}
       onChange={onChange}
-      text={(source) =>
-        source.writable ? source.text : `${source.text} · ${m.controls.canRead}`
-      }
+      note={(source) => (source.writable ? null : (m.controls.canRead ?? null))}
     />
   );
 }
@@ -165,7 +180,7 @@ function SourceSelect({
   placeholder,
   value,
   onChange,
-  text = (source) => source.text,
+  note = () => null,
 }: {
   readonly label: string;
   readonly sources: readonly ContextSource[];
@@ -176,9 +191,14 @@ function SourceSelect({
   readonly placeholder?: string;
   readonly value: string | null;
   readonly onChange: (key: string) => void;
-  readonly text?: (source: ContextSource) => string;
+  /** A mark after a source's name, in its option and as the value. */
+  readonly note?: (source: ContextSource) => string | null;
 }) {
   const id = useId();
+  const text = (source: ContextSource) => {
+    const mark = note(source);
+    return mark ? `${source.text} · ${mark}` : source.text;
+  };
   const item = (source: ContextSource) => (
     <SelectItem
       key={source.key}
@@ -206,7 +226,18 @@ function SourceSelect({
         <SelectTrigger className="min-h-11 whitespace-normal data-[size=default]:h-auto *:data-[slot=select-value]:line-clamp-none">
           <SelectValue>
             {({ defaultChildren }) =>
-              chosen ? <SourceBadge source={chosen} /> : defaultChildren
+              chosen ? (
+                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <SourceBadge source={chosen} />
+                  {note(chosen) && (
+                    <span className="text-muted-foreground">
+                      {note(chosen)}
+                    </span>
+                  )}
+                </span>
+              ) : (
+                defaultChildren
+              )
             }
           </SelectValue>
         </SelectTrigger>
@@ -589,7 +620,7 @@ export function linkedSource(
     const source = sources.of({ connection: group.connectionId, context });
     if (source) return { source, task };
   }
-  const status = (...kinds: string[]) =>
+  const status = (...kinds: PodContextGroup['status'][]) =>
     groups.some((g) => kinds.includes(g.status));
   if (status('restoring', 'unknown', 'loading', 'leaving'))
     return { problem: 'pending' };

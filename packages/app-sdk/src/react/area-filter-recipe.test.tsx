@@ -201,14 +201,18 @@ async function setup() {
       ]),
     ),
   );
-  return { runtime, alice, bob, writes, bobAreas, unconfirmed };
+  return { runtime, alice, bob, writes, bobAreas, unconfirmed, rows };
 }
 
-/** A labelled source control's trigger. */
-const control = (label: string) =>
-  screen
-    .getByText(label, { selector: 'span' })
-    .parentElement!.querySelector<HTMLElement>('[data-slot=select-trigger]')!;
+/** A source control's trigger, by the visible label that names it. */
+const control = (label: string) => {
+  const labels = screen.getByText(label, { selector: 'span' }).id;
+  return screen
+    .getAllByRole('button')
+    .find((b) =>
+      b.getAttribute('aria-labelledby')?.split(' ').includes(labels),
+    )!;
+};
 /** What a control shows as its value. */
 const shown = (label: string) =>
   control(label).querySelector('[data-slot=select-value]')!.textContent;
@@ -491,6 +495,35 @@ it('drops the rows of an area that can no longer be read, with their counts', as
   expect(titles()).toEqual(['Bread', 'Call Ann', 'Milk']);
   expect(screen.getByRole('heading', { name: 'Open (1)' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Done (2)' })).toBeTruthy();
+});
+
+it('keeps a row in All areas until a catalogue read settles that its area is gone', async () => {
+  const { runtime, bob, bobAreas, rows } = await setup();
+  const later = bobUrl + '/_system/contexts/later';
+  const eggs = rows.find((row) => row.snapshot.iri === 'urn:eggs')!;
+  act(() => setRows([...rows, { ...eggs, context: later }]));
+  // Bob's catalogue was read without it: that area is gone.
+  expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
+  // While Bob's areas are read again, it is not known to be gone.
+  const held = deferred<Response>();
+  bobAreas.answer = () => held.promise;
+  act(() => void runtime.loadContexts(bob).catch(() => {}));
+  await waitFor(() =>
+    expect(titles()).toEqual([
+      'Bread',
+      'Call Ann',
+      'Eggs',
+      'Eggs',
+      'Milk',
+      'Soap',
+    ]),
+  );
+  expect(screen.getByRole('heading', { name: 'Open (3)' })).toBeTruthy();
+  bobAreas.answer = null;
+  await act(async () =>
+    held.resolve(catalogue([shop, garden], [shop, garden], bobUrl)),
+  );
+  await waitFor(() => expect(titles()).toHaveLength(5));
 });
 
 it('keeps the notice of a row the filter hides', async () => {

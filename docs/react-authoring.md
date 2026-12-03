@@ -1213,9 +1213,12 @@ above:
   its options wrap a long name. A native select widens to its longest option
   and cuts the Pod off its value on a phone.
 - **One predicate** narrows every list, its counts and its bulk action to
-  the visible rows: a row is visible while `sources.of(row)` lists its
-  source and, with one area chosen, that source is the chosen one. Rows of an
-  area the app can no longer read leave the lists with it. A bulk action captures only visible rows (see
+  the visible rows: with one area chosen, a row is visible when
+  `sources.of(row)` is that source. In All areas a row leaves once its area
+  can no longer be read, when its connection's catalogue was read without it
+  or the connection stopped reading; while the catalogue is unread, reading
+  or failed, the row stays without a badge. A bulk action captures only
+  visible rows (see
   [several rows from one decision](#several-rows-from-one-decision)); pass
   the visible rows to `UnresolvedNotices` so hidden rows keep their notices.
 - **A read-only area** stays a usable filter: its rows show, and
