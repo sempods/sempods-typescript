@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   UnresolvedNotices,
   UpdateNotice,
@@ -70,9 +70,12 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
     setArea('all');
     setGone(true);
   }
-  const visible = chosen
-    ? rows.filter((row) => sources.of(row)?.key === chosen.key)
-    : rows;
+  // A row shows while its source is listed: rows of an area that can no
+  // longer be read leave the lists, their counts and the bulk action.
+  const visible = rows.filter((row) => {
+    const source = sources.of(row);
+    return source !== null && (!chosen || source.key === chosen.key);
+  });
   const open = visible.filter((row) => !overview.for(row).data.done);
   const done = visible.filter((row) => overview.for(row).data.done);
   return (
@@ -525,21 +528,26 @@ export function linkedSource(
   return { problem: 'not-connected' };
 }
 
-/** A link's task, or why it cannot be shown, in the app's words. */
+/**
+ * A link's task, or why it cannot be shown, in the app's words. `children`
+ * is the app's focused-task view: it gets the exact source and task IRI, and
+ * reads that task itself, for example with `useContextEditor` and the
+ * source's `connectionId` and `contextIri`, saying so when it is gone.
+ */
 export function LinkedTask({
   sources,
   search,
+  children,
 }: {
   readonly sources: ContextSourceList;
   readonly search: string;
+  readonly children: (linked: {
+    readonly source: ContextSource;
+    readonly task: string;
+  }) => ReactNode;
 }) {
   const linked = linkedSource(sources, search);
-  if ('source' in linked)
-    return (
-      <p className="m-0">
-        Linked task in <SourceBadge source={linked.source} />
-      </p>
-    );
+  if ('source' in linked) return children(linked);
   return (
     <p role="status">
       {

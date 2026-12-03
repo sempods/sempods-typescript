@@ -1197,8 +1197,10 @@ list of the view. The [area-filter recipe](../examples/todo/recipes/area-filter.
 composes it from `useContextSources`, `SourceBadge` and the row commands
 above:
 
-- **The filter only filters.** It is the app's own state (`'all'` or a Pod
-  address and Context IRI), starting on All. It never calls `select`,
+- **The filter only filters.** It is the app's own state, `'all'` or a
+  source's `key`, starting on All: the key names the connection too, so two
+  connections to one Pod stay apart. Links use the Pod address instead
+  (below). It never calls `select`,
   `selectTarget` or `selectContext`, so the SDK's selected Context, the write
   target, stays as it is until an operation needs one. Use
   `contextSelection="on-demand"`.
@@ -1209,8 +1211,9 @@ above:
   native select is enough for a filter; a control that shows the badge
   itself is app-ui's destination control.
 - **One predicate** narrows every list, its counts and its bulk action to
-  the visible rows: a row is visible when `sources.of(row)` is the chosen
-  source. A bulk action captures only visible rows (see
+  the visible rows: a row is visible while `sources.of(row)` lists its
+  source and, with one area chosen, that source is the chosen one. Rows of an
+  area the app can no longer read leave the lists with it. A bulk action captures only visible rows (see
   [several rows from one decision](#several-rows-from-one-decision)); pass
   the visible rows to `UnresolvedNotices` so hidden rows keep their notices.
 - **A read-only area** stays a usable filter: its rows show, and
@@ -1221,7 +1224,8 @@ above:
   IRI) and resolve only to that source among every connection to that Pod.
   While the Pod restores or reads its Contexts the link waits; a Pod that is
   not connected, failed to list its Contexts or does not list that one is
-  said so.
+  said so. A resolved link hands its source and task IRI to the app's
+  focused-task view, which reads that task.
 - **Creating** asks for a concrete writable destination: the filtered area
   when it is writable, else a "Save in" choice among writable, selectable
   sources, never an implicit fallback. Once a task is typed, its

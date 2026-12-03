@@ -21,6 +21,7 @@ import {
 } from '@sempods/app-sdk/react';
 import {
   AreaOverview,
+  LinkedTask,
   linkedSource,
   taskLink,
   type AreaRow,
@@ -458,6 +459,18 @@ it('returns to All areas when the filtered area goes away, and stays there', asy
   ).toBeNull();
 });
 
+it('drops the rows of an area that can no longer be read, with their counts', async () => {
+  const { runtime, bob, bobAreas } = await setup();
+  choose('Tasks · pod.example/bob');
+  expect(titles()).toEqual(['Eggs', 'Soap']);
+  bobAreas.list = [garden];
+  await act(() => runtime.loadContexts(bob));
+  await screen.findByText('That area is no longer available; showing all.');
+  expect(titles()).toEqual(['Bread', 'Call Ann', 'Milk']);
+  expect(screen.getByRole('heading', { name: 'Open (1)' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Done (2)' })).toBeTruthy();
+});
+
 it('keeps the notice of a row the filter hides', async () => {
   const { unconfirmed, writes } = await setup();
   unconfirmed.add('urn:eggs');
@@ -516,6 +529,21 @@ it('links a task by its exact source and resolves only that source', async () =>
   await waitFor(() =>
     expect(linkedSource(sources, later)).toEqual({ problem: 'unreadable' }),
   );
+  // A resolved link hands its exact task to the app's focused view.
+  const view = (search: string) =>
+    render(
+      <LinkedTask sources={sources} search={search}>
+        {({ source, task }) => (
+          <p data-testid="linked">{`${task} in ${source.key}`}</p>
+        )}
+      </LinkedTask>,
+    );
+  view(link);
+  view(taskLink(tasks, 'urn:eggs'));
+  expect(screen.getAllByTestId('linked').map((p) => p.textContent)).toEqual([
+    `urn:soap in ${tasks.key}`,
+    `urn:eggs in ${tasks.key}`,
+  ]);
   // Every row links to its own source.
   expect(
     screen
