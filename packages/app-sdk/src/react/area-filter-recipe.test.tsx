@@ -204,14 +204,38 @@ async function setup() {
   return { runtime, alice, bob, writes, bobAreas, unconfirmed };
 }
 
-const area = () => screen.getByLabelText('Area') as HTMLSelectElement;
+/** A labelled source control's trigger. */
+const control = (label: string) =>
+  screen
+    .getByText(label, { selector: 'span' })
+    .parentElement!.querySelector<HTMLElement>('[data-slot=select-trigger]')!;
+/** What a control shows as its value. */
+const shown = (label: string) =>
+  control(label).querySelector('[data-slot=select-value]')!.textContent;
+/** Opens a control, reads its options and Pod groups, and closes it. */
+const listed = (label: string) => {
+  fireEvent.click(control(label));
+  const list = screen.getByRole('listbox');
+  const result = {
+    options: within(list)
+      .getAllByRole('option')
+      .map((o) => o.textContent ?? ''),
+    groups: [...list.querySelectorAll('[data-slot=select-label]')].map(
+      (g) => g.textContent,
+    ),
+  };
+  fireEvent.keyDown(list, { key: 'Escape' });
+  return result;
+};
 const options = () =>
-  [...area().options].map((o) => o.textContent?.replace(/ · Read only$/, ''));
+  listed('Area').options.map((text) => text.replace(/ · Read only$/, ''));
 const choose = (text: string) => {
-  const option = [...area().options].find((o) =>
-    o.textContent?.startsWith(text),
-  )!;
-  fireEvent.change(area(), { target: { value: option.value } });
+  fireEvent.click(control('Area'));
+  fireEvent.click(
+    within(screen.getByRole('listbox'))
+      .getAllByRole('option')
+      .find((o) => o.textContent?.startsWith(text))!,
+  );
 };
 const titles = () =>
   screen
@@ -227,7 +251,7 @@ const rowBadges = () =>
 it('starts on All areas, lists every readable area by its source and filters without selecting', async () => {
   const { runtime } = await setup();
   const before = runtime.getSnapshot().map((c) => c.selectedContext ?? null);
-  expect(area().value).toBe('all');
+  expect(shown('Area')).toBe('All areas');
   // Equal labels on two Pods read apart; empty and read-only areas count.
   // In connection order, which the runtime decides.
   expect(options()[0]).toBe('All areas');
@@ -237,13 +261,11 @@ it('starts on All areas, lists every readable area by its source and filters wit
     'Tasks · pod.example/alice',
     'Tasks · pod.example/bob',
   ]);
-  expect(
-    [...area().querySelectorAll('optgroup')].map((g) => g.label).sort(),
-  ).toEqual(['pod.example/alice', 'pod.example/bob']);
-  expect(
-    [...area().options].find((o) => o.textContent?.startsWith('Home'))
-      ?.textContent,
-  ).toBe('Home · pod.example/alice · Read only');
+  const { groups, options: texts } = listed('Area');
+  expect(groups.sort()).toEqual(['pod.example/alice', 'pod.example/bob']);
+  expect(texts.find((t) => t.startsWith('Home'))).toBe(
+    'Home · pod.example/alice · Read only',
+  );
   expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
   expect(screen.getByRole('heading', { name: 'Open (2)' })).toBeTruthy();
   // All areas: each row names its source, by badge and in its name.
@@ -282,12 +304,14 @@ it('keeps a read-only area usable and asks where to save', async () => {
         .disabled,
     ).toBe(true),
   );
-  const saveIn = screen.getByLabelText('Save in') as HTMLSelectElement;
-  expect(saveIn.value).toBe('');
+  expect(shown('Save in')).toBe('Choose an area');
   // Only writable areas are destinations, never the read-only filter.
-  const destinations = [...saveIn.options].map((o) => o.textContent);
-  expect(destinations[0]).toBe('Choose an area');
-  expect(destinations.slice(1).sort()).toEqual([
+  const destinations = listed('Save in');
+  expect(destinations.groups.sort()).toEqual([
+    'pod.example/alice',
+    'pod.example/bob',
+  ]);
+  expect(destinations.options.sort()).toEqual([
     'Garden · pod.example/bob',
     'Tasks · pod.example/alice',
     'Tasks · pod.example/bob',
@@ -354,9 +378,7 @@ it("creates in the filter's writable area, and in another Pod's only after selec
     expect(writes).toEqual(['PUT Tasks bob', 'PUT Tasks alice']),
   );
   // The filter stays as it was.
-  expect(area().selectedOptions[0]?.textContent).toBe(
-    'Tasks · pod.example/alice',
-  );
+  expect(shown('Area')).toBe('Tasks · pod.example/alice');
 });
 
 it('keeps a draft while its area reloads', async () => {
@@ -445,13 +467,13 @@ it('returns to All areas when the filtered area goes away, and stays there', asy
   bobAreas.list = [shop];
   await act(() => runtime.loadContexts(bob));
   await screen.findByText('That area is no longer available; showing all.');
-  expect(area().value).toBe('all');
+  expect(shown('Area')).toBe('All areas');
   expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
   // The area comes back: the view does not narrow again by itself.
   bobAreas.list = [shop, garden];
   await act(() => runtime.loadContexts(bob));
   await waitFor(() => expect(options()).toContain('Garden · pod.example/bob'));
-  expect(area().value).toBe('all');
+  expect(shown('Area')).toBe('All areas');
   expect(titles()).toHaveLength(5);
   choose('Tasks · pod.example/bob');
   expect(
@@ -514,7 +536,8 @@ it('links a task by its exact source and resolves only that source', async () =>
   expect(linkedSource(sources, '?pod=' + encodeURIComponent(pod))).toEqual({
     problem: 'invalid',
   });
-  // While that Pod reads its Contexts, an unlisted one is not yet known.
+  // While that Pod reads its Contexts, neither an unlisted Context nor one
+  // it listed before is known: the new read may no longer list it.
   const later = params(bobUrl, bobUrl + '/_system/contexts/later');
   const held = deferred<Response>();
   bobAreas.answer = () => held.promise;
@@ -522,12 +545,28 @@ it('links a task by its exact source and resolves only that source', async () =>
   await waitFor(() =>
     expect(linkedSource(sources, later)).toEqual({ problem: 'pending' }),
   );
+  expect(linkedSource(sources, link)).toEqual({ problem: 'pending' });
   bobAreas.answer = null;
   await act(async () =>
     held.resolve(catalogue([shop, garden], [shop, garden], bobUrl)),
   );
   await waitFor(() =>
     expect(linkedSource(sources, later)).toEqual({ problem: 'unreadable' }),
+  );
+  // A failed reload keeps the area for its rows, but not for a link.
+  bobAreas.answer = async () => new Response(null, { status: 500 });
+  await act(() => runtime.loadContexts(bob).catch(() => {}));
+  await waitFor(() =>
+    expect(linkedSource(sources, link)).toEqual({ problem: 'failed' }),
+  );
+  expect(sources.of({ connection: bob, context: shop })?.key).toBe(tasks.key);
+  bobAreas.answer = null;
+  await act(() => runtime.loadContexts(bob));
+  await waitFor(() =>
+    expect(linkedSource(sources, link)).toEqual({
+      source: expect.objectContaining({ key: tasks.key }),
+      task: 'urn:soap',
+    }),
   );
   // A resolved link hands its exact task to the app's focused view.
   const view = (search: string) =>

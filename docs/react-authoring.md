@@ -1206,10 +1206,12 @@ above:
   `contextSelection="on-demand"`.
 - **Options come from the catalogues**, `sources.pods` and `sources.choices`,
   not from the rows: empty and read-only Contexts are listed too, grouped by
-  Pod once there are several, and every option reads `source.text`, so equal labels on two Pods
-  read apart. Mark read-only ones with the SDK's `controls.canRead`. A
-  native select is enough for a filter; a control that shows the badge
-  itself is app-ui's destination control.
+  Pod once there are several, and every option reads `source.text`, so
+  equal labels on two Pods read apart. Mark read-only ones with the SDK's
+  `controls.canRead`. Build the choice, and "Save in", like app-ui's
+  destination control: its value is the source's badge, and the control and
+  its options wrap a long name. A native select widens to its longest option
+  and cuts the Pod off its value on a phone.
 - **One predicate** narrows every list, its counts and its bulk action to
   the visible rows: a row is visible while `sources.of(row)` lists its
   source and, with one area chosen, that source is the chosen one. Rows of an

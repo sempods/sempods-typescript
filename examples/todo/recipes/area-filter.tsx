@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
 import {
   UnresolvedNotices,
   UpdateNotice,
@@ -13,7 +13,19 @@ import {
   type ContextUpdate,
   type ContextUpdateItem,
 } from '@sempods/app-sdk/react';
-import { ActionButton, Checkbox, Input, SourceBadge } from '@sempods/app-ui';
+import {
+  ActionButton,
+  Checkbox,
+  Input,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+  SourceBadge,
+} from '@sempods/app-ui';
 import { emptyTask, taskFields, type Task } from '../src/domain.js';
 import {
   ConfirmRemoval,
@@ -124,33 +136,96 @@ function AreaChoice({
   readonly onChange: (area: Area) => void;
 }) {
   const { messages: m } = useSdkLocale();
-  const option = (source: ContextSource) => (
-    <option key={source.key} value={source.key}>
-      {source.writable ? source.text : `${source.text} · ${m.controls.canRead}`}
-    </option>
-  );
   return (
-    <label className="grid gap-1.5">
-      Area
-      {/* A native select is enough for a filter; a destination control
-          that shows the badge is the app-ui README's `source-select.tsx`. */}
-      <select
-        className="min-h-11"
-        value={value?.key ?? 'all'}
-        onChange={(event) => onChange(event.target.value)}
+    <SourceSelect
+      label="Area"
+      sources={sources.choices}
+      groups={sources.pods.length > 1}
+      all="All areas"
+      value={value?.key ?? 'all'}
+      onChange={onChange}
+      text={(source) =>
+        source.writable ? source.text : `${source.text} · ${m.controls.canRead}`
+      }
+    />
+  );
+}
+
+/**
+ * A choice among sources whose value shows the chosen source's badge, as
+ * app-ui's destination control (its README's `source-select.tsx`): the
+ * control and its options wrap a long name instead of widening the page, so
+ * the Pod that tells equal labels apart stays in view.
+ */
+function SourceSelect({
+  label,
+  sources,
+  groups,
+  all,
+  placeholder,
+  value,
+  onChange,
+  text = (source) => source.text,
+}: {
+  readonly label: string;
+  readonly sources: readonly ContextSource[];
+  /** Group the options by Pod, as `ContextSwitch` does. */
+  readonly groups: boolean;
+  /** A first option, with the key `'all'`, that is no source. */
+  readonly all?: string;
+  readonly placeholder?: string;
+  readonly value: string | null;
+  readonly onChange: (key: string) => void;
+  readonly text?: (source: ContextSource) => string;
+}) {
+  const id = useId();
+  const item = (source: ContextSource) => (
+    <SelectItem
+      key={source.key}
+      id={source.key}
+      textValue={text(source)}
+      className="*:first:min-w-0 *:first:shrink *:first:whitespace-normal *:first:wrap-anywhere"
+    >
+      {text(source)}
+    </SelectItem>
+  );
+  const pods = [...new Set(sources.map((source) => source.connectionId))];
+  const chosen = sources.find((source) => source.key === value) ?? null;
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <span id={id}>{label}</span>
+      <Select
+        aria-labelledby={id}
+        className="w-full min-w-0"
+        placeholder={placeholder}
+        value={value}
+        onChange={(key) => {
+          if (key !== null) onChange(String(key));
+        }}
       >
-        <option value="all">All areas</option>
-        {sources.pods.length > 1
-          ? sources.pods.map((pod) => (
-              <optgroup key={pod.connectionId} label={pod.label}>
-                {sources.choices
-                  .filter((s) => s.connectionId === pod.connectionId)
-                  .map(option)}
-              </optgroup>
-            ))
-          : sources.choices.map(option)}
-      </select>
-    </label>
+        <SelectTrigger className="min-h-11 whitespace-normal data-[size=default]:h-auto *:data-[slot=select-value]:line-clamp-none">
+          <SelectValue>
+            {({ defaultChildren }) =>
+              chosen ? <SourceBadge source={chosen} /> : defaultChildren
+            }
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {all !== undefined && <SelectItem id="all">{all}</SelectItem>}
+          {groups
+            ? pods.map((pod) => {
+                const own = sources.filter((s) => s.connectionId === pod);
+                return (
+                  <SelectGroup key={pod}>
+                    <SelectLabel>{own[0]?.podLabel}</SelectLabel>
+                    {own.map(item)}
+                  </SelectGroup>
+                );
+              })
+            : sources.map(item)}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
@@ -375,21 +450,14 @@ function NewTask({
           )}
         </>
       ) : (
-        <label className="grid gap-1.5">
-          Save in
-          <select
-            className="min-h-11"
-            value={destination?.key ?? ''}
-            onChange={(event) => setPicked(event.target.value || null)}
-          >
-            <option value="">Choose an area</option>
-            {offered.map((source) => (
-              <option key={source.key} value={source.key}>
-                {source.text}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SourceSelect
+          label="Save in"
+          sources={offered}
+          groups={sources.pods.length > 1}
+          placeholder="Choose an area"
+          value={destination?.key ?? null}
+          onChange={setPicked}
+        />
       )}
       {destination && destination.connectionId === activeId ? (
         <TaskForm
@@ -514,7 +582,10 @@ export function linkedSource(
   const task = params.get('task');
   if (!pod || !context || !task) return { problem: 'invalid' };
   const groups = sources.pods.filter((p) => p.podUrl === pod);
-  for (const group of groups) {
+  // Only a catalogue read now confirms a link. One kept from an earlier
+  // read, while it reloads or after its reload failed, may no longer list
+  // the Context, so such a connection answers by its status below.
+  for (const group of groups.filter((g) => g.status === 'ready')) {
     const source = sources.of({ connection: group.connectionId, context });
     if (source) return { source, task };
   }
