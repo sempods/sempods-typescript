@@ -819,6 +819,17 @@ export interface ContextSourceList {
   readonly choices: readonly ContextSource[];
   /** The listed source of a row, or `null` while its Pod has not listed it. */
   of(ref: ContextSourceRef): ContextSource | null;
+  /**
+   * Whether a row's Context can be read, as far as is known. `listed` when
+   * `of` names its source. `unlisted` when the last catalogue the connection
+   * read (also one kept while it reloads or after a failed reload) does not
+   * list it as readable, or an exact preset leaves it out, or the connection
+   * no longer reads and cannot be restored, or is gone. `unknown` while that
+   * is not known yet: no catalogue was read so far, the session restores, is
+   * leaving or ended `restorable`, or the row names no connection while none
+   * is active.
+   */
+  listing(ref: ContextSourceRef): 'listed' | 'unlisted' | 'unknown';
 }
 
 /**
@@ -876,7 +887,32 @@ export function useContextSources(
     return (ref: ContextSourceRef) =>
       byKey.get(`${ref.connection ?? activeId}\n${ref.context}`) ?? null;
   }, [choices, activeId]);
-  return { pods, choices, of };
+  const listing = useMemo(() => {
+    const byId = new Map(connections.map((c) => [c.id, c]));
+    return (ref: ContextSourceRef): 'listed' | 'unlisted' | 'unknown' => {
+      if (of(ref)) return 'listed';
+      const id = ref.connection ?? activeId;
+      if (id === null) return 'unknown';
+      const connection = byId.get(id);
+      if (!connection) return 'unlisted';
+      if (connection.reading === null) {
+        const { session } = connection;
+        // A restorable session ended only because the Pod or storage was
+        // unavailable; it is not a sign-out.
+        return session.kind === 'restoring' ||
+          session.kind === 'leaving' ||
+          ('restorable' in session && session.restorable)
+          ? 'unknown'
+          : 'unlisted';
+      }
+      // A catalogue read once stays known while it reloads or failed.
+      const { catalogue } = connection;
+      return catalogue.kind !== 'unknown' && catalogue.contexts
+        ? 'unlisted'
+        : 'unknown';
+    };
+  }, [connections, activeId, of]);
+  return { pods, choices, of, listing };
 }
 
 /**

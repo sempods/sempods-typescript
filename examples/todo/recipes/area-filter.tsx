@@ -71,7 +71,6 @@ export type Area = 'all' | string;
 export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
   const sources = useContextSources();
   const overview = useContextUpdate(taskFields);
-  const { activeId } = useAppState();
   const [area, setArea] = useState<Area>('all');
   const [gone, setGone] = useState(false);
   const chosen =
@@ -85,19 +84,15 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
     setGone(true);
   }
   // A row leaves the lists, their counts and the bulk action once its area
-  // can no longer be read: a catalogue read now no longer lists it, or its
-  // connection stopped reading. While that is not known yet (the catalogue
-  // is unread, reading or failed), All areas keeps the row; it shows a badge
-  // only while a kept listing still names its source.
-  const visible = rows.filter((row) => {
-    const source = sources.of(row);
-    if (chosen) return source?.key === chosen.key;
-    if (source) return true;
-    const group = sources.pods.find(
-      (pod) => pod.connectionId === (row.connection ?? activeId),
-    );
-    return group !== undefined && !settled(group.status);
-  });
+  // is known to be unreadable: its connection's last catalogue (also one kept
+  // while it reloads or after a failed reload) does not list it, or the
+  // connection stopped reading. Before a first catalogue read, All areas
+  // keeps the row without a badge.
+  const visible = rows.filter((row) =>
+    chosen
+      ? sources.of(row)?.key === chosen.key
+      : sources.listing(row) !== 'unlisted',
+  );
   const open = visible.filter((row) => !overview.for(row).data.done);
   const done = visible.filter((row) => overview.for(row).data.done);
   return (
@@ -133,14 +128,6 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
       <NewTask sources={sources} chosen={chosen} />
     </section>
   );
-}
-
-/**
- * Whether a connection's status settles that a Context it does not list is
- * gone: its catalogue was read now, or it no longer reads at all.
- */
-function settled(status: PodContextGroup['status']) {
-  return status === 'ready' || status === 'signed-out' || status === 'ended';
 }
 
 /** The header choice; it only filters. */

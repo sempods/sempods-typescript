@@ -505,32 +505,33 @@ it('drops the rows of an area that can no longer be read, with their counts', as
   expect(screen.getByRole('heading', { name: 'Done (2)' })).toBeTruthy();
 });
 
-it('keeps a row in All areas until a catalogue read settles that its area is gone', async () => {
-  const { runtime, bob, bobAreas, rows } = await setup();
-  const later = bobUrl + '/_system/contexts/later';
-  const eggs = rows.find((row) => row.snapshot.iri === 'urn:eggs')!;
-  act(() => setRows([...rows, { ...eggs, context: later }]));
-  // Bob's catalogue was read without it: that area is gone.
-  expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
-  // While Bob's areas are read again, it is not known to be gone.
+it('keeps a removed area out of All areas while its Pod reloads or the reload fails', async () => {
+  const { runtime, bob, bobAreas } = await setup();
+  bobAreas.list = [garden];
+  await act(() => runtime.loadContexts(bob));
+  await waitFor(() => expect(titles()).toEqual(['Bread', 'Call Ann', 'Milk']));
+  // The listing read last still says the area is gone.
   const held = deferred<Response>();
   bobAreas.answer = () => held.promise;
   act(() => void runtime.loadContexts(bob).catch(() => {}));
   await waitFor(() =>
-    expect(titles()).toEqual([
-      'Bread',
-      'Call Ann',
-      'Eggs',
-      'Eggs',
-      'Milk',
-      'Soap',
-    ]),
+    expect(sources.pods.find((p) => p.connectionId === bob)?.status).toBe(
+      'loading',
+    ),
   );
-  expect(screen.getByRole('heading', { name: 'Open (3)' })).toBeTruthy();
+  expect(titles()).toEqual(['Bread', 'Call Ann', 'Milk']);
+  await act(async () => held.resolve(new Response(null, { status: 500 })));
+  await waitFor(() =>
+    expect(sources.pods.find((p) => p.connectionId === bob)?.status).toBe(
+      'failed',
+    ),
+  );
+  expect(titles()).toEqual(['Bread', 'Call Ann', 'Milk']);
+  expect(screen.getByRole('heading', { name: 'Open (1)' })).toBeTruthy();
+  // A read that lists it again brings its rows back.
   bobAreas.answer = null;
-  await act(async () =>
-    held.resolve(catalogue([shop, garden], [shop, garden], bobUrl)),
-  );
+  bobAreas.list = [shop, garden];
+  await act(() => runtime.loadContexts(bob));
   await waitFor(() => expect(titles()).toHaveLength(5));
 });
 

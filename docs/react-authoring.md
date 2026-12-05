@@ -863,6 +863,15 @@ const source = sources.of(row);
   Context: before it is read, once the connection signs out or ends, and for
   a Context an exact preset leaves out. Show nothing or a placeholder then. A
   source keeps its text while its catalogue reloads or after a failed reload.
+- `sources.listing(row)` says whether the row's Context can be read, as far
+  as is known: `listed` when `of` names its source; `unlisted` when the
+  connection's last catalogue (also one kept while it reloads or after a
+  failed reload) does not list it, an exact preset leaves it out, or the
+  connection no longer reads and cannot be restored, or is gone; `unknown`
+  before a first catalogue read, while the session restores or leaves for a
+  sign-in, and after it ended `restorable`. Under `signIn: 'optional'` or
+  `'none'` a connection that signs out reads on anonymously, so its rows
+  follow that catalogue. Hide a row only when it is `unlisted`.
 - `source.tint` is a decorative index from 0 to 7 for a colour. It comes from
   the Pod's address and the Context's IRI, and up to eight Contexts of one
   Pod get different indexes. Sorting, labels, write access and a reload do
@@ -1214,13 +1223,11 @@ above:
   and cuts the Pod off its value on a phone.
 - **One predicate** narrows every list, its counts and its bulk action to
   the visible rows: with one area chosen, a row is visible when
-  `sources.of(row)` is that source. In All areas a row leaves once its area
-  can no longer be read, when its connection's catalogue was read without it
-  or the connection stopped reading; while the catalogue is unread, reading
-  or failed, the row stays. It keeps its badge while the listing kept from
-  an earlier read still names its source, and shows none while no listing
-  does. A bulk action captures only
-  visible rows (see
+  `sources.of(row)` is that source. In All areas a row is visible unless
+  `sources.listing(row)` is `unlisted`: a failed reload keeps an area that a
+  read found gone hidden, and a row whose source the kept listing still
+  names keeps its badge. Before a first catalogue read the row stays without
+  a badge. A bulk action captures only visible rows (see
   [several rows from one decision](#several-rows-from-one-decision)); pass
   the visible rows to `UnresolvedNotices` so hidden rows keep their notices.
 - **A read-only area** stays a usable filter: its rows show, and
