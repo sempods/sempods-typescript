@@ -203,10 +203,23 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     and end with the fields, it sits on the dialog's surface at its bottom
     edge above the bottom inset and covers the content while it scrolls, and
     below 320px high it scrolls with the content (#428); on the phone and at
-    740 × 360, a save the Pod refuses or answers with a conflict while the
-    fields are scrolled to the top brings its notice, or the review from its
-    top, into view clear of the footer, without moving the focus to it
-    (#471);
+    740 × 360, a save the Pod refuses while the fields are scrolled to the
+    top brings its notice into view clear of the footer, without moving the
+    focus to it (#471), and one it answers with a conflict while they are
+    scrolled to their end focuses the review's heading at the top of the
+    visible part, its actions above the footer at 740 × 360 and scrolling
+    with it on the phone (#437);
+  - the review of the README's task dialog after the person's own Save
+    meets another client's change (`?screen=review`, #437): at 375 × 812 and
+    692 × 800 its heading focused and in view with **Continue with my
+    changes**, the values stacked at 375 and in two columns at 692; with a
+    2,000-character note and all fields shown, its actions in view above the
+    footer while the review is, never over it; by keyboard its controls
+    before the fields, then Continue and Save writing on the compared
+    version and keeping the other client's description; hidden and shown again
+    (`Activity`), the review kept without taking the focus; the value labels
+    and the note's contrast, light and dark; at 812 × 375 its actions inside
+    44px side insets (Chromium);
   - the calendar-date roundtrip with the SDK's `date` field in
     Europe/Berlin, UTC+14 and UTC−11: stored `xsd:date` after Apply and Save,
     nothing written after a cancelled chooser or edit, a zoned `xsd:dateTime`

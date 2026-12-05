@@ -111,6 +111,42 @@ ${surfaces} :where(summary) { min-height:44px; padding-block:10px; cursor:pointe
 :where([data-sempods-ui="editor"]) > :where(section) { border-block:1px solid var(--sp-line); padding-block:12px; margin-block:16px; }
 :where([data-sempods-ui="editor"]) :where(h3) { font-size:1rem; font-weight:600; margin-block:16px 8px; }
 :where([data-sempods-ui="editor"]) > :where(section) > :where(button) { margin-block:4px; }
+/* The review comes first: its heading names the decision, a divider below sets it
+   apart from the fields. Its own width decides the layout (a row, a card or a
+   dialog): stacked pairs, each value beside its label, and two columns from 34rem. */
+:where([data-sempods-ui="editor"]) > :where([data-sempods-ui="review"]) { container-type:inline-size; border-block-start:0; padding-block:0; margin-block:0 16px; }
+:where([data-sempods-ui="review"]) > :where(h3:first-child) { margin-block-start:0; }
+:where([data-sempods-ui="review"]) :where(.sp-sdk-columns) { color:var(--sp-muted); font-size:.875rem; margin-block:12px 4px; }
+:where([data-sempods-ui="review"]) :where(.sp-sdk-columns:not([data-caption])), :where([data-sempods-ui="review"]) :where(.sp-sdk-columns) > :where([aria-hidden]) { display:none; }
+:where([data-sempods-ui="review"]) :where(.sp-sdk-columns) + :where(dl) { margin-block-start:4px; }
+:where([data-sempods-ui="review"]) :where([data-sempods-ui="comparison"]) > :where(div) > :where(dt) { color:var(--sp-text); font-size:1rem; font-weight:600; }
+:where([data-sempods-ui="review"]) :where(.sp-sdk-pair) { margin:2px 0 0; padding:0; border:0; gap:2px; }
+:where([data-sempods-ui="review"]) :where(.sp-sdk-pair) > :where(div) { display:flex; flex-wrap:wrap; column-gap:12px; }
+:where([data-sempods-ui="review"]) :where(.sp-sdk-pair) > :where(div) > :where(dt) { flex:0 0 9rem; line-height:1.5rem; padding-block-start:1px; }
+:where([data-sempods-ui="review"]) :where(.sp-sdk-pair) > :where(div) > :where(dd) { flex:1 1 10rem; min-width:0; }
+:where([data-sempods-ui="review"]) :where(.sp-sdk-note) { margin:4px 0 0; font-size:.875rem; font-style:italic; }
+:where([data-sempods-ui="review"]) > :where(details) { color:var(--sp-text); font-size:1rem; }
+:where([data-sempods-ui="review"]) > :where(details) > :where(summary) { width:fit-content; color:var(--sp-secondary-text); font-weight:500; }
+/* The actions end the review and stay at the bottom edge while any of it shows,
+   above a frame's footer (its measured height); a phone gives each its own row.
+   Below 30rem high those rows would cover the comparison and the footer, so
+   they scroll with the review; in one row (from 34rem wide) they stay from
+   20rem high, below which the footer scrolls with the content too. */
+:where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) { position:sticky; bottom:0; z-index:1; justify-content:flex-end; margin-block-start:12px; padding-block:12px calc(12px + env(safe-area-inset-bottom,0px)); border-block-start:1px solid var(--sp-line); background:var(--sp-bg); }
+:where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) > :where(button) { flex:1 1 auto; }
+:where([data-sempods-ui="editor"][data-inline]) > :where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) { background:color-mix(in srgb,var(--sp-accent) 5%,var(--sp-bg)); }
+:where([data-sempods-frame]) :where([data-sempods-ui="editor"][data-presentation="plain"]) > :where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) { bottom:var(--sp-footer,calc(61px + var(--sempods-frame-bottom,0px))); padding-block-end:12px; background:var(--sempods-frame-bg,var(--sp-bg)); }
+@media (height < 30rem) { :where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) { position:static; } }
+@container (min-width:34rem) {
+  :where([data-sempods-ui="review"]) :where(.sp-sdk-columns), :where([data-sempods-ui="review"]) :where([data-sempods-ui="comparison"]) > :where(div) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,2fr); column-gap:16px; }
+  :where([data-sempods-ui="review"]) :where(.sp-sdk-columns) > :where([aria-hidden]) { display:block; }
+  :where([data-sempods-ui="review"]) :where([data-sempods-ui="comparison"]) > :where(div) > :where(dd) { grid-column:2 / -1; }
+  :where([data-sempods-ui="review"]) :where(.sp-sdk-pair) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:16px; margin:0; }
+  :where([data-sempods-ui="review"]) :where(.sp-sdk-pair) > :where(div) { display:block; }
+  :where([data-sempods-ui="review"]) :where(.sp-sdk-pair) > :where(div) > :where(dt) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  :where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) > :where(button) { flex:0 1 auto; }
+  @media (height >= 20rem) { :where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) { position:sticky; } }
+}
 :where([data-sempods-ui="remove-button"]) { display:inline-grid; place-items:center; flex:none; box-sizing:border-box; min-width:44px; min-height:44px; padding:0 10px; border:0; border-radius:calc(var(--sp-radius) * 2.75); color:var(--sp-muted); background:transparent; font-weight:500; cursor:pointer; }
 :where([data-sempods-ui="remove-button"]:hover:not(:disabled)) { color:var(--sp-text); background:color-mix(in srgb,var(--sp-accent) 8%,transparent); }
 :where([data-sempods-ui="remove-button"]:disabled) { opacity:.55; cursor:default; }

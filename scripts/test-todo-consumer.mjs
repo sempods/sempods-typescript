@@ -1746,10 +1746,15 @@ try {
     conflict = true;
     await draft.fill('Mine');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
+    // The person's own Save: the review, named by its heading, takes the
+    // focus there instead of announcing itself (#437).
     await page
-      .getByRole('alert')
+      .getByRole('region', {
+        name: 'Keep your changes or use the pod’s version?',
+      })
       .filter({ hasText: 'The pod has changed' })
       .waitFor();
+    await page.waitForFunction(() => document.activeElement?.tagName === 'H3');
     assert.equal(await draft.inputValue(), 'Mine');
     await page
       .getByRole('button', { name: 'Continue with my changes', exact: true })
@@ -1777,7 +1782,12 @@ try {
     const before = writes;
     await draft.fill('Unknown');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: 'unconfirmed' }).waitFor();
+    // The person's own Save: the review is named by its heading (#437).
+    await page
+      .getByRole('region', {
+        name: 'Check whether your change reached the pod',
+      })
+      .waitFor();
     assert.equal(writes, before + 1);
     await page.unroute('**/_system/resources/**', loseAnswer);
     // Cancel discards after the comparison read and closes; reopen the row.
@@ -1982,13 +1992,15 @@ try {
     await page.route('**/_system/resources/**', loseAnswer);
     const beforeDelete = writes;
     await confirmDelete(page);
-    await page.getByRole('alert').filter({ hasText: 'unconfirmed' }).waitFor();
+    // The person's own Delete opens the review in the editor (#437).
+    await page.locator('[data-sempods-ui="review"]').waitFor();
     assert.equal(writes, beforeDelete + 1);
     await page.unroute('**/_system/resources/**', loseAnswer);
     await page
       .getByRole('button', { name: 'Check current version', exact: true })
       .click();
-    await page.getByRole('alert').filter({ hasText: 'unconfirmed' }).waitFor();
+    // The delete took effect: the check finds the task gone.
+    await page.getByRole('region', { name: 'No longer on the pod' }).waitFor();
     await page
       .getByRole('button', { name: 'I have checked the pod', exact: true })
       .click();

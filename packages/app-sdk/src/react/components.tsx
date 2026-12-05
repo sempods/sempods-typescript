@@ -9,7 +9,6 @@ import type {
   ResourceEditor as Editor,
   SaveOutcome,
   RemoveOutcome,
-  TextVariant,
 } from '@sempods/client-sdk/edit';
 import {
   useStartCount,
@@ -28,6 +27,15 @@ import { SdkStyles } from './styles.js';
 import { ConfirmDialog } from './confirm.js';
 import { startCount, succeeded } from '../authoring/changes.js';
 import { editorTarget } from '../authoring/editor.js';
+import {
+  Comparison,
+  ReviewSection,
+  type DraftValueLabels,
+  type FieldLabels,
+  type FieldValueLabels,
+} from './comparison.js';
+
+export type { FieldLabels, FieldValueLabels } from './comparison.js';
 
 function Notice({
   children,
@@ -451,212 +459,6 @@ export function CallbackNotice() {
   );
 }
 /**
- * A comparison must never make two different values look equal: show every
- * digit of the shortest exact form (as `String` does), with the locale's
- * separators. Exponent forms and non-finite values stay as `String` shows them.
- */
-function exactNumber(value: number, locale: string): string {
-  const plain = String(value);
-  if (!Number.isFinite(value) || /e/i.test(plain)) return plain;
-  const digits = plain.split('.')[1]?.length ?? 0;
-  return new Intl.NumberFormat(locale, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(value);
-}
-/** Display names for draft fields; a missing name shows the field key. */
-export type FieldLabels = { readonly [field: string]: string | undefined };
-/**
- * Display names for a field's values, by field and exact string value, for
- * example `{ status: { open: 'Open' } }`; an unlisted value shows as it is.
- */
-export type FieldValueLabels = {
-  readonly [field: string]: ValueLabels | undefined;
-};
-type ValueLabels = { readonly [value: string]: string | undefined };
-/** Names for one field's string values, or those of its list items. */
-type DraftValueLabels<V> = [NonNullable<V>] extends [string]
-  ? { readonly [S in NonNullable<V>]?: string }
-  : NonNullable<V> extends readonly (infer I)[]
-    ? DraftValueLabels<I>
-    : never;
-/**
- * A `TextVariant` from `@sempods/client-sdk/edit`, recognised by its exact
- * shape, so apps keep it in their drafts as read.
- */
-function isTextVariant(value: object): value is TextVariant {
-  const v = value as Record<string, unknown>;
-  return (
-    Object.keys(v).length === 4 &&
-    (v.language === null || typeof v.language === 'string') &&
-    (v.value === null || typeof v.value === 'string') &&
-    Array.isArray(v.values) &&
-    v.values.every((item) => typeof item === 'string') &&
-    typeof v.ambiguous === 'boolean'
-  );
-}
-/**
- * One compared value. Missing (`undefined`, `null`, no items, a variant
- * without values) and empty text read differently; a text variant keeps its
- * language and shows every value of a conflict; other structures show their
- * parts instead of `[object Object]`.
- */
-function Shown({
-  value,
-  seen = [],
-  names,
-}: {
-  readonly value: unknown;
-  readonly seen?: readonly object[];
-  /** The app's names for this string value, or for a list's string items. */
-  readonly names?: ValueLabels | undefined;
-}) {
-  const { messages, locale, timeZone } = useSdkLocale();
-  const m = messages.controls;
-  const none = <span className="sp-sdk-none">{m.noValue ?? '—'}</span>;
-  const text = (v: string, language?: string | null) =>
-    v === '' ? (
-      <span className="sp-sdk-none">{m.emptyText ?? '""'}</span>
-    ) : (
-      <span lang={language ?? undefined}>{v}</span>
-    );
-  if (value === undefined || value === null) return none;
-  const named =
-    typeof value === 'string' && names && Object.hasOwn(names, value)
-      ? names[value]
-      : undefined;
-  if (named !== undefined) return <span>{named}</span>;
-  if (typeof value === 'string') return text(value);
-  if (typeof value === 'boolean') return <>{value ? m.yes : m.no}</>;
-  if (typeof value === 'number') return <>{exactNumber(value, locale)}</>;
-  if (typeof value !== 'object') return <>{String(value)}</>;
-  if (value instanceof Date) {
-    // The locale's form only where it loses nothing: whole seconds, a
-    // four-digit year, and the zone's offset, so the hour repeated when the
-    // clocks go back cannot make two instants look alike. Otherwise ISO.
-    const time = value.valueOf();
-    const year = Number.isFinite(time) ? value.getUTCFullYear() : 0;
-    return (
-      <>
-        {!Number.isFinite(time)
-          ? String(value)
-          : time % 1000 === 0 && year > 1000 && year < 9999
-            ? new Intl.DateTimeFormat(locale, {
-                dateStyle: 'medium',
-                timeStyle: 'long',
-                timeZone,
-              }).format(value)
-            : value.toISOString()}
-      </>
-    );
-  }
-  // A cycle cannot be shown; stop where it repeats.
-  if (seen.includes(value)) return <>…</>;
-  const inner = [...seen, value];
-  if (isTextVariant(value)) {
-    const tag = value.language !== null && (
-      <span className="sp-sdk-tag"> · {value.language}</span>
-    );
-    if (value.values.length <= 1)
-      return (
-        <>
-          {value.values.length === 0
-            ? none
-            : text(value.values[0]!, value.language)}
-          {tag}
-        </>
-      );
-    return (
-      <>
-        <span className="sp-sdk-conflict">
-          {m.severalValues ?? '!'}
-          {tag}
-        </span>
-        <ul>
-          {value.values.map((v, i) => (
-            <li key={i}>{text(v, value.language)}</li>
-          ))}
-        </ul>
-      </>
-    );
-  }
-  if (Array.isArray(value))
-    return value.length === 0 ? (
-      none
-    ) : (
-      <ul>
-        {value.map((item, i) => (
-          <li key={i}>
-            <Shown value={item} seen={inner} names={names} />
-          </li>
-        ))}
-      </ul>
-    );
-  const entries = Object.entries(value);
-  return entries.length === 0 ? (
-    none
-  ) : (
-    <dl>
-      {entries.map(([key, v]) => (
-        <div key={key}>
-          <dt>{key}</dt>
-          <dd>
-            <Shown value={v} seen={inner} />
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-function Comparison({
-  value,
-  labels,
-  valueLabels,
-  fields,
-}: {
-  readonly value: unknown;
-  readonly labels?: FieldLabels | undefined;
-  readonly valueLabels?: FieldValueLabels | undefined;
-  /** Every field to list, also those this side lacks (shown as no value). */
-  readonly fields?: readonly string[] | undefined;
-}) {
-  const m = useSdkLocale().messages.controls;
-  if (value === undefined) return <span>—</span>;
-  if (value === null) return <p>{m.notPresent}</p>;
-  if (
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    value instanceof Date
-  )
-    return (
-      <div>
-        <Shown value={value} />
-      </div>
-    );
-  const record = value as Record<string, unknown>;
-  const keys = fields ?? Object.keys(record);
-  return (
-    <dl data-sempods-ui="comparison">
-      {keys.map((key) => (
-        <div key={key}>
-          <dt>{labels?.[key] ?? key}</dt>
-          <dd>
-            <Shown value={record[key]} names={valueLabels?.[key]} />
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-/** The fields of both sides of a review, in draft order. */
-function comparedFields(mine: unknown, current: unknown) {
-  const keys = (v: unknown) =>
-    v !== null && typeof v === 'object' && !Array.isArray(v)
-      ? Object.keys(v)
-      : [];
-  return [...new Set([...keys(mine), ...keys(current)])];
-}
-/**
  * The element a key went to inside `own`, or null when the key belongs to
  * an active IME composition, a handler that already took it, or a nested
  * dialog or portal (a date chooser, the SDK's own confirmations), which
@@ -675,12 +477,35 @@ function ownKey(
   return target;
 }
 
+/** The first control inside `root` that Tab reaches. */
+function firstControl(root: HTMLElement | null): HTMLElement | null {
+  const controls = root?.querySelectorAll<HTMLElement>(
+    'input, select, textarea, button, a[href], [tabindex], [contenteditable="true"]',
+  );
+  return (
+    [...(controls ?? [])].find(
+      (control) =>
+        control.tabIndex >= 0 &&
+        !control.matches(':disabled') &&
+        !(control instanceof HTMLInputElement && control.type === 'hidden'),
+    ) ?? null
+  );
+}
+
 /** Default save/delete/review UI; children supply only domain fields.
  * Delete asks first in a modal dialog, like the leave confirmation: only its
  * Delete sends one conditional DELETE of the version shown. Any later editor state (an edit, a read, another
  * subject) withdraws the question; cancel or Escape keeps draft and target.
  * The actions read Delete, Check again (while blocked), Cancel or Discard
  * changes, then Save, in DOM order as the SDK's confirmations.
+ * A conflicting or unconfirmed write opens a review before the fields
+ * (`data-sempods-ui="review"`), named by its heading: the fields that differ,
+ * all fields on demand, then Check current version, Use the pod's version
+ * and Continue with my changes, which stay in view while the review is.
+ * After the person's own Save or Delete its heading scrolls to the top and
+ * takes the focus; a review that a read opens is announced instead and takes
+ * none. Continue moves the focus to Save, Use the pod's version to the first
+ * field.
  * Success feedback retires with any later editor state and, for an editor from
  * `useResourceEditor`, when another write on the same target starts.
  * Inline scoped --sempods-* styles cover controls and comparisons without changing
@@ -722,8 +547,9 @@ export function ResourceEditor<D, U = D>({
    * (`--sempods-frame-left`, `--sempods-frame-right`,
    * `--sempods-frame-bottom`, on `--sempods-frame-bg`) and whose actions
    * line up with the fields; below 20rem high it scrolls with the content.
-   * There each save or delete outcome, and a review or problem that
-   * appears, scrolls into view without taking the focus.
+   * There each save or delete outcome, a problem, and a review that a read
+   * opens scroll into view without taking the focus; the review's actions
+   * stay above the footer.
    * Omitted without `onClose`: the editor is unframed with the shared field
    * spacing, as before.
    */
@@ -732,8 +558,9 @@ export function ResourceEditor<D, U = D>({
   readonly children: (draft: D, change: (draft: U) => void) => ReactNode;
   readonly onChanged?: () => void;
   /**
-   * Field display names for the review comparison, which lists every field of
-   * the draft and of the current version. Values are localized; a
+   * Field display names for the review comparison: the fields that differ,
+   * then on demand every field of the draft and of the current version, each
+   * draft value beside the current one. Values are localized; a
    * `TextVariant` from `@sempods/client-sdk/edit` shows its language tag and,
    * for several values in one language, each of them; no value (missing,
    * `null`, empty list) reads apart from empty text; lists and nested objects
@@ -763,6 +590,8 @@ export function ResourceEditor<D, U = D>({
   const section = useRef<HTMLElement>(null);
   const fieldset = useRef<HTMLFieldSetElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
   const view = editor ? editorTarget(editor) : undefined;
   const starts = useStartCount(view);
   const asking =
@@ -773,10 +602,34 @@ export function ResourceEditor<D, U = D>({
   const [outcomes, setOutcomes] = useState(0);
   const problemAlert = useRef<HTMLParagraphElement>(null);
   const reviewSection = useRef<HTMLElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  // The editor whose own save or delete is in flight: a review that opens
+  // meanwhile is the person's own.
+  const [acting, setActing] = useState<Editor<D, U> | null>(null);
+  // The open review, and whether the person's own save or delete opened it:
+  // then its heading takes the focus once and its text is no second
+  // announcement. A review that a read opens, or one that shows again
+  // (a reopened draft, another editor), takes nothing.
+  const [opened, setOpened] = useState<{
+    readonly editor: Editor<D, U>;
+    readonly own: boolean;
+  } | null>(null);
+  const reviewing = !!editor?.state.review;
+  if (editor && reviewing && opened?.editor !== editor)
+    setOpened({ editor, own: acting === editor });
+  else if (!reviewing && opened) setOpened(null);
+  const own = opened?.own ?? false;
+  // Where the person's own step moves the focus, once, after the render
+  // that shows its target.
+  const [focusing, setFocusing] = useState<{
+    readonly to: 'review' | 'save' | 'field';
+  } | null>(null);
+  // Continuing is announced until the next editor state.
+  const [continued, setContinued] = useState<Editor<D>['state'] | null>(null);
   const ready = !!editor && editor.state.phase !== 'loading';
   const problemKind = editor?.state.problem?.kind;
   const reviewKind = editor?.state.review?.kind;
-  const shown = useRef({ editor, outcomes, problemKind, reviewKind });
+  const shown = useRef({ editor, outcomes, problemKind, reviewKind, focusing });
   // Set while effects are disconnected (`<Activity mode="hidden">`, an
   // unmount): a message that arrived meanwhile shows as it is on reveal.
   const disconnected = useRef(false);
@@ -786,62 +639,105 @@ export function ResourceEditor<D, U = D>({
     },
     [],
   );
+  // The person's own step moves the focus: a review that their Save or
+  // Delete opened to its heading, scrolled to the top of its scroll
+  // container; Continue to Save (or the first field while Save is
+  // unavailable), the pod's version to the first field.
   // In a host frame the plain editor's actions stay at its bottom edge while
   // the fields scroll, so a message that appears (an outcome after a Save
-  // pressed mid-scroll, a conflict, a lost read) could stay below the
-  // visible part or under the actions: the newest one scrolls into view,
+  // pressed mid-scroll, a review a read opened, a lost read) could stay below
+  // the visible part or under the actions: the newest one scrolls into view,
   // gently unless motion is reduced, and the focus stays where it is. Only a
   // new outcome or a change of kind scrolls; typing during a review or
   // comparing again does not.
   useEffect(() => {
     const before = shown.current;
-    shown.current = { editor, outcomes, problemKind, reviewKind };
+    shown.current = { editor, outcomes, problemKind, reviewKind, focusing };
     const revealed = disconnected.current;
     disconnected.current = false;
     const root = section.current;
-    // A reveal, or another editor, shows what it kept, as on a first render.
-    if (
-      revealed ||
-      before.editor !== editor ||
-      !ready ||
-      presentation !== 'plain' ||
-      !root?.closest('[data-sempods-frame]')
-    )
-      return;
-    const target =
-      outcomes !== before.outcomes
-        ? root.querySelector(':scope > [data-sempods-ui="notice"]')
-        : reviewKind && reviewKind !== before.reviewKind
-          ? reviewSection.current
-          : problemKind && problemKind !== before.problemKind
-            ? problemAlert.current
-            : null;
+    // A reveal, or another editor, shows what it kept, as on a first render:
+    // it takes no focus and scrolls nothing.
+    if (revealed || before.editor !== editor || !ready || !root) return;
     const still = root.ownerDocument.defaultView?.matchMedia?.(
       '(prefers-reduced-motion: reduce)',
     ).matches;
     // `container` keeps outer documents still where supported; an engine
-    // without scrollIntoView (a test DOM) shows the message where it is. A
-    // review taller than the frame shows from its top.
-    const options: ScrollIntoViewOptions & { container?: 'all' | 'nearest' } = {
-      block: 'nearest',
-      behavior: still ? 'auto' : 'smooth',
-      container: 'nearest',
+    // without scrollIntoView (a test DOM) shows the message where it is.
+    const scroll = (
+      target: Element | null | undefined,
+      block: 'start' | 'nearest',
+    ) => {
+      const options: ScrollIntoViewOptions & {
+        container?: 'all' | 'nearest';
+      } = { block, behavior: still ? 'auto' : 'smooth', container: 'nearest' };
+      target?.scrollIntoView?.(options);
     };
-    target?.scrollIntoView?.(options);
-  }, [editor, ready, presentation, outcomes, problemKind, reviewKind]);
+    if (focusing && focusing !== before.focusing) {
+      if (focusing.to === 'review') {
+        const heading = reviewHeading.current;
+        heading?.focus({ preventScroll: true });
+        scroll(heading, 'start');
+      } else {
+        const save = saveButton.current;
+        (focusing.to === 'save' && save && !save.disabled
+          ? save
+          : (firstControl(fieldset.current) ?? firstControl(actions.current))
+        )?.focus();
+      }
+      return;
+    }
+    if (presentation !== 'plain' || !root.closest('[data-sempods-frame]'))
+      return;
+    scroll(
+      outcomes !== before.outcomes
+        ? root.querySelector(':scope > [data-sempods-ui="notice"]')
+        : reviewKind && reviewKind !== before.reviewKind && !own
+          ? reviewSection.current
+          : problemKind && problemKind !== before.problemKind
+            ? problemAlert.current
+            : null,
+      'nearest',
+    );
+  }, [
+    editor,
+    ready,
+    presentation,
+    outcomes,
+    problemKind,
+    reviewKind,
+    focusing,
+    own,
+  ]);
+  // In a host frame the review's actions stick above the editor's own
+  // actions, which wrap to more rows when they do not fit: their height.
+  useEffect(() => {
+    const review = reviewSection.current;
+    const row = actions.current;
+    const Observer = review?.ownerDocument.defaultView?.ResizeObserver;
+    if (!reviewing || !review || !row || !Observer) return;
+    const measure = () =>
+      review.style.setProperty('--sp-footer', `${row.offsetHeight}px`);
+    measure();
+    const observer = new Observer(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [reviewing]);
   if (!editor || editor.state.phase === 'loading')
     return <Notice>{m.loading}</Notice>;
   const state = editor.state;
-  const fields = state.review
-    ? comparedFields(state.draft, state.review.current)
-    : undefined;
   const act = async (action: () => Promise<SaveOutcome | RemoveOutcome>) => {
+    setActing(editor);
     // A bound editor counts its own start synchronously in `action()`.
     const pending = action();
     const start = view ? startCount(view) : 0;
     const result = await pending;
-    // A review scrolls into view by its own kind.
-    if (result.kind !== 'review') setOutcomes((n) => n + 1);
+    setActing(null);
+    if (result.kind === 'review') {
+      // The person's own decision: its heading takes the focus.
+      setOpened({ editor, own: true });
+      setFocusing({ to: 'review' });
+    } else setOutcomes((n) => n + 1);
     // Review owns its own feedback. Success must not describe edits made
     // while saving; any later editor state also retires this feedback.
     setFeedback(
@@ -857,6 +753,19 @@ export function ResourceEditor<D, U = D>({
       (result.kind === 'saved' && !editor.state.dirty)
     )
       onClose?.();
+  };
+  // Continue: the draft builds on the compared version; Save stores it.
+  const resume = () => {
+    const read = state.review?.current != null;
+    editor.continueFromCurrent();
+    if (editor.state.review) return;
+    if (read && editor.state.dirty) setContinued(editor.state);
+    setFocusing({ to: 'save' });
+  };
+  // The pod's version: the review's discard adopts the compared version.
+  const take = () => {
+    editor.discard();
+    if (!editor.state.review) setFocusing({ to: 'field' });
   };
   const save = () => {
     if (editor.state.canSave) void act(() => editor.save());
@@ -890,6 +799,24 @@ export function ResourceEditor<D, U = D>({
       data-presentation={presentation === 'plain' ? 'plain' : undefined}
     >
       <SdkStyles />
+      {/* The decision comes first, in reading and tab order. Its alert is a
+          direct child of this review section. */}
+      {state.review ? (
+        <ReviewSection
+          state={state}
+          review={state.review}
+          own={own}
+          section={reviewSection}
+          heading={reviewHeading}
+          labels={labels as FieldLabels | undefined}
+          valueLabels={valueLabels as FieldValueLabels | undefined}
+          onCheck={() => void editor.refresh()}
+          onTake={take}
+          onContinue={resume}
+        />
+      ) : (
+        continued === state && m.continued && <p role="status">{m.continued}</p>
+      )}
       {state.draft !== null && state.phase !== 'deleted' && (
         <fieldset
           ref={fieldset}
@@ -918,44 +845,9 @@ export function ResourceEditor<D, U = D>({
             : m.failure}
         </p>
       )}
-      {state.review && (
-        <section ref={reviewSection} aria-label={m.changed}>
-          <p role="alert">
-            {state.review.kind === 'unconfirmed' ? m.unconfirmed : m.changed}
-          </p>
-          <h3>{m.mine}</h3>
-          <Comparison
-            value={state.draft}
-            labels={labels}
-            valueLabels={valueLabels as FieldValueLabels | undefined}
-            fields={fields}
-          />
-          <h3>{m.current}</h3>
-          <Comparison
-            value={state.review.current}
-            labels={labels}
-            valueLabels={valueLabels as FieldValueLabels | undefined}
-            fields={fields}
-          />
-          <button
-            disabled={state.phase === 'saving'}
-            onClick={() => void editor.refresh()}
-          >
-            {m.compare}
-          </button>{' '}
-          <button
-            disabled={
-              state.phase === 'saving' || state.review.current === undefined
-            }
-            onClick={() => editor.continueFromCurrent()}
-          >
-            {state.review.current === null ? m.acknowledge : m.continueMine}
-          </button>
-        </section>
-      )}
       {/* Reading order as the confirmations: the independent Remove first and
           set apart, recovery next, then Cancel or Discard and Save last. */}
-      <div className="sp-sdk-actions">
+      <div ref={actions} className="sp-sdk-actions">
         <button
           ref={removeButton}
           className="sp-sdk-apart"
@@ -975,6 +867,7 @@ export function ResourceEditor<D, U = D>({
           </button>
         )}
         <button
+          ref={saveButton}
           className="sp-sdk-primary"
           disabled={!state.canSave}
           onClick={save}

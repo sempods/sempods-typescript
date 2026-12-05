@@ -3,8 +3,9 @@
  * Recovery comparisons show structured draft values (#306): a `TextVariant`
  * keeps its language and every value of a conflict, missing and empty read
  * apart, and other structures never collapse to `[object Object]`; enumerated
- * values take the app's names (#330). The editor's evidence, acknowledgement
- * and conditional writes are unchanged.
+ * values take the app's names (#330). In the editor's review they stand in
+ * its rows of differing fields and of all fields (#437). The editor's
+ * evidence, acknowledgement and conditional writes are unchanged.
  */
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -164,6 +165,28 @@ function rows(list: Element) {
       `${row.querySelector('dt')!.textContent}: ${row.querySelector('dd')!.textContent}`,
   );
 }
+/** The draft's and the current value of each field of a review's rows. */
+function pairs(list: Element | null) {
+  return [...(list?.querySelectorAll(':scope > div') ?? [])].map((row) => {
+    const [mine, current] = [
+      ...row.querySelectorAll(':scope > dd > .sp-sdk-pair > div > dd'),
+    ];
+    return `${row.querySelector(':scope > dt')!.textContent}: ${mine!.textContent} | ${current!.textContent}`;
+  });
+}
+/** A review's rows that differ, and every field (shown on demand). */
+function reviewRows(review: Element) {
+  return {
+    differing: pairs(
+      review.querySelector(':scope > dl[data-sempods-ui="comparison"]'),
+    ),
+    all: pairs(
+      review.querySelector(
+        ':scope > details > dl[data-sempods-ui="comparison"]',
+      ),
+    ),
+  };
+}
 
 it.each(['conflict', 'lost'] as const)(
   'a %s write compares text variants with their language, conflicts and missing vs empty text',
@@ -174,35 +197,32 @@ it.each(['conflict', 'lost'] as const)(
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     const review = await screen.findByRole('region', {
-      name: 'The pod has changed. Compare before continuing.',
+      name:
+        write === 'conflict'
+          ? 'Keep your changes or use the pod’s version?'
+          : 'Check whether your change reached the pod',
     });
-    expect(within(review).getByRole('alert').textContent).toBe(
+    expect(review.querySelector(':scope > p')!.textContent).toBe(
       write === 'conflict'
         ? 'The pod has changed. Compare before continuing.'
         : UNCONFIRMED,
     );
-    await waitFor(() =>
-      expect(
-        review.querySelectorAll('dl[data-sempods-ui="comparison"]'),
-      ).toHaveLength(2),
-    );
-    const [mine, current] = [
-      ...review.querySelectorAll('dl[data-sempods-ui="comparison"]'),
-    ];
     // The stored draft keeps its TextVariant; nothing reads [object Object].
     expect(review.textContent).not.toContain('[object Object]');
-    expect(rows(mine!)).toEqual([
-      'Name: Wocheneinkauf · de',
-      'Note: Empty text · de',
-    ]);
+    // Both fields differ: each shows the draft's value beside the Pod's.
+    const shown = [
+      'Name: Wocheneinkauf · de | Several values in this language · deEinkaufGroßeinkauf',
+      'Note: Empty text · de | No value · de',
+    ];
     await waitFor(() =>
-      expect(rows(current!)).toEqual([
-        'Name: Several values in this language · deEinkaufGroßeinkauf',
-        'Note: No value · de',
-      ]),
+      expect(reviewRows(review)).toEqual({ differing: shown, all: shown }),
     );
+    const [name, note] = review.querySelectorAll(':scope > dl > div');
+    const [mine, current] = note!.querySelectorAll('.sp-sdk-pair > div > dd');
     // Every value of the conflict is listed, in its language.
-    const conflict = [...current!.querySelectorAll('li > span')];
+    const conflict = [
+      ...name!.querySelectorAll('.sp-sdk-pair > div:last-child li > span'),
+    ];
     expect(
       conflict.map((v) => [v.textContent, v.getAttribute('lang')]),
     ).toEqual([
@@ -233,20 +253,22 @@ it('the review comparison is localized', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Speichern' }));
   await waitFor(() => expect(writes).toHaveLength(1));
   const review = await screen.findByRole('region', {
-    name: 'Der Pod wurde geändert. Vergleiche vor dem Fortfahren.',
+    name: 'Deine Änderungen behalten oder den Stand im Pod übernehmen?',
   });
+  const name =
+    'Name: Leerer Text · de | Mehrere Werte in dieser Sprache · deEinkaufGroßeinkauf';
+  // Only the name differs; the same missing note shows among all fields.
   await waitFor(() =>
-    expect(
-      [...review.querySelectorAll('dl[data-sempods-ui="comparison"]')].map(
-        rows,
-      ),
-    ).toEqual([
-      ['Name: Leerer Text · de', 'Note: Kein Wert · de'],
-      [
-        'Name: Mehrere Werte in dieser Sprache · deEinkaufGroßeinkauf',
-        'Note: Kein Wert · de',
-      ],
-    ]),
+    expect(reviewRows(review)).toEqual({
+      differing: [name],
+      all: [name, 'Note: Kein Wert · de | Kein Wert · de'],
+    }),
+  );
+  expect(review.querySelector('.sp-sdk-columns')!.textContent).toBe(
+    'Abweichende FelderDein EntwurfAktuell auf dem Pod',
+  );
+  expect(within(review).getByText('Alle Felder anzeigen').tagName).toBe(
+    'SUMMARY',
   );
 });
 
@@ -339,14 +361,11 @@ it('a review lists a field the current version lacks as no value', async () => {
     </SempodsProvider>,
   );
   await act(async () => {});
-  expect(
-    [...document.querySelectorAll('dl[data-sempods-ui="comparison"]')].map(
-      rows,
-    ),
-  ).toEqual([
-    ['title: Mine', 'note: Kept'],
-    ['title: Theirs', 'note: No value'],
-  ]);
+  const rows = ['title: Mine | Theirs', 'note: Kept | No value'];
+  expect(reviewRows(screen.getByRole('region'))).toEqual({
+    differing: rows,
+    all: rows,
+  });
 });
 
 it.each([
@@ -486,14 +505,14 @@ it("a review shows both sides' enumerated values with the app's names, keeping t
     </SempodsProvider>,
   );
   await act(async () => {});
-  expect(
-    [...document.querySelectorAll('dl[data-sempods-ui="comparison"]')].map(
-      rows,
-    ),
-  ).toEqual([
-    ['Titel: open', 'Status: Offen', 'Arten: Erledigt'],
-    ['Titel: open', 'Status: unsupported', 'Arten: Kein Wert'],
-  ]);
+  const differing = [
+    'Status: Offen | unsupported',
+    'Arten: Erledigt | Kein Wert',
+  ];
+  expect(reviewRows(screen.getByRole('region'))).toEqual({
+    differing,
+    all: ['Titel: open | open', ...differing],
+  });
   expect(editor.state.draft).toEqual({
     title: 'open',
     status: 'open',

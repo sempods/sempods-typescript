@@ -69,6 +69,8 @@
 // With `?screen=contexts&part=sources`, the page is SourceBadge in its four
 // placements after sign-in, the last in the README's destination control,
 // source-select.tsx (#425).
+// With `?screen=review`, after sign-in, the page is the task dialog for the
+// plumber task in an `Activity` that the checks hide and show (#437).
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
 // the creation form, new-task.tsx, the quick edit, quick-edit.tsx, the
@@ -149,6 +151,7 @@ import { PopoversGate } from './popovers';
 import { MarkdownGate } from './markdown';
 import { SolidGate } from './solid-actions';
 import { CheckboxEditorGate } from './checkbox-editor';
+import { ReviewGate } from './review';
 
 Object.assign(window, { checkTheme, readTheme });
 
@@ -339,6 +342,13 @@ const markdownSettings =
     ? new URLSearchParams(sessionStorage.getItem('markdown-gate') ?? '')
     : settings;
 const markdown = markdownSettings.get('screen') === 'markdown';
+// The sign-in callback returns to the review screen it started from.
+if (settings.get('screen') === 'review')
+  sessionStorage.setItem('review-gate', '1');
+const review =
+  settings.get('screen') === 'review' ||
+  (location.pathname === '/callback' &&
+    sessionStorage.getItem('review-gate') === '1');
 // Long translated editor actions, with `lang=de` (#401).
 const longLabels =
   settings.get('labels') === 'long'
@@ -523,6 +533,8 @@ function App() {
           dialog={markdownSettings.has('dialog')}
           fill={markdownSettings.has('fill')}
         />
+      ) : review ? (
+        <ReviewGate />
       ) : gateSettings ? (
         <GateSettingsScreen settings={appSettings} />
       ) : addPod ? (
