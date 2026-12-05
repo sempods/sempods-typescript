@@ -610,6 +610,27 @@ it.each([
   },
 );
 
+it('keeps no opener of the declined entry when it stays in place', async () => {
+  // An entry without an opener, as a direct entry has none.
+  const at = state().position! + 1;
+  act(() => history.pushState({ position: at }, '', '/list'));
+  render(<Frame />);
+  await act(async () => history.pushState(null, '', '/list'));
+  act(() => nav.go({ page: 'task' }));
+  // The foreign entry is adopted with the next position, the task's.
+  await traverse(-2);
+  await traverse(1);
+  expect(state()).toEqual({ position: at + 1 });
+  asking = true;
+  await traverse(1);
+  await act(async () => ask!(false));
+  expect([address(), state()]).toEqual(['/list', { position: at + 1 }]);
+  // So `close` replaces with the fallback instead of going Back.
+  asking = false;
+  act(() => nav.close({ page: 'other' }));
+  expect([address(), state()]).toEqual(['/other', { position: at + 1 }]);
+});
+
 it('keeps `nav` when a replace writes an equal value', () => {
   render(<Frame />);
   act(() => nav.go({ page: 'task' }, { state: { edition: 5 } }));

@@ -172,11 +172,13 @@ const fromOf = () => {
 };
 /**
  * The router's state for the shown entry with the app's value `app`, over
- * what else the entry holds.
+ * what else the entry holds. The entry's own opener goes: it may be another
+ * entry's, as on a declined move the router undoes in place.
  */
 const stamp = (s: Session, app: unknown) => {
   const other: Record<string, unknown> = { ...entry() };
   delete other.app;
+  delete other.from;
   return {
     ...other,
     position: s.position,
