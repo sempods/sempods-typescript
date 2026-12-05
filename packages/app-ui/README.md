@@ -2301,8 +2301,10 @@ screen, the draft and the history.
   invalid address names itself, so its explicit page keeps the address the
   person followed. The callback keeps its address: the runtime reads its
   parameters.
-- **`useNav(model)`** returns the shown `place` and:
-  - `go(place, { replace })`: a new history entry, or in place;
+- **`useNav(model)`** returns the shown `place`, the app's value on the shown
+  history entry (`state`, see [below](#one-address-several-contexts)) and:
+  - `go(place, { replace, state })`: a new history entry, or in place, with
+    the app's value for that entry; omitted, the entry has none;
   - `close(fallback)`: back to the in-app place that opened the screen (its
     position is kept in `history.state`, so this also works past the screen's
     fragment links), or after a
@@ -2318,10 +2320,51 @@ screen, the draft and the history.
 
 Call `useNav` once, in the app's frame inside `SempodsProvider`, with a
 module-level address model, and pass `nav` down: it changes only with the
-place. While the SDK asks about a Back or Forward, further history moves
-start no second question; the answer applies to where the browser is when it
-comes. Leaving the document (Back past its first entry, reload, closing the
-tab) is not a router move: the SDK's `beforeunload` prompt covers it.
+place or the shown entry's value. While the SDK asks about a Back or Forward,
+further history moves start no second question; the answer applies to where
+the browser is when it comes. Leaving the document (Back past its first
+entry, reload, closing the tab) is not a router move: the SDK's
+`beforeunload` prompt covers it.
+
+### One address, several contexts
+
+An address that is shared stays independent of how the person reached it,
+yet one history entry may need to remember that: the same article in several
+editions, a task opened from one of several lists. `go(place, { state })`
+keeps such a value with the entry it writes, so Back, Forward, reload and a
+return from another page bring it back while the address stays the same:
+
+```ts
+// Resolve a dated calendar entry to the article's canonical address; the
+// edition is the entry's day as an ISO date string, such as '2026-12-01'.
+nav.go({ kind: 'article', id }, { replace: true, state: { edition: day } });
+
+// On the article's screen: the entry's edition, else the app's default.
+const edition = editionOf(nav.state) ?? latestEdition(id);
+```
+
+- The router keeps the value in the entry's `history.state` under its own
+  `app` key, beside the entry's position and opener; apps do not write
+  `history.state` themselves. A replace keeps the opener, so `close` still
+  returns to it; replacing a legacy address by its canonical form keeps the
+  value, and a fragment link's entry takes the shown entry's.
+- `go` to the shown address does nothing when the value is the same, compared
+  by content, and is a move like any other when it differs. Back and Forward
+  between two entries at the same address with different values run through
+  the SDK's `navigate` too, so an unsaved edit asks first; staying keeps the
+  shown entry and its value. A link to the shown address keeps both.
+- `nav.state` is `undefined` on a direct entry and after `go` without
+  `state`. On an entry written outside the router at another address, it is
+  whatever that entry holds under the router's `app` key, usually nothing.
+  Validate it before use: an entry can also hold a value from an earlier
+  version of the app.
+- The value is JSON-like data: plain objects, arrays, strings, finite
+  numbers, booleans and `null`, without `undefined` or cycles. `go` throws a
+  `TypeError` for anything else, such as a `Date` (store its ISO string), and
+  writes a JSON copy, so later changes to the object do not reach the entry;
+  as in JSON, symbol keys and extra properties of an array are left out. Keep
+  it small: the browser stores it with the session history, also across
+  reloads, so it holds no secrets or Pod data.
 
 An address model with a resource route (`tasks/<id>`), its action route
 (`tasks/<id>/postpone`), a literal route for the menu (`list`), a creation
