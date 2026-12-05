@@ -279,6 +279,11 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     other link's text colour on a surface of its own with an underline, rest
     and hovered, apart from the other link hovered, on both palettes in all
     six action combinations, light and dark;
+  - the app's value on a history entry (#444): one task's address in two
+    editions as two entries; a direct entry has none, a reload and a return
+    from another document keep the shown entry's, Back and Forward between
+    the identical addresses show each entry's, and a replace at the same
+    address changes it in place;
   - views on one baseline (#384): a tap switches to List and back on a touch
     screen, a pointer click and leaving keep the bar on the current link, and
     in forced colors Tab and Enter switch the view and reach the Filter

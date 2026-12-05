@@ -63,6 +63,9 @@
 // DateChooser, a Select and a SuggestField (#452).
 // With `?screen=solid`, the page is filled primary controls on curved edges
 // beside the variants that keep their surface inside the border (#440).
+// With `?screen=entries`, the page is one task's address in several editions,
+// each an app value on its own history entry (`nav.state`, #444); the screen
+// stays after a reload at the task's address.
 // With `?screen=contexts&part=sources`, the page is SourceBadge in its four
 // placements after sign-in, the last in the README's destination control,
 // source-select.tsx (#425).
@@ -304,6 +307,10 @@ const checkboxSettings =
     ? new URLSearchParams(sessionStorage.getItem('checkbox-gate') ?? '')
     : settings;
 const checkboxes = checkboxSettings.get('screen') === 'checkbox';
+// The task's address has no query, so a reload there keeps the screen too.
+if (settings.get('screen') === 'entries')
+  sessionStorage.setItem('entries-gate', '1');
+const entries = sessionStorage.getItem('entries-gate') === '1';
 const tabs = settings.get('screen') === 'tabs';
 const strip = settings.get('screen') === 'strip';
 const confirmation = settings.get('screen') === 'confirm';
@@ -473,6 +480,8 @@ function App() {
         ) : (
           <CheckboxGate />
         )
+      ) : entries ? (
+        <EntriesGate />
       ) : tabs ? (
         <TabsGate />
       ) : strip ? (
@@ -1087,6 +1096,41 @@ function TabsGate() {
       </p>
       <p className="mt-4" id="tabs-place">
         {nav.place.kind}
+      </p>
+    </main>
+  );
+}
+
+/**
+ * One task's address in several editions (`?screen=entries`, #444), as an
+ * app shows one article of several editions under one shared address: each
+ * edition is the app's value on its history entry. The page shows the place
+ * and the shown entry's value for the checks to read.
+ */
+function EntriesGate() {
+  const nav = useNav(places);
+  const task = {
+    kind: 'task',
+    subject: location.origin + '/alice/tasks/1',
+  } as const;
+  return (
+    <main className="gate-main">
+      <Button onPress={() => nav.go(task, { state: { edition: 1 } })}>
+        Edition 1
+      </Button>
+      <Button onPress={() => nav.go(task, { state: { edition: 2 } })}>
+        Edition 2
+      </Button>
+      <Button
+        onPress={() => nav.go(task, { replace: true, state: { edition: 3 } })}
+      >
+        Edition 3 in place
+      </Button>
+      <p className="mt-4" id="entries-place">
+        {nav.place.kind}
+      </p>
+      <p className="mt-4" id="entries-state">
+        {JSON.stringify(nav.state ?? null)}
       </p>
     </main>
   );
