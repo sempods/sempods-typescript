@@ -1217,7 +1217,9 @@ above:
   `sources.of(row)` is that source. In All areas a row leaves once its area
   can no longer be read, when its connection's catalogue was read without it
   or the connection stopped reading; while the catalogue is unread, reading
-  or failed, the row stays without a badge. A bulk action captures only
+  or failed, the row stays. It keeps its badge while the listing kept from
+  an earlier read still names its source, and shows none while no listing
+  does. A bulk action captures only
   visible rows (see
   [several rows from one decision](#several-rows-from-one-decision)); pass
   the visible rows to `UnresolvedNotices` so hidden rows keep their notices.

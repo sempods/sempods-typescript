@@ -366,9 +366,17 @@ it("creates in the filter's writable area, and in another Pod's only after selec
   // Alice's area: creating there first makes it the active target.
   choose('Tasks · pod.example/alice');
   expect(screen.queryByLabelText('Title')).toBeNull();
-  fireEvent.click(
-    screen.getByRole('button', { name: 'Add in Tasks · pod.example/alice' }),
+  const add = screen.getByRole('button', {
+    name: 'Add in Tasks · pod.example/alice',
+  });
+  // A long destination wraps and grows the button, never the page.
+  const classes = add.className.split(' ');
+  expect(classes).toEqual(
+    expect.arrayContaining(['h-auto', 'max-w-full', 'whitespace-normal']),
   );
+  expect(classes).not.toContain('h-14');
+  expect(classes).not.toContain('whitespace-nowrap');
+  fireEvent.click(add);
   await waitFor(() =>
     expect(
       runtime.getSnapshot().find((c) => c.id === alice)?.selectedContext,
@@ -524,6 +532,21 @@ it('keeps a row in All areas until a catalogue read settles that its area is gon
     held.resolve(catalogue([shop, garden], [shop, garden], bobUrl)),
   );
   await waitFor(() => expect(titles()).toHaveLength(5));
+});
+
+it('keeps the badges of a kept listing when a reload fails', async () => {
+  const { runtime, bob, bobAreas } = await setup();
+  bobAreas.answer = async () => new Response(null, { status: 500 });
+  await act(() => runtime.loadContexts(bob).catch(() => {}));
+  await waitFor(() =>
+    expect(sources.pods.find((p) => p.connectionId === bob)?.status).toBe(
+      'failed',
+    ),
+  );
+  expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
+  expect(
+    screen.getByRole('checkbox', { name: 'Eggs · Tasks · pod.example/bob' }),
+  ).toBeTruthy();
 });
 
 it('keeps the notice of a row the filter hides', async () => {

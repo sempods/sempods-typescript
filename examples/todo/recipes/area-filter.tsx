@@ -87,7 +87,8 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
   // A row leaves the lists, their counts and the bulk action once its area
   // can no longer be read: a catalogue read now no longer lists it, or its
   // connection stopped reading. While that is not known yet (the catalogue
-  // is unread, reading or failed), All areas keeps the row, without a badge.
+  // is unread, reading or failed), All areas keeps the row; it shows a badge
+  // only while a kept listing still names its source.
   const visible = rows.filter((row) => {
     const source = sources.of(row);
     if (chosen) return source?.key === chosen.key;
@@ -500,8 +501,11 @@ function NewTask({
         <>
           {/* Another Pod: creating there makes it the active target first,
               under the leave policy. */}
+          {/* A long destination wraps the label and grows the button
+              rather than widening the page. */}
           <ActionButton
             variant="secondary"
+            className="h-auto min-h-14 max-w-full shrink py-3 whitespace-normal wrap-anywhere"
             isDisabled={!destination.selectable}
             isPending={attempt !== null && !attempt.failed}
             onPress={() => {
