@@ -627,6 +627,58 @@ it('shows the entry again in place, without the declined entry’s opener, where
   expect([address(), state()]).toEqual(['/other', { position: at }]);
 });
 
+it('counts another script’s entry at the shown address that a Forward reaches', async () => {
+  render(<Frame />);
+  openList();
+  await act(async () => history.pushState(null, '', '/list'));
+  // Heard first on Forward, at the same address: an entry of its own, not a
+  // replaced fragment.
+  await traverse(-1);
+  await traverse(1);
+  act(() => nav.go({ page: 'task' }));
+  asking = true;
+  navigate.mockClear();
+  await traverse(-2);
+  await after('popstate', () => ask!(false));
+  expect([address(), shown(), navigate.mock.calls.length, ask]).toEqual([
+    '/task',
+    'task',
+    1,
+    null,
+  ]);
+});
+
+// Without the Navigation API, positions are a hint: the undo checks the key
+// of the entry it lands on.
+it.each([
+  ['its position: shows the shown entry there', 7, ['/task', 'x', 1]],
+  ['another position: a move like any other', 9, ['/other', 'x', 2]],
+])(
+  'checks where an undo lands on another entry at %s',
+  async (_, position, [at, key, asked]) => {
+    render(<Frame />);
+    cleanup();
+    // Another script's entries with router positions that do not match the
+    // history.
+    act(() => {
+      history.pushState({ position: 6, key: 't' }, '', '/list');
+      history.pushState({ position, key: 'x' }, '', '/other');
+      history.pushState({ position: 7, key: 's' }, '', '/task');
+    });
+    render(<Frame />);
+    asking = true;
+    navigate.mockClear();
+    await traverse(-2);
+    await after('popstate', () => ask!(false));
+    if (asked === 2) await act(async () => ask!(true));
+    expect([address(), raw().key, navigate.mock.calls.length]).toEqual([
+      at,
+      key,
+      asked,
+    ]);
+  },
+);
+
 /**
  * jsdom's session history, which the stand-in for the Navigation API reads:
  * `pushState` and a fragment link add an entry object, `replaceState`
@@ -651,16 +703,27 @@ const slotKey = (slot: object) => {
 };
 /**
  * A stand-in for the Navigation API: every entry has a key, which a replace
- * keeps, also a replaced fragment's, and an added entry gets anew.
+ * keeps, also a replaced fragment's, and an added entry gets anew. `twice`
+ * lists the entry before the last one twice, as WebKit lists a document
+ * loaded again at its own address, and finds the current entry's index by
+ * its key.
  */
-const stubbedNavigation = {
-  get currentEntry() {
-    const { _entries, _currentIndex } = slots();
-    return { key: slotKey(_entries[_currentIndex]!), index: _currentIndex };
-  },
-  entries: () =>
-    slots()._entries.map((slot, index) => ({ key: slotKey(slot), index })),
+const navigationOver = (twice: boolean) => {
+  const entries = () => {
+    const keys = slots()._entries.map(slotKey);
+    if (twice && keys.length > 1) keys.splice(-1, 0, keys.at(-2)!);
+    return keys.map((key, index) => ({ key, index }));
+  };
+  return {
+    get currentEntry() {
+      const { _entries, _currentIndex } = slots();
+      const key = slotKey(_entries[_currentIndex]!);
+      return { key, index: entries().findIndex((e) => e.key === key) };
+    },
+    entries,
+  };
 };
+const stubbedNavigation = navigationOver(false);
 /**
  * The current entry: its key, the browser's or else the router's, and its
  * `history.state`.
@@ -683,9 +746,11 @@ const openList = () => {
 // without the Navigation API: the router finds the shown entry and the
 // opener by key (#468).
 describe.each([
-  ['without the Navigation API', false],
-  ['with the Navigation API', true],
-])('%s', (_, api) => {
+  ['without the Navigation API', false, false],
+  ['with the Navigation API', true, false],
+  // The router goes by positions there, checking keys.
+  ['with WebKit’s list naming an entry twice', true, true],
+])('%s', (_, api, twice) => {
   beforeAll(() => {
     const history = slots();
     const traverse = history.traverseHistory.bind(history);
@@ -701,7 +766,7 @@ describe.each([
     if (api)
       Object.defineProperty(globalThis, 'navigation', {
         configurable: true,
-        value: stubbedNavigation,
+        value: navigationOver(twice),
       });
   });
   afterEach(() => {
@@ -758,6 +823,21 @@ describe.each([
     act(() => nav.go({ page: 'task' }));
     await after('popstate', () => nav.close({ page: '' }));
     expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
+  });
+
+  it('closes from another script’s entry over the screen', async () => {
+    render(<Frame />);
+    openList();
+    const list = entryOf();
+    act(() => nav.go({ page: 'task' }));
+    const task = entryOf();
+    // Another script's entry over the screen, such as a dialog's.
+    await act(async () => history.pushState({ dialog: true }, ''));
+    await after('popstate', () => nav.close({ page: '' }));
+    // By positions, `close` reaches the screen's own entry.
+    expect([address(), entryOf()]).toEqual(
+      api && !twice ? ['/list', list] : ['/task', task],
+    );
   });
 
   it('counts a replaced fragment between two entries', async () => {

@@ -104,15 +104,16 @@ interface Session {
   /** The shown entry's key (see `keyOf`), unique in the history. */
   key: string;
   /**
-   * The position of the shown entry, kept in its `history.state`. Without
-   * the Navigation API it is the hint for `history.go`: entries the router
-   * did not write can make it repeat another entry's.
+   * The position of the shown entry, kept in its `history.state`: the hint
+   * for `history.go` where the router cannot go by the browser's list of
+   * entries (see `stepsTo`). Entries the router did not write can make it
+   * repeat another entry's.
    */
   position: number;
   /**
    * The position of the in-app entry that opened the shown entry, kept in its
-   * `history.state` too: the hint for `close` without the Navigation API and
-   * on entries an earlier version of the router wrote.
+   * `history.state` too: the hint for `close` where the router goes by
+   * positions, also on entries an earlier version of the router wrote.
    */
   from?: number;
   /**
@@ -128,9 +129,8 @@ interface Session {
    */
   settled: { readonly href: string; readonly length: number };
   /**
-   * Set while the router undoes a declined move without the Navigation API:
-   * the entry the browser arrives at is checked by its key, as positions are
-   * only a hint.
+   * Set while the router undoes a declined move by positions: the entry the
+   * browser arrives at is checked by its key, as positions are only a hint.
    */
   returning: boolean;
   /**
@@ -179,6 +179,22 @@ const browser = () => {
   if (!api?.currentEntry) return undefined;
   return { now: api.currentEntry, entries: () => api.entries() };
 };
+/**
+ * The steps from the current entry to the entry with `key`, by the browser's
+ * list of entries: `undefined` where the list lacks that entry, `null` where
+ * the router goes by positions instead. That is without the Navigation API,
+ * and where the list names a key twice: WebKit lists a document that loads
+ * again at its own address twice, though the history keeps one entry, and
+ * counts the indices after it one too high.
+ */
+function stepsTo(key: string): number | null | undefined {
+  const api = browser();
+  if (!api) return null;
+  const all = api.entries();
+  if (new Set(all.map((listed) => listed.key)).size < all.length) return null;
+  const at = all.find((listed) => listed.key === key);
+  return at && at.index - api.now.index;
+}
 const entry = (): Readonly<Record<string, unknown>> =>
   history.state !== null && typeof history.state === 'object'
     ? (history.state as Record<string, unknown>)
@@ -505,23 +521,19 @@ async function decide(s: Session) {
 
 /**
  * Staying: back to the shown entry, keeping the history intact; its popstate
- * asks nothing. The browser finds it by its key; without the Navigation API,
- * the router goes by positions and checks the key of the entry it arrives at.
- * An entry it cannot find from here shows the shown entry again in place.
+ * asks nothing. The browser finds it by its key; where the router goes by
+ * positions, it checks the key of the entry it arrives at. An entry it cannot
+ * find from here shows the shown entry again in place.
  */
 function undo(s: Session) {
   // The browser came back to it while the SDK asked.
   if (keyOf() === s.key) return;
-  const api = browser();
-  if (api) {
-    const at = api.entries().find(({ key }) => key === s.key);
-    if (at) return history.go(at.index - api.now.index);
-  } else {
-    const target = positionOf();
-    if (target !== undefined && target !== s.position) {
-      s.returning = true;
-      return history.go(s.position - target);
-    }
+  const steps = stepsTo(s.key);
+  if (steps) return history.go(steps);
+  const target = positionOf();
+  if (steps === null && target !== undefined && target !== s.position) {
+    s.returning = true;
+    return history.go(s.position - target);
   }
   rewrite(s);
 }
@@ -598,13 +610,15 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
         else if (keyOf() !== s.key) {
           // An entry the router did not hear another script write. One in
           // the shown entry's place gets the router's state back; one added
-          // after it counts, keeps its own key and, without the Navigation
-          // API, gets the router's.
+          // after it counts, keeps its own key and gets its position and,
+          // without the Navigation API, the router's key.
           if (inPlace(s)) history.replaceState(stamp(s, s.state), '');
           else {
             position += 1;
-            if (!browser())
-              history.replaceState({ ...entry(), key: fresh(), position }, '');
+            history.replaceState(
+              { ...entry(), ...(browser() ? {} : { key: fresh() }), position },
+              '',
+            );
           }
         }
         if (options?.replace) {
@@ -642,15 +656,13 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
       // Back to the opener, past any fragment entries of this screen and
       // other scripts' entries.
       const { opener, from, position } = current();
-      const api = browser();
-      if (api && opener !== undefined) {
-        const at = api.entries().find(({ key }) => key === opener);
-        if (at && at.index < api.now.index)
-          return history.go(at.index - api.now.index);
-      } else if (from !== undefined && from < position)
-        // By positions: without the Navigation API, or on an entry an
-        // earlier version of the router wrote.
-        return history.go(from - position);
+      const steps = opener === undefined ? null : stepsTo(opener);
+      if (steps === null) {
+        // By positions, also on an entry an earlier version of the router
+        // wrote.
+        if (from !== undefined && from < position)
+          return history.go(from - position);
+      } else if (steps !== undefined && steps < 0) return history.go(steps);
       go(fallback, { replace: true });
     },
     [go],

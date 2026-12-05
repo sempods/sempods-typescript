@@ -2305,10 +2305,10 @@ screen, the draft and the history.
   history entry (`state`, see [below](#one-address-several-contexts)) and:
   - `go(place, { replace, state })`: a new history entry, or in place, with
     the app's value for that entry; omitted, the entry has none;
-  - `close(fallback)`: back to the in-app place that opened the screen (its
-    position is kept in `history.state`, so this also works past the screen's
-    fragment links), or after a
-    direct entry to `fallback` in place;
+  - `close(fallback)`: back to the in-app place that opened the screen (the
+    screen's entry keeps the opener's key in `history.state`, so this also
+    works past the screen's fragment links and other scripts' entries), or
+    after a direct entry to `fallback` in place;
   - `link(place)`: `href` and `onClick` for an `<a>`; a plain click switches
     in place, Ctrl/Cmd-, Shift- and middle clicks open the address in the
     browser as usual. A link to the shown place also gets
@@ -2344,7 +2344,7 @@ const edition = editionOf(nav.state) ?? latestEdition(id);
 ```
 
 - The router keeps the value in the entry's `history.state` under its own
-  `app` key, beside the entry's position and opener; apps do not write
+  `app` key, beside the entry's position, key and opener; apps do not write
   `history.state` themselves. A replace keeps the opener, so `close` still
   returns to it; replacing a legacy address by its canonical form keeps the
   value, and a fragment link's entry takes the shown entry's.
@@ -2830,11 +2830,20 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   themes, opacity, images and interactions can change what a person sees.
 - The router does not protect leaving the document: Back past its first
   entry, a reload or closing the tab is the SDK's `beforeunload` prompt.
-- History entries that other code writes with `pushState` carry no router
-  position. The router measures them by the Navigation API's entry index;
-  in a browser without it, staying on one shows the shown address again in
-  place, and later Back and Forward decisions count that entry as the shown
-  one.
+- The router tells history entries apart by the Navigation API's entry key,
+  also entries other code writes with `pushState` and replaced fragments. A
+  browser without the Navigation API, such as an older Safari or Firefox,
+  gets a key the router keeps in `history.state`, and the router goes by
+  positions. It also goes by positions where WebKit's entry list names a key
+  twice, as it does after a document loads again at its own address. Without
+  the Navigation API, the router counts another script's entry once the app
+  moves on from it, reads a fragment entry that keeps the history's length
+  as replacing the shown one, also a fragment link that dropped exactly one
+  entry ahead, and counts an entry another script copies with the router's
+  state as the same entry. Where staying after Back or Forward lands on
+  another entry than the shown one, the router shows the shown entry again in
+  place, which costs that entry its own history; where `close` lands
+  elsewhere, it shows that entry.
 - `ScreenDialog`'s safe-area padding is checked with insets that Chromium
   emulates, not on an iPhone, an Android phone or an installed PWA. It reads
   only `env(safe-area-inset-*)`, which is 0 unless the app's viewport sets
