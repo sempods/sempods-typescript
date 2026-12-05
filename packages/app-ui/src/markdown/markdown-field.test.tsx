@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   act,
@@ -254,6 +254,48 @@ it('decides the writer again for a value the app restores', async () => {
   expect((await editor()).textContent).toBe('plain');
   rerender(field('`y`'));
   expect(text().value).toBe('`y`');
+});
+
+it('keeps what is typed while the app shows an earlier change of the field', async () => {
+  // Typing faster than React renders: a key arrives after React committed
+  // the field's first change and before its effects ran (#469). That change
+  // is not new from the app, so the text stays.
+  let typeNext: (() => void) | null = null;
+  function Lagging() {
+    const [value, setValue] = useState('');
+    useLayoutEffect(() => {
+      if (value !== 'F' || !typeNext) return;
+      const type = typeNext;
+      typeNext = null;
+      type();
+    }, [value]);
+    return (
+      <>
+        <MarkdownField
+          label="Notes"
+          value={value}
+          onChange={setValue}
+          defaultPresentation="write"
+        />
+        <output data-testid="draft">{JSON.stringify(value)}</output>
+      </>
+    );
+  }
+  render(<Lagging />);
+  const input = await editor();
+  // Tiptap keeps its editor on the text's element; each command reads
+  // `commands` again, which starts from the current state.
+  const tiptap = (
+    input as HTMLElement & {
+      editor: { commands: { insertContent(text: string): boolean } };
+    }
+  ).editor;
+  typeNext = () => tiptap.commands.insertContent('i');
+  act(() => {
+    tiptap.commands.insertContent('F');
+  });
+  await waitFor(() => expect(draft()).toBe('Fi'));
+  expect(input.textContent).toBe('Fi');
 });
 
 it('leaves nothing to undo or link of a draft the app replaced', async () => {

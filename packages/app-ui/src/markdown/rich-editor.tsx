@@ -276,9 +276,12 @@ function markdownOf(doc: ProseMirrorNode): string {
 
 export interface RichEditorProps {
   readonly label: string;
-  /** The source; a new one from the app replaces the editor's text. */
+  /** The source: the editor's own last change, or one from the app. */
   readonly value: string;
-  /** The source as the editor's document, read by the field. */
+  /**
+   * The source as the editor's document, read by the field. A new one comes
+   * only with a source from the app, and replaces the editor's text.
+   */
   readonly doc: DocNode;
   readonly placeholder?: string;
   readonly texts: MarkdownFieldLabels;
@@ -533,9 +536,16 @@ export default function RichEditor({
 
   // A new source from the app, such as a discarded draft, replaces the text
   // and its history: undo must not bring the earlier draft back. A preview
-  // keeps both, as nothing new comes from the app.
+  // keeps both, as nothing new comes from the app. The field passes a new
+  // document only with a source from the app. The value alone does not
+  // tell: typed faster than React renders, the text has moved on when the
+  // field's own earlier change arrives, and taking that for a source from
+  // the app replaced the text with the document it started from (#469).
+  const applied = useRef(doc);
   useEffect(() => {
-    if (!editor || value === shown.current) return;
+    if (!editor || doc === applied.current) return;
+    applied.current = doc;
+    if (value === shown.current) return;
     shown.current = value;
     // An address typed for the earlier draft does not carry over.
     setLinking(false);
