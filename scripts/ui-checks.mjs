@@ -2449,6 +2449,28 @@ const routingChecks = (page, origin) => {
   const path = () => decodeURIComponent(addressOf(page));
   const pathname = () => url().pathname;
   const historyLength = () => page.evaluate(() => history.length);
+  /** The history as the page sees it, for a failing check's result. */
+  const historyNow = () =>
+    page.evaluate(() => {
+      const api = globalThis.navigation;
+      const short = (url) => {
+        const { pathname, search, hash } = new URL(url);
+        return (
+          (pathname.startsWith('/tasks/') ? '/tasks/…' : pathname) +
+          (search.startsWith('?context') ? '' : search) +
+          hash
+        );
+      };
+      return {
+        length: history.length,
+        at: short(location.href),
+        state: history.state,
+        index: api?.currentEntry?.index,
+        entries: api
+          ?.entries()
+          .map((e) => `${short(e.url)} ${e.key.slice(0, 4)}`),
+      };
+    });
   const isTask = (p) =>
     p.startsWith('/tasks/') && !/^\/tasks\/(add|new)$/.test(p);
   /** What is shown matches the address: the task dialog exactly on tasks. */
@@ -2793,13 +2815,21 @@ const routingChecks = (page, origin) => {
       await dirty();
       const declined = [];
       for (const delta of [-1, -2]) {
+        const before = await historyNow();
         await page.evaluate((by) => history.go(by), delta);
         const asked = await answer('keep');
         const stayed = await until(
           page,
           async () => pathname() === at && (await consistent()),
         );
-        declined.push({ delta, asked, stayed, kept: await editKept(title) });
+        declined.push({
+          delta,
+          asked,
+          stayed,
+          kept: await editKept(title),
+          before,
+          after: await historyNow(),
+        });
       }
       return {
         pass: declined.every((d) => d.asked && d.stayed && d.kept),
