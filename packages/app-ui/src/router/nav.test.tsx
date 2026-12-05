@@ -140,6 +140,15 @@ async function after(event: 'popstate' | 'hashchange', action: () => void) {
 }
 /** Moves through the history and waits for its popstate. */
 const traverse = (delta: number) => after('popstate', () => history.go(delta));
+/**
+ * Declines the pending decision and lets its undo arrive: a move back, or,
+ * where positions cannot tell, a rewrite in place without one.
+ */
+const decline = () =>
+  act(async () => {
+    ask!(false);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
 const shown = () => screen.getByTestId('link').textContent;
 const address = () => location.pathname + location.search;
 /** The entry's `history.state` as the browser hands it out. */
@@ -611,7 +620,7 @@ it('shows the entry again in place, without the declined entry’s opener, where
   // opener of its own; without the Navigation API, the router cannot find
   // the shown entry from it.
   await act(async () =>
-    history.pushState({ position: at, from: at - 1 }, '', '/task'),
+    history.pushState({ position: at, from: at - 1, opener: 'o' }, '', '/task'),
   );
   await traverse(-1);
   asking = true;
@@ -652,6 +661,7 @@ it('counts another script’s entry at the shown address that a Forward reaches'
 // of the entry it lands on.
 it.each([
   ['its position: shows the shown entry there', 7, ['/task', 'x', 1]],
+  ['no position: shows the shown entry there', undefined, ['/task', 'x', 1]],
   ['another position: a move like any other', 9, ['/other', 'x', 2]],
 ])(
   'checks where an undo lands on another entry at %s',
@@ -942,6 +952,239 @@ describe.each([
     ]);
     expect([navigate.mock.calls.length, ask]).toEqual([1, null]);
   });
+
+  it('keeps the entry a declined move is undone from as it is, renamed', async () => {
+    render(<Frame />);
+    openList();
+    const list = entryOf();
+    act(() => nav.go({ page: 'task' }));
+    asking = true;
+    navigate.mockClear();
+    await traverse(-1);
+    // Renamed after the decision, before the undo arrives.
+    const go = history.go.bind(history);
+    const renaming = vi.spyOn(history, 'go').mockImplementationOnce((delta) => {
+      go(delta);
+      replaceUrl('/list?renamed');
+    });
+    await after('popstate', () => ask!(false));
+    renaming.mockRestore();
+    expect([address(), shown(), navigate.mock.calls.length]).toEqual([
+      '/task',
+      'task',
+      1,
+    ]);
+    asking = false;
+    await traverse(-1);
+    expect([address(), shown(), entryOf()]).toEqual([
+      '/list?renamed',
+      'list',
+      list,
+    ]);
+  });
+
+  it('returns from a declined Forward to an entry another script emptied', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }));
+    await traverse(-1);
+    await act(async () => history.replaceState(null, '', '/list'));
+    await traverse(1);
+    // Back onto the emptied entry: no position or router key tells where
+    // it is.
+    await traverse(-1);
+    asking = true;
+    navigate.mockClear();
+    await traverse(1);
+    await decline();
+    expect([address(), shown(), navigate.mock.calls.length, ask]).toEqual([
+      '/list',
+      'list',
+      1,
+      null,
+    ]);
+  });
+
+  it('returns from declined Backs to another script’s entry the app reached', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }));
+    await act(async () => history.pushState(null, '', '/other'));
+    await traverse(-1);
+    await traverse(1);
+    expect(shown()).toBe('other');
+    asking = true;
+    navigate.mockClear();
+    // Twice: an undo that miscounted the entry would go past the end.
+    for (let time = 0; time < 2; time++) {
+      await traverse(-1);
+      await decline();
+      expect([address(), shown()]).toEqual(['/other', 'other']);
+    }
+    expect([navigate.mock.calls.length, ask]).toEqual([2, null]);
+  });
+
+  it('gives another script’s entry that drops the one ahead a key of its own', async () => {
+    render(<Frame />);
+    openList();
+    const list = entryOf();
+    act(() => nav.go({ page: 'task' }));
+    await traverse(-1);
+    // Keeps the history's length: without the Navigation API, read as
+    // taking the list's place.
+    await act(async () => history.pushState(null, '', '/other'));
+    act(() => nav.go({ page: 'task' }));
+    await traverse(-1);
+    expect([address(), shown()]).toEqual(['/other', 'other']);
+    expect(entryOf().key).not.toBe(list.key);
+    await traverse(-1);
+    expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
+  });
+
+  it('returns from a declined Forward onto another script’s entry the app showed', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }));
+    await act(async () => history.pushState(null, '', '/other'));
+    await traverse(-1);
+    await traverse(1);
+    await traverse(-1);
+    asking = true;
+    navigate.mockClear();
+    await traverse(1);
+    await decline();
+    expect([address(), shown(), navigate.mock.calls.length]).toEqual([
+      '/task',
+      'task',
+      1,
+    ]);
+    // Without the Navigation API, the entry repeated the task's position,
+    // so the task was shown again in place on it.
+    if (!api) return;
+    asking = false;
+    await traverse(1);
+    expect([address(), shown()]).toEqual(['/other', 'other']);
+  });
+
+  it('gives the shown entry its state back after another script wrote over it', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+    const task = state();
+    await act(async () => history.replaceState(null, '', '/task'));
+    act(() => nav.go({ page: 'other' }));
+    await traverse(-1);
+    expect([address(), shown(), nav.state, state()]).toEqual([
+      '/task',
+      'task',
+      { edition: 1 },
+      task,
+    ]);
+  });
+
+  it('keeps the position of the shown entry another script wrote over while no frame was mounted', async () => {
+    render(<Frame />);
+    openList();
+    const { position } = state();
+    cleanup();
+    await act(async () => history.replaceState(null, '', '/list?written'));
+    act(() => replaceUrl('/list?renamed'));
+    expect([address(), state().position]).toEqual(['/list?renamed', position]);
+  });
+
+  it('counts a switch made while a declined move is undone from the entry the browser is on', async () => {
+    render(<Frame />);
+    openList();
+    const list = entryOf();
+    act(() => nav.go({ page: 'task' }));
+    asking = true;
+    await traverse(-1);
+    const go = history.go.bind(history);
+    const switching = vi
+      .spyOn(history, 'go')
+      .mockImplementationOnce((delta) => {
+        go(delta);
+        asking = false;
+        nav.go({ page: 'other' });
+      });
+    await decline();
+    switching.mockRestore();
+    expect([address(), shown()]).toEqual(['/other', 'other']);
+    // A declined Back returns to it, and the list kept its state.
+    asking = true;
+    await traverse(-1);
+    await decline();
+    expect([address(), shown()]).toEqual(['/other', 'other']);
+    asking = false;
+    await traverse(-1);
+    expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
+  });
+
+  it('shows and closes an entry an earlier version wrote', async () => {
+    render(<Frame />);
+    openList();
+    const list = entryOf();
+    const { position } = state();
+    // 0.9.x stamped a position and its opener's, but no key and no opener.
+    await act(async () =>
+      history.pushState(
+        { position: position! + 1, from: position },
+        '',
+        '/task',
+      ),
+    );
+    await traverse(-1);
+    await traverse(1);
+    expect([shown(), state()]).toEqual([
+      'task',
+      { position: position! + 1, from: position, app: undefined },
+    ]);
+    // Without the Navigation API, it gets a key once shown.
+    expect(raw().key).toEqual(api ? undefined : expect.any(String));
+    await after('popstate', () => nav.close({ page: '' }));
+    expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
+  });
+});
+
+it('gives an entry another script added in the shown entry’s place a key of its own when renamed', async () => {
+  render(<Frame />);
+  openList();
+  act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+  const task = entryOf();
+  act(() => nav.go({ page: 'other' }));
+  await traverse(-1);
+  // Drops the entry ahead and keeps the history's length: read as taking
+  // the task's place.
+  await act(async () => history.pushState(null, '', '/list?pushed'));
+  act(() => replaceUrl('/task?renamed'));
+  expect([address(), nav.state]).toEqual(['/task?renamed', { edition: 1 }]);
+  expect(entryOf().key).not.toBe(task.key);
+  await traverse(-1);
+  expect([address(), shown(), entryOf()]).toEqual(['/task', 'task', task]);
+});
+
+it('decides again when the browser moves on while a decision applies', async () => {
+  render(<Frame />);
+  openList();
+  act(() => nav.go({ page: 'task' }));
+  act(() => nav.go({ page: 'other' }));
+  cleanup();
+  // A navigate that applies the move and then still works on it.
+  const finishing: (() => void)[] = [];
+  frameNavigate = vi.fn(
+    (action: () => void) =>
+      new Promise<boolean>((resolve) => {
+        action();
+        finishing.push(() => resolve(true));
+      }),
+  );
+  render(<Frame />);
+  await traverse(-1);
+  expect(shown()).toBe('task');
+  await traverse(-1);
+  await act(async () => finishing.shift()!());
+  expect([address(), shown()]).toEqual(['/list', 'list']);
+  await act(async () => finishing.shift()!());
 });
 
 it('keeps `nav` when a replace writes an equal value', () => {

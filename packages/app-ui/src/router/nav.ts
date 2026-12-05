@@ -129,8 +129,9 @@ interface Session {
    */
   settled: { readonly href: string; readonly length: number };
   /**
-   * Set while the router undoes a declined move by positions: the entry the
-   * browser arrives at is checked by its key, as positions are only a hint.
+   * Set while the router undoes a declined move: the entry the browser
+   * arrives at is checked by its key, as positions are only a hint, and
+   * `replaceUrl` meanwhile keeps the state of the entry the browser is on.
    */
   returning: boolean;
   /**
@@ -326,21 +327,43 @@ function settle(s: Session) {
   s.settled = { href: location.href, length: history.length };
 }
 /**
- * Follows the entry the browser is on. Without the Navigation API, one
- * without the router's key, such as another script's or one an earlier
- * version wrote, gets a key, and one without a position `next`: a hint, as
- * the router cannot tell where that entry is.
+ * Follows the entry the browser is on. One without the router's position,
+ * such as another script's, gets `next`, else the position next to the
+ * shown one in the direction the browser moved (see `way`); without the
+ * Navigation API, one without the router's key, such as one an earlier
+ * version wrote, gets a key too.
  */
-function sync(s: Session, next = s.position + 1) {
+function sync(s: Session, next = s.position + way(s)) {
   const position = positionOf();
   const key = keyOf();
   s.position = position ?? next;
   s.from = fromOf();
   s.opener = openerOf();
   s.key = key ?? fresh();
-  if (key === undefined)
-    history.replaceState({ ...entry(), key: s.key, position: s.position }, '');
+  if (key === undefined || position === undefined)
+    history.replaceState(
+      {
+        ...entry(),
+        ...(browser() ? {} : { key: s.key }),
+        position: s.position,
+      },
+      '',
+    );
   settle(s);
+}
+/**
+ * Which way the browser moved from the shown entry: 1 ahead, -1 back, by the
+ * browser's list of entries, whose order holds also where WebKit names an
+ * entry twice. Without the Navigation API it cannot tell, and an entry the
+ * router did not write repeats the shown position: going by positions then
+ * falls short of an entry, which the arrival check catches, and never past
+ * the end of the history, where no popstate arrives.
+ */
+function way(s: Session) {
+  const api = browser();
+  if (!api) return 0;
+  const shown = api.entries().find((listed) => listed.key === s.key);
+  return shown ? Math.sign(api.now.index - shown.index) : 0;
 }
 /**
  * Whether an entry the router did not write took the shown entry's place, as
@@ -353,6 +376,17 @@ const inPlace = (s: Session) => {
   const api = browser();
   return api ? api.now.key === s.key : history.length === s.settled.length;
 };
+/**
+ * Gives an entry in the shown entry's place (see `inPlace`) the shown
+ * entry's router state and app value. Without the Navigation API, that
+ * entry gets a new key: where the history's length misread an added entry,
+ * the shown entry keeps its own, and no two entries share one.
+ */
+function retake(s: Session) {
+  if (!browser()) s.key = fresh();
+  history.replaceState(stamp(s, s.state), '');
+  settle(s);
+}
 /**
  * Follows history writes the router does not hear, such as another script's
  * `pushState`, and shows the entry, as `onPop` would have: an entry without
@@ -445,6 +479,7 @@ export function replaceUrl(url: string): void {
   // it added, such as by `pushState`, also with one. An entry in the shown
   // entry's place is the shown entry.
   if (s.frames.length === 0 || (elsewhere && !inPlace(s))) follow(s);
+  else if (elsewhere) retake(s);
   history.replaceState(stamp(s, s.state), '', url);
   settle(s);
   show();
@@ -529,13 +564,16 @@ function undo(s: Session) {
   // The browser came back to it while the SDK asked.
   if (keyOf() === s.key) return;
   const steps = stepsTo(s.key);
-  if (steps) return history.go(steps);
+  if (steps) return toShown(s, steps);
   const target = positionOf();
-  if (steps === null && target !== undefined && target !== s.position) {
-    s.returning = true;
-    return history.go(s.position - target);
-  }
+  if (steps === null && target !== undefined && target !== s.position)
+    return toShown(s, s.position - target);
   rewrite(s);
+}
+/** Goes `steps` to the shown entry; `onPop` checks where the browser arrives. */
+function toShown(s: Session, steps: number) {
+  s.returning = true;
+  history.go(steps);
 }
 
 /**
@@ -601,18 +639,22 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
         options?.state === undefined ? undefined : json(options.state);
       if (url === s.shown && same(app, s.state)) return;
       void navigate(() => {
-        const { key: opener, position: from } = s;
+        const from = s.position;
         // The position of the entry the browser is on.
         let position = from;
-        // While a declined move is undone, the browser is still on the
-        // declined entry; its undo's arrival is a move like any other now.
-        if (s.returning) s.returning = false;
-        else if (keyOf() !== s.key) {
-          // An entry the router did not hear another script write. One in
-          // the shown entry's place gets the router's state back; one added
+        if (s.returning) {
+          // While a declined move is undone, the browser is still on the
+          // declined entry, which keeps its state; the undo's arrival is a
+          // move like any other now.
+          s.returning = false;
+          position = positionOf() ?? position;
+        } else if (keyOf() !== s.key || positionOf() === undefined) {
+          // An entry the router did not hear another script write, or the
+          // shown entry another script wrote over. One in the shown entry's
+          // place gets the router's state back (see `retake`); one added
           // after it counts, keeps its own key and gets its position and,
           // without the Navigation API, the router's key.
-          if (inPlace(s)) history.replaceState(stamp(s, s.state), '');
+          if (inPlace(s)) retake(s);
           else {
             position += 1;
             history.replaceState(
@@ -621,6 +663,7 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
             );
           }
         }
+        const opener = s.key;
         if (options?.replace) {
           s.position = position;
           s.key = keyOf() ?? fresh();

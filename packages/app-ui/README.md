@@ -2837,13 +2837,15 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   positions. It also goes by positions where WebKit's entry list names a key
   twice, as it does after a document loads again at its own address. Without
   the Navigation API, the router counts another script's entry once the app
-  moves on from it, reads a fragment entry that keeps the history's length
-  as replacing the shown one, also a fragment link that dropped exactly one
-  entry ahead, and counts an entry another script copies with the router's
-  state as the same entry. Where staying after Back or Forward lands on
-  another entry than the shown one, the router shows the shown entry again in
-  place, which costs that entry its own history; where `close` lands
-  elsewhere, it shows that entry.
+  moves on from it; one that Back or Forward reaches first repeats the shown
+  position. It reads an entry that keeps the history's length as taking the
+  shown entry's place, also a fragment link or another script's entry that
+  dropped exactly one entry ahead, and counts an entry another script copies
+  with the router's state as the same entry. Where staying after Back or
+  Forward lands on an entry that positions cannot tell from the shown one,
+  the router shows the shown entry again in place, which costs that entry its
+  own history; on an entry with another position it asks again. Where
+  `close` lands elsewhere, it shows that entry.
 - `ScreenDialog`'s safe-area padding is checked with insets that Chromium
   emulates, not on an iPhone, an Android phone or an installed PWA. It reads
   only `env(safe-area-inset-*)`, which is 0 unless the app's viewport sets
