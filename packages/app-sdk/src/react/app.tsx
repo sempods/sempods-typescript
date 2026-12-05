@@ -786,7 +786,7 @@ function usePodChoices(options: {
     }
   }, [actions, labelled]);
   const choices = useMemo(() => pods.flatMap((g) => g.choices), [pods]);
-  return { pods, choices, connections, activeId };
+  return { pods, choices, connections, activeId, preset };
 }
 /** Where a row was read: its Context, and its connection unless the active one. */
 export interface ContextSourceRef {
@@ -819,6 +819,17 @@ export interface ContextSourceList {
   readonly choices: readonly ContextSource[];
   /** The listed source of a row, or `null` while its Pod has not listed it. */
   of(ref: ContextSourceRef): ContextSource | null;
+  /**
+   * Whether a row's Context can be read, as far as is known. `listed` when
+   * `of` names its source. `unlisted` when the last catalogue the connection
+   * read (also one kept while it reloads or after a failed reload) does not
+   * list it as readable, or an exact preset leaves it out, or the connection
+   * no longer reads and cannot be restored, or is gone. `unknown` while that
+   * is not known yet: no catalogue was read so far, the session restores, is
+   * leaving or ended `restorable`, or the row names no connection while none
+   * is active.
+   */
+  listing(ref: ContextSourceRef): 'listed' | 'unlisted' | 'unknown';
 }
 
 /**
@@ -833,7 +844,7 @@ export interface ContextSourceList {
 export function useContextSources(
   options: { readonly podNames?: Readonly<Record<string, string>> } = {},
 ): ContextSourceList {
-  const { pods, connections, activeId } = usePodChoices(options);
+  const { pods, connections, activeId, preset } = usePodChoices(options);
   // Tints follow the Contexts each Pod lists, whatever their labels, order,
   // write access or state; connections to the same Pod share one listing.
   const known = connections
@@ -876,7 +887,40 @@ export function useContextSources(
     return (ref: ContextSourceRef) =>
       byKey.get(`${ref.connection ?? activeId}\n${ref.context}`) ?? null;
   }, [choices, activeId]);
-  return { pods, choices, of };
+  const listing = useMemo(() => {
+    const byId = new Map(connections.map((c) => [c.id, c]));
+    return (ref: ContextSourceRef): 'listed' | 'unlisted' | 'unknown' => {
+      if (of(ref)) return 'listed';
+      const id = ref.connection ?? activeId;
+      if (id === null) return 'unknown';
+      const connection = byId.get(id);
+      if (!connection) return 'unlisted';
+      // An exact preset leaves every other Context of its Pod out, whatever
+      // the catalogue says or whether it was read.
+      if (
+        preset?.contextIri !== undefined &&
+        preset.podUrl === connection.podUrl &&
+        preset.contextIri !== ref.context
+      )
+        return 'unlisted';
+      if (connection.reading === null) {
+        const { session } = connection;
+        // A restorable session ended only because the Pod or storage was
+        // unavailable; it is not a sign-out.
+        return session.kind === 'restoring' ||
+          session.kind === 'leaving' ||
+          ('restorable' in session && session.restorable)
+          ? 'unknown'
+          : 'unlisted';
+      }
+      // A catalogue read once stays known while it reloads or failed.
+      const { catalogue } = connection;
+      return catalogue.kind !== 'unknown' && catalogue.contexts
+        ? 'unlisted'
+        : 'unknown';
+    };
+  }, [connections, activeId, preset, of]);
+  return { pods, choices, of, listing };
 }
 
 /**

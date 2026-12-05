@@ -698,6 +698,8 @@ example `remove`). SDK texts and formats: [messages and language](#messages-and-
   [task-with-note recipe](../examples/todo/recipes/task-with-note.tsx). There is
   no transaction across Contexts; each part reports its own outcome.
 - **Pod overview with edits:** [editing an overview row](#editing-an-overview-row).
+- **Combined overview with an area filter:**
+  [a view-only area filter](#a-view-only-area-filter).
 
 ### Apps that switch Contexts
 
@@ -861,6 +863,15 @@ const source = sources.of(row);
   Context: before it is read, once the connection signs out or ends, and for
   a Context an exact preset leaves out. Show nothing or a placeholder then. A
   source keeps its text while its catalogue reloads or after a failed reload.
+- `sources.listing(row)` says whether the row's Context can be read, as far
+  as is known: `listed` when `of` names its source; `unlisted` when the
+  connection's last catalogue (also one kept while it reloads or after a
+  failed reload) does not list it, an exact preset leaves it out, or the
+  connection no longer reads and cannot be restored, or is gone; `unknown`
+  before a first catalogue read, while the session restores or leaves for a
+  sign-in, and after it ended `restorable`. Under `signIn: 'optional'` or
+  `'none'` a connection that signs out reads on anonymously, so its rows
+  follow that catalogue. Hide a row only when it is `unlisted`.
 - `source.tint` is a decorative index from 0 to 7 for a colour. It comes from
   the Pod's address and the Context's IRI, and up to eight Contexts of one
   Pod get different indexes. Sorting, labels, write access and a reload do
@@ -1186,6 +1197,59 @@ rows.map((item) => {
   describes, stopping at the first result that is not `removed`.
 - Use one form per resource. A row with `connection` and the same row
   without it have separate lanes.
+
+### A view-only area filter
+
+A combined overview, such as one task queue across connected Pods, can offer
+a header choice of **All areas** or one readable Context, applied to every
+list of the view. The [area-filter recipe](../examples/todo/recipes/area-filter.tsx)
+composes it from `useContextSources`, `SourceBadge` and the row commands
+above:
+
+- **The filter only filters.** It is the app's own state, `'all'` or a
+  source's `key`, starting on All: the key names the connection too, so two
+  connections to one Pod stay apart. Links use the Pod address instead
+  (below). It never calls `select`,
+  `selectTarget` or `selectContext`, so the SDK's selected Context, the write
+  target, stays as it is until an operation needs one. Use
+  `contextSelection="on-demand"`.
+- **Options come from the catalogues**, `sources.pods` and `sources.choices`,
+  not from the rows: empty and read-only Contexts are listed too, grouped by
+  Pod once there are several, and every option reads `source.text`, so
+  equal labels on two Pods read apart. Mark read-only ones with the SDK's
+  `controls.canRead`. Build the choice, and "Save in", like app-ui's
+  destination control: its value is the source's badge, and the control and
+  its options wrap a long name. A native select widens to its longest option
+  and cuts the Pod off its value on a phone.
+- **One predicate** narrows every list, its counts and its bulk action to
+  the visible rows: with one area chosen, a row is visible when
+  `sources.of(row)` is that source. In All areas a row is visible unless
+  `sources.listing(row)` is `unlisted`: a failed reload keeps an area that a
+  read found gone hidden, and a row whose source the kept listing still
+  names keeps its badge. Before a first catalogue read the row stays without
+  a badge. A bulk action captures only visible rows (see
+  [several rows from one decision](#several-rows-from-one-decision)); pass
+  the visible rows to `UnresolvedNotices` so hidden rows keep their notices.
+- **A read-only area** stays a usable filter: its rows show, and
+  `row.canMutate` disables their actions.
+- **A filtered area that goes away** (access lost, Pod signed out) returns
+  the view to All with a status line, never to another area.
+- **Links** name a task's source exactly (Pod address, Context IRI, task
+  IRI) and resolve only to that source among every connection to that Pod.
+  While the Pod restores or reads its Contexts the link waits; a Pod that is
+  not connected, failed to list its Contexts or does not list that one is
+  said so. A resolved link hands its source and task IRI to the app's
+  focused-task view, which reads that task.
+- **Creating** asks for a concrete writable destination: the filtered area
+  when it is writable, else a "Save in" choice among writable, selectable
+  sources, never an implicit fallback. Once a task is typed, its
+  destination is held: a filter change, a reload or lost write access
+  never moves it or discards the draft, and the creation keeps it from
+  being sent while the area cannot take it. On the active connection,
+  `useCreation` with `context` creates there and leaves the selection alone.
+  On another connection, `useApp().selectTarget(source)` first makes that
+  Pod and Context the active target, guarded, with at most one question:
+  creating is the operation that moves the write target.
 
 ### Several rows from one decision
 
