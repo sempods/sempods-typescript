@@ -60,7 +60,8 @@
 // field in an open dialog (#427); with `&part=editor`, after sign-in, the
 // README's task notes (task-notes.tsx) in an SDK editor (#395).
 // With `?screen=popovers`, the page is the kit's other popovers: a
-// DateChooser, a Select and a SuggestField (#452).
+// DateChooser, a Select and a SuggestField (#452), and an app's own
+// PopoverTrigger and DialogTrigger around a kit Button (#474).
 // With `?screen=solid`, the page is filled primary controls on curved edges
 // beside the variants that keep their surface inside the border (#440).
 // With `?screen=entries`, the page is one task's address in several editions,
