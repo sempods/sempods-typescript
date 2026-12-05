@@ -663,6 +663,36 @@ it('gives a fragment entry followed while no frame was mounted the shown value',
   ]);
 });
 
+it('gives a fragment entry the value of the entry it was followed from while no frame was mounted', async () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+  const first = state();
+  act(() => nav.go({ page: 'task' }, { state: { edition: 2 } }));
+  cleanup();
+  await traverse(-1);
+  await after('hashchange', () => (location.hash = '#section'));
+  render(<Frame />);
+  expect([nav.state, state()]).toEqual([
+    { edition: 1 },
+    { ...first, position: first.position! + 1 },
+  ]);
+});
+
+it('moves from a stored array with holes to an empty one', () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }));
+  cleanup();
+  act(() => history.replaceState({ ...state(), app: new Array(3) }, ''));
+  render(<Frame />);
+  const length = history.length;
+  act(() => nav.go({ page: 'task' }, { state: [] }));
+  expect([history.length, app(), (nav.state as unknown[]).length]).toEqual([
+    length + 1,
+    [],
+    0,
+  ]);
+});
+
 it('compares a stored value that refers to itself without looping', () => {
   render(<Frame />);
   act(() => nav.go({ page: 'task' }));

@@ -198,6 +198,8 @@ function same(a: unknown, b: unknown, path: readonly object[] = []): boolean {
     !plain(a) ||
     !plain(b) ||
     Array.isArray(a) !== Array.isArray(b) ||
+    // Holes have no keys: an array's length counts too.
+    (Array.isArray(a) && Array.isArray(b) && a.length !== b.length) ||
     path.includes(a)
   )
     return false;
@@ -258,9 +260,10 @@ function sync(s: Session) {
   s.from = fromOf();
 }
 /**
- * Follows moves made while no frame listened and shows the entry, as `onPop`
- * would have: a fragment link's entry at the shown address takes the shown
- * entry's router state and app value.
+ * Follows history writes the router does not hear, such as another script's
+ * `pushState`, and shows the entry, as `onPop` would have: an entry without
+ * the router's state at the shown address takes the shown entry's router
+ * state and app value.
  */
 function follow(s: Session) {
   if (here() === s.shown && positionOf() === undefined) adopt(s);
@@ -287,6 +290,10 @@ function current(): Session {
       deciding: false,
       frames: [],
     };
+    // From its first use on, the router hears every Back, Forward and
+    // fragment move, also while no frame is mounted: a later frame and
+    // `replaceUrl` then find the entry the browser is on.
+    addEventListener('popstate', onPop);
   }
   return session;
 }
@@ -326,7 +333,7 @@ function subscribe(listener: () => void) {
  */
 export function replaceUrl(url: string): void {
   const s = current();
-  // Without a mounted frame, the browser may be on another entry by now.
+  // Without a mounted frame, another script may have written an entry.
   if (s.frames.length === 0) follow(s);
   history.replaceState(stamp(s, s.state), '', url);
   show();
@@ -430,15 +437,9 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
   }, [address, model]);
   useEffect(() => {
     const s = current();
-    if (s.frames.push(navigate) === 1) {
-      // Moves while no frame listened: follow the entry the browser is on.
-      follow(s);
-      addEventListener('popstate', onPop);
-    }
-    return () => {
-      s.frames.splice(s.frames.lastIndexOf(navigate), 1);
-      if (s.frames.length === 0) removeEventListener('popstate', onPop);
-    };
+    // Writes while no frame was mounted: follow the entry the browser is on.
+    if (s.frames.push(navigate) === 1) follow(s);
+    return () => void s.frames.splice(s.frames.lastIndexOf(navigate), 1);
   }, [navigate]);
   useEffect(() => {
     if (address !== normal(canonical)) replaceUrl(own(canonical));
