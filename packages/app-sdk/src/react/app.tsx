@@ -786,7 +786,7 @@ function usePodChoices(options: {
     }
   }, [actions, labelled]);
   const choices = useMemo(() => pods.flatMap((g) => g.choices), [pods]);
-  return { pods, choices, connections, activeId };
+  return { pods, choices, connections, activeId, preset };
 }
 /** Where a row was read: its Context, and its connection unless the active one. */
 export interface ContextSourceRef {
@@ -844,7 +844,7 @@ export interface ContextSourceList {
 export function useContextSources(
   options: { readonly podNames?: Readonly<Record<string, string>> } = {},
 ): ContextSourceList {
-  const { pods, connections, activeId } = usePodChoices(options);
+  const { pods, connections, activeId, preset } = usePodChoices(options);
   // Tints follow the Contexts each Pod lists, whatever their labels, order,
   // write access or state; connections to the same Pod share one listing.
   const known = connections
@@ -895,6 +895,14 @@ export function useContextSources(
       if (id === null) return 'unknown';
       const connection = byId.get(id);
       if (!connection) return 'unlisted';
+      // An exact preset leaves every other Context of its Pod out, whatever
+      // the catalogue says or whether it was read.
+      if (
+        preset?.contextIri !== undefined &&
+        preset.podUrl === connection.podUrl &&
+        preset.contextIri !== ref.context
+      )
+        return 'unlisted';
       if (connection.reading === null) {
         const { session } = connection;
         // A restorable session ended only because the Pod or storage was
@@ -911,7 +919,7 @@ export function useContextSources(
         ? 'unlisted'
         : 'unknown';
     };
-  }, [connections, activeId, of]);
+  }, [connections, activeId, preset, of]);
   return { pods, choices, of, listing };
 }
 

@@ -290,6 +290,48 @@ it('knows nothing of a Context before the first catalogue read', async () => {
   );
 });
 
+it('leaves out the Contexts an exact preset excludes before any catalogue read', async () => {
+  const { f, runtime, other } = await twoPods(keep, {
+    preset: { podUrl: pod, contextIri: work },
+  });
+  const held = deferred<Response>();
+  f.setCatalogue((url) =>
+    url.startsWith(bobUrl)
+      ? Promise.resolve(catalogue([shop, archive], [shop], bobUrl))
+      : held.promise,
+  );
+  f.setDescriptions(async (url) => description(url, labels[url] ?? 'Other'));
+  const api: { sources?: ContextSourceList } = {};
+  render(
+    <SempodsProvider runtime={runtime} contextSelection="on-demand">
+      <Probe api={api} />
+    </SempodsProvider>,
+  );
+  await waitFor(() =>
+    expect(api.sources?.listing({ context: shop })).toBe('listed'),
+  );
+  const alice = runtime.getSnapshot().find((c) => c.id !== other.id)!.id;
+  expect(api.sources?.listing({ context: work, connection: alice })).toBe(
+    'unknown',
+  );
+  expect(api.sources?.listing({ context: personal, connection: alice })).toBe(
+    'unlisted',
+  );
+  // Also when that first read fails.
+  await act(async () => held.resolve(new Response(null, { status: 500 })));
+  await waitFor(() =>
+    expect(
+      api.sources?.pods.find((p) => p.connectionId === alice)?.status,
+    ).toBe('failed'),
+  );
+  expect(api.sources?.listing({ context: personal, connection: alice })).toBe(
+    'unlisted',
+  );
+  expect(api.sources?.listing({ context: work, connection: alice })).toBe(
+    'unknown',
+  );
+});
+
 it('knows nothing of a Context while its Pod cannot be reached to restore', async () => {
   const { f, runtime, other } = await twoPods(keep);
   f.setCatalogue((url) =>
