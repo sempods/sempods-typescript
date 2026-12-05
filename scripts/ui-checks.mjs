@@ -12431,15 +12431,15 @@ async function markdown({ browser, origin, engine }) {
           const bold = (await draft(page)).draft;
           await toggle(page).tap();
           await text(page).waitFor({ state: 'hidden' });
-          // Without bold in the draft the check fails with the draft, not
-          // with a timeout of the reading view (#469).
-          const view = notes(page).locator('[data-slot=markdown-view]');
-          await view
-            .locator('strong')
-            .waitFor({ timeout: 5000 })
-            .catch(() => {});
-          const rendered = await view.evaluate(
-            (el) => el.querySelector('strong')?.textContent ?? null,
+          // Without bold in the draft, or without a draft and so without a
+          // reading view, the check fails with the draft, not with a
+          // timeout (#469).
+          const strong = notes(page).locator(
+            '[data-slot=markdown-view] strong',
+          );
+          await strong.waitFor({ timeout: 5000 }).catch(() => {});
+          const rendered = await strong.evaluateAll(
+            (all) => all[0]?.textContent ?? null,
           );
           await toggle(page).tap();
           await text(page).waitFor();
