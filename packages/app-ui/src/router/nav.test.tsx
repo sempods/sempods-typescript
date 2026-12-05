@@ -636,27 +636,6 @@ it('shows the entry again in place, without the declined entry’s opener, where
   expect([address(), state()]).toEqual(['/other', { position: at }]);
 });
 
-it('counts another script’s entry at the shown address that a Forward reaches', async () => {
-  render(<Frame />);
-  openList();
-  await act(async () => history.pushState(null, '', '/list'));
-  // Heard first on Forward, at the same address: an entry of its own, not a
-  // replaced fragment.
-  await traverse(-1);
-  await traverse(1);
-  act(() => nav.go({ page: 'task' }));
-  asking = true;
-  navigate.mockClear();
-  await traverse(-2);
-  await after('popstate', () => ask!(false));
-  expect([address(), shown(), navigate.mock.calls.length, ask]).toEqual([
-    '/task',
-    'task',
-    1,
-    null,
-  ]);
-});
-
 // Without the Navigation API, positions are a hint: the undo checks the key
 // of the entry it lands on.
 it.each([
@@ -1118,6 +1097,34 @@ describe.each([
     asking = false;
     await traverse(-1);
     expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
+  });
+
+  it('never goes past the end after Back and Forward over other scripts’ entries at the shown address', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }));
+    await act(async () => {
+      history.pushState(null, '', '/task');
+      history.pushState(null, '', '/task');
+    });
+    // Back to the task, Forward to the last entry and Back onto the first
+    // one: entries of the shown address, reached both ways.
+    await traverse(-2);
+    await traverse(2);
+    await traverse(-1);
+    act(() => nav.go({ page: 'other' }));
+    asking = true;
+    navigate.mockClear();
+    await traverse(-2);
+    // By positions, the undo may fall short onto another script's entry and
+    // ask again, but never overshoots, where no popstate would arrive.
+    for (let time = 0; time < 3 && ask; time++) await decline();
+    expect([address(), shown(), navigate.mock.calls.length, ask]).toEqual([
+      '/other',
+      'other',
+      api && !twice ? 1 : 2,
+      null,
+    ]);
   });
 
   it('shows and closes an entry an earlier version wrote', async () => {

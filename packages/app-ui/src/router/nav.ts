@@ -122,12 +122,11 @@ interface Session {
    */
   opener?: string;
   /**
-   * The address with its fragment and `history.length` when the router last
-   * settled on the shown entry: without the Navigation API, a fragment entry
-   * that changed the address but not the length replaced the shown entry
-   * instead of adding one.
+   * `history.length` when the router last settled on the shown entry:
+   * without the Navigation API, an entry the router did not write that kept
+   * it took the shown entry's place instead of adding one (see `inPlace`).
    */
-  settled: { readonly href: string; readonly length: number };
+  settled: number;
   /**
    * Set while the router undoes a declined move: the entry the browser
    * arrives at is checked by its key, as positions are only a hint, and
@@ -324,7 +323,7 @@ function json(
 }
 /** Notes where the router settled: on the shown entry, as it is now. */
 function settle(s: Session) {
-  s.settled = { href: location.href, length: history.length };
+  s.settled = history.length;
 }
 /**
  * Follows the entry the browser is on. One without the router's position,
@@ -374,7 +373,7 @@ function way(s: Session) {
  */
 const inPlace = (s: Session) => {
   const api = browser();
-  return api ? api.now.key === s.key : history.length === s.settled.length;
+  return api ? api.now.key === s.key : history.length === s.settled;
 };
 /**
  * Gives an entry in the shown entry's place (see `inPlace`) the shown
@@ -420,7 +419,7 @@ function current(): Session {
       position,
       from: fromOf(),
       opener: openerOf(),
-      settled: { href: location.href, length: history.length },
+      settled: history.length,
       returning: false,
       deciding: false,
       frames: [],
@@ -490,16 +489,17 @@ export function replaceUrl(url: string): void {
  * such as after a declined move was undone, or an entry with the shown app
  * value, such as a fragment link's entry. That one has no router state: a
  * link adds it right after the shown entry, a replaced fragment takes the
- * shown entry's place. It gets the shown entry's position or the next one,
- * and its opener and app value, so `close` still returns to the opener and
- * the screen keeps its value.
+ * shown entry's place. It gets the shown entry's position or the one next to
+ * it, and its opener and app value, so `close` still returns to the opener
+ * and the screen keeps its value.
  */
 function adopt(s: Session) {
   if (positionOf() !== undefined) return sync(s);
-  // Without the Navigation API, a fragment navigation changed the address;
-  // a Back or Forward to another script's entry at the same address did not.
-  if (!inPlace(s) || (!browser() && location.href === s.settled.href))
-    s.position += 1;
+  // The browser's list tells which way a fragment link or a Back or Forward
+  // to another script's entry went. Without the Navigation API, an entry
+  // that grew the history follows the shown one; one that kept its length
+  // repeats the shown position (see `way`).
+  s.position += browser() ? way(s) : inPlace(s) ? 0 : 1;
   s.key = keyOf() ?? fresh();
   history.replaceState(stamp(s, s.state), '');
   settle(s);
