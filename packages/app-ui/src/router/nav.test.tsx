@@ -2,6 +2,7 @@
 // The router's history bookkeeping with a stand-in for the SDK's navigate.
 // The routing matrix of the packed UI gate (`pnpm test:ui`) checks it with
 // the real SDK in Chromium, WebKit and Firefox.
+import { runInNewContext } from 'node:vm';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import {
   act,
@@ -615,6 +616,67 @@ it('keeps `nav` when a replace writes an equal value', () => {
   const before = nav;
   act(() => replaceUrl('/task'));
   expect(nav).toBe(before);
+});
+
+it('keeps the entry it renames after moves while no frame was mounted', async () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+  const first = state();
+  act(() => nav.go({ page: 'task' }, { state: { edition: 2 } }));
+  cleanup();
+  await traverse(-1);
+  act(() => replaceUrl('/task?canonical'));
+  expect([address(), state()]).toEqual(['/task?canonical', first]);
+});
+
+it('gives a fragment entry followed while no frame was mounted the shown value', async () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }, { state: { edition: 3 } }));
+  const task = state();
+  cleanup();
+  await after('hashchange', () => (location.hash = '#section'));
+  render(<Frame />);
+  expect([nav.state, state()]).toEqual([
+    { edition: 3 },
+    { ...task, position: task.position! + 1 },
+  ]);
+});
+
+it('compares a stored value that refers to itself without looping', () => {
+  render(<Frame />);
+  act(() => nav.go({ page: 'task' }));
+  cleanup();
+  const looped: Record<string, unknown> = { edition: 1 };
+  looped.self = looped;
+  act(() => history.replaceState({ ...state(), app: looped }, ''));
+  render(<Frame />);
+  expect(() => act(() => replaceUrl('/task'))).not.toThrow();
+  const value = nav.state as typeof looped;
+  expect([value.edition, value.self]).toEqual([1, value]);
+});
+
+it('accepts plain data from another window and rejects its other objects', () => {
+  render(<Frame />);
+  const frame = (code: string) => runInNewContext(code) as unknown;
+  act(() =>
+    nav.go({ page: 'task' }, { state: frame('JSON.parse(\'{"day":[1,2]}\')') }),
+  );
+  expect(app()).toEqual({ day: [1, 2] });
+  for (const code of ['new Date(0)', '[new (class Edition {})()]'])
+    expect(() =>
+      act(() => nav.go({ page: 'list' }, { state: frame(code) })),
+    ).toThrow(TypeError);
+});
+
+it('copies an array by its indices, not by its iterator', () => {
+  render(<Frame />);
+  const days = Object.assign([1, 2], {
+    *[Symbol.iterator]() {
+      yield 3;
+    },
+  });
+  act(() => nav.go({ page: 'task' }, { state: { days } }));
+  expect(app()).toEqual({ days: [1, 2] });
 });
 
 // Last: the reloaded module serves the tests after it.

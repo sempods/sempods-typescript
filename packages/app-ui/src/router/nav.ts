@@ -69,7 +69,9 @@ export interface Nav<P> {
    * The app's value on the shown history entry (see `NavGoOptions.state`);
    * `undefined` on an entry without one, such as a direct entry from a
    * shared address. The router does not check it: an entry can hold a value
-   * from an earlier version of the app, so validate it before use.
+   * from an earlier version of the app, and an entry written outside the
+   * router can hold one under the router's `app` key, so validate it before
+   * use.
    */
   readonly state: unknown;
   /**
@@ -185,22 +187,37 @@ const stamp = (s: Session, app: unknown) => {
 /**
  * Whether two values of the app are the same data: JSON-like values by
  * content (copies the browser keeps compare equal), anything else, which only
- * an entry written outside the router can hold, by identity.
+ * an entry written outside the router can hold, by identity; a value that
+ * refers to itself is not the same as its copy.
  */
-function same(a: unknown, b: unknown): boolean {
+function same(a: unknown, b: unknown, path: readonly object[] = []): boolean {
   if (Object.is(a, b)) return true;
-  if (!plain(a) || !plain(b) || Array.isArray(a) !== Array.isArray(b))
+  if (
+    !plain(a) ||
+    !plain(b) ||
+    Array.isArray(a) !== Array.isArray(b) ||
+    path.includes(a)
+  )
     return false;
+  const inner = [...path, a];
   const keys = Object.keys(a);
   return (
     keys.length === Object.keys(b).length &&
-    keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]))
+    keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key], inner))
   );
 }
+/**
+ * A plain object or array, told by its prototype's shape rather than by
+ * identity, so plain data from another window, such as a same-origin
+ * frame's `JSON.parse`, counts too.
+ */
 const plain = (value: unknown): value is Record<string, unknown> => {
   if (value === null || typeof value !== 'object') return false;
-  const proto = Object.getPrototypeOf(value) as unknown;
-  return proto === Object.prototype || proto === Array.prototype || !proto;
+  const proto = Object.getPrototypeOf(value) as object | null;
+  if (!proto) return true;
+  return Array.isArray(value)
+    ? Array.isArray(proto)
+    : !Array.isArray(proto) && Object.getPrototypeOf(proto) === null;
 };
 /**
  * A copy of the app's value as JSON-like data. Anything else throws a
@@ -221,9 +238,10 @@ function json(
   if (path.includes(value)) throw new TypeError(`${at} refers to itself`);
   const inner = [...path, value];
   if (Array.isArray(value))
-    // A hole reads as `undefined`, which is not JSON-like.
-    return Array.from(value as unknown[], (item, i) =>
-      json(item, `${at}[${i}]`, inner),
+    // By index, not by its iterator; a hole reads as `undefined`, which is
+    // not JSON-like.
+    return Array.from({ length: value.length }, (_, i) =>
+      json((value as unknown[])[i], `${at}[${i}]`, inner),
     );
   return Object.fromEntries(
     Object.keys(value).map((key) => [
@@ -236,6 +254,16 @@ function json(
 function sync(s: Session) {
   s.position = positionOf() ?? measured(s) ?? s.position;
   s.from = fromOf();
+}
+/**
+ * Follows moves made while no frame listened and shows the entry, as `onPop`
+ * would have: a fragment link's entry at the shown address takes the shown
+ * entry's router state and app value.
+ */
+function follow(s: Session) {
+  if (here() === s.shown && positionOf() === undefined) adopt(s);
+  else sync(s);
+  show();
 }
 
 function current(): Session {
@@ -296,6 +324,8 @@ function subscribe(listener: () => void) {
  */
 export function replaceUrl(url: string): void {
   const s = current();
+  // Without a mounted frame, the browser may be on another entry by now.
+  if (s.frames.length === 0) follow(s);
   history.replaceState(stamp(s, s.state), '', url);
   show();
 }
@@ -400,8 +430,7 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
     const s = current();
     if (s.frames.push(navigate) === 1) {
       // Moves while no frame listened: follow the entry the browser is on.
-      sync(s);
-      show();
+      follow(s);
       addEventListener('popstate', onPop);
     }
     return () => {

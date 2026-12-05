@@ -2353,9 +2353,11 @@ const edition = editionOf(nav.state) ?? latestEdition(id);
   between two entries at the same address with different values run through
   the SDK's `navigate` too, so an unsaved edit asks first; staying keeps the
   shown entry and its value. A link to the shown address keeps both.
-- `nav.state` is `undefined` on a direct entry, after `go` without `state`
-  and on an entry written outside the router at another address. Validate it
-  before use: an entry can hold a value from an earlier version of the app.
+- `nav.state` is `undefined` on a direct entry and after `go` without
+  `state`. On an entry written outside the router at another address, it is
+  whatever that entry holds under the router's `app` key, usually nothing.
+  Validate it before use: an entry can also hold a value from an earlier
+  version of the app.
 - The value is JSON-like data: plain objects, arrays, strings, finite
   numbers, booleans and `null`, without `undefined` or cycles. `go` throws a
   `TypeError` for anything else, such as a `Date` (store its ISO string), and
