@@ -143,7 +143,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     behind inert; focus restored to the opener; Save after a cancelled close;
     closing the dialog, a menu and the date chooser right after opening; the
     date chooser's trigger still while pressed, so a slow press places the
-    popover as a quick click does (#469); 1280 → 375 → 1280px with a draft;
+    popover as a quick click does (#469), and so is a kit Button in an app's
+    `PopoverTrigger` and `DialogTrigger` on `?screen=popovers` (#474);
+    1280 → 375 → 1280px with a draft;
     Back and Forward, and Back with a dirty draft, staying and discarding
     (a ResizeObserver loop there reports the last observed elements and the
     popover's geometry with its page error);

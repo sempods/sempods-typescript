@@ -52,6 +52,16 @@ Changes against the registry output:
   or border change of its own; its one keyboard indicator is the focus
   outline, drawn from React Aria's `data-focus-visible`
   (sempods/sempods-typescript#232).
+- `button.tsx`: an overlay trigger keeps still while pressed. The registry
+  exempts only a trigger with `aria-haspopup` from the press shift
+  (`translate-y-px`); React Aria sets that for menus and list boxes alone, but
+  marks every overlay trigger, a popover's and a dialog's too, with
+  `aria-expanded`. A Button with `aria-expanded` no longer shifts either.
+  React Aria placed a popover against the shifted trigger of a slow press; a
+  height-limited one was a pixel off and corrected itself inside a
+  ResizeObserver callback, which WebKit reported as a loop
+  (sempods/sempods-typescript#474). The focus-ring rules still match only
+  `aria-haspopup="true"`.
 - `dropdown-menu.tsx`: rows take the accent surface while hovered, pressed or
   focused by keyboard (`data-hovered`, `data-pressed`, `data-focus-visible`)
   instead of whenever they hold the focus (`focus:`), and the menu no longer

@@ -306,6 +306,50 @@ const focusInfo = (page) =>
     return `${el.tagName.toLowerCase()}${name ? `"${name}"` : ''}@${layer}`;
   });
 
+/**
+ * Opens a trigger's popover with a quick click and with a 250ms press (#469,
+ * #474). Passes when the trigger keeps still while held and the popover then
+ * sits at the same distance from it as after the click: React Aria places it
+ * against the trigger as it is when the press ends.
+ */
+async function pressedLikeClicked(page, trigger, content) {
+  const gap = () =>
+    trigger.evaluate((el) => {
+      const t = el.getBoundingClientRect();
+      const p = document
+        .querySelector('[data-slot=popover-content]')
+        .getBoundingClientRect();
+      return p.top >= t.bottom ? p.top - t.bottom : t.top - p.bottom;
+    });
+  const close = async () => {
+    await page.keyboard.press('Escape');
+    await hidden(content);
+    await settle(page);
+  };
+  await trigger.click();
+  await content.waitFor();
+  await settle(page);
+  const quick = await gap();
+  await close();
+  const rest = await trigger.boundingBox();
+  await page.mouse.move(rest.x + 20, rest.y + rest.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(250);
+  const held = await trigger.boundingBox();
+  await page.mouse.up();
+  await content.waitFor();
+  await settle(page);
+  const slow = await gap();
+  await close();
+  return {
+    pass: Math.abs(held.y - rest.y) < 0.1 && Math.abs(slow - quick) < 0.5,
+    rest: rest.y,
+    held: held.y,
+    quick,
+    slow,
+  };
+}
+
 const gateChecks = {
   // Escape in a dirty field asks first; the dialog and the draft stay.
   'escape-field-dirty': async (c, page) => {
@@ -442,45 +486,28 @@ const gateChecks = {
   // inside its ResizeObserver callback: a loop WebKit reports (#469).
   'date-chooser-still-while-pressed': async (c, page) => {
     await c.open();
-    const trigger = page.getByRole('button', { name: /^Start considering:/ });
-    const gap = () =>
-      page.evaluate(() => {
-        const t = [...document.querySelectorAll('button')]
-          .find((b) =>
-            /^Start considering:/.test(b.getAttribute('aria-label') ?? ''),
-          )
-          .getBoundingClientRect();
-        const p = document
-          .querySelector('[data-slot=popover-content]')
-          .getBoundingClientRect();
-        return p.top >= t.bottom ? p.top - t.bottom : t.top - p.bottom;
-      });
-    const close = async () => {
-      await page.keyboard.press('Escape');
-      await hidden(page.getByRole('grid'));
-      await settle(page);
-    };
-    await trigger.click();
-    await page.getByRole('grid').waitFor();
-    await settle(page);
-    const quick = await gap();
-    await close();
-    const rest = await trigger.boundingBox();
-    await page.mouse.move(rest.x + 20, rest.y + rest.height / 2);
-    await page.mouse.down();
-    await page.waitForTimeout(250);
-    const held = await trigger.boundingBox();
-    await page.mouse.up();
-    await page.getByRole('grid').waitFor();
-    await settle(page);
-    const slow = await gap();
-    await close();
+    return pressedLikeClicked(
+      page,
+      page.getByRole('button', { name: /^Start considering:/ }),
+      page.getByRole('grid'),
+    );
+  },
+  // So does a kit Button in an app's own PopoverTrigger or DialogTrigger
+  // (`?screen=popovers`). React Aria marks such a trigger with
+  // `aria-expanded` but not `aria-haspopup`, so it too was pressed down a
+  // pixel and its popover placed against the shift (#474).
+  'popover-trigger-still-while-pressed': async (c, page) => {
+    await page.goto(c.origin + '/?screen=popovers');
+    const runs = {};
+    for (const name of ['Filter', 'Sort'])
+      runs[name] = await pressedLikeClicked(
+        page,
+        page.getByRole('button', { name, exact: true }),
+        page.getByRole('dialog', { name }),
+      );
     return {
-      pass: Math.abs(held.y - rest.y) < 0.1 && Math.abs(slow - quick) < 0.5,
-      rest: rest.y,
-      held: held.y,
-      quick,
-      slow,
+      pass: Object.values(runs).every((run) => run.pass),
+      ...runs,
     };
   },
   // Escape in the SDK delete question closes only that question.
@@ -665,6 +692,7 @@ async function gate({ browser, origin, engine }) {
   await signIn(page, origin);
   const c = {
     tab,
+    origin,
     dialog: page.getByRole('dialog', { name: 'Details' }),
     confirm: page.getByRole('alertdialog'),
     title: page.getByLabel('Title', { exact: true }),

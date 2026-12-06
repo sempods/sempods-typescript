@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import {
+  Button,
   DateChooser,
+  DialogTrigger,
+  Popover,
+  PopoverTrigger,
   Select,
   SelectContent,
   SelectItem,
@@ -18,6 +22,9 @@ const people = ['Alice', 'Bob', 'Carol'].map((name) => ({
  * The kit's other popovers (`?screen=popovers`, #452): a DateChooser (the
  * kit's Popover), a Select and a SuggestField (the kit's Combobox) with
  * fixed suggestions, each closed with Escape at once on a touch screen.
+ * Below them, an app's own popovers around a kit Button, one in a
+ * PopoverTrigger and one in a DialogTrigger (#474): React Aria marks such a
+ * trigger with `aria-expanded` only, without `aria-haspopup`.
  */
 export function PopoversGate() {
   const [day, setDay] = useState<string | null>('2026-11-25');
@@ -53,6 +60,24 @@ export function PopoversGate() {
         }
         onSelect={(item) => setText(item.label)}
       />
+      <div className="flex gap-2">
+        <PopoverTrigger>
+          <Button variant="outline" className="h-11">
+            Filter
+          </Button>
+          <Popover aria-label="Filter">
+            <p>Only open tasks</p>
+          </Popover>
+        </PopoverTrigger>
+        <DialogTrigger>
+          <Button variant="outline" className="h-11">
+            Sort
+          </Button>
+          <Popover aria-label="Sort">
+            <p>By due date</p>
+          </Popover>
+        </DialogTrigger>
+      </div>
     </main>
   );
 }
