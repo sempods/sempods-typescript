@@ -2449,6 +2449,28 @@ const routingChecks = (page, origin) => {
   const path = () => decodeURIComponent(addressOf(page));
   const pathname = () => url().pathname;
   const historyLength = () => page.evaluate(() => history.length);
+  /** The history as the page sees it, for a failing check's result. */
+  const historyNow = () =>
+    page.evaluate(() => {
+      const api = globalThis.navigation;
+      const short = (url) => {
+        const { pathname, search, hash } = new URL(url);
+        return (
+          (pathname.startsWith('/tasks/') ? '/tasks/…' : pathname) +
+          (search.startsWith('?context') ? '' : search) +
+          hash
+        );
+      };
+      return {
+        length: history.length,
+        at: short(location.href),
+        state: history.state,
+        index: api?.currentEntry?.index,
+        entries: api
+          ?.entries()
+          .map((e) => `${short(e.url)} ${e.key.slice(0, 4)}`),
+      };
+    });
   const isTask = (p) =>
     p.startsWith('/tasks/') && !/^\/tasks\/(add|new)$/.test(p);
   /** What is shown matches the address: the task dialog exactly on tasks. */
@@ -2780,6 +2802,59 @@ const routingChecks = (page, origin) => {
       );
       return { pass: back && (await plumberLink.isVisible()), url: page.url() };
     },
+    // Another script's entry between the list and the task (#468): a
+    // declined Back onto it and past it returns to the task with the draft,
+    // as the router finds the task's entry by its key.
+    async 'foreign-entry-back-keep'() {
+      await page.goto(origin + '/list');
+      await plumberLink.waitFor();
+      await page.evaluate(() =>
+        history.pushState({ foreign: true }, '', '/list?panel'),
+      );
+      await openFromList();
+      await dirty();
+      const declined = [];
+      for (const delta of [-1, -2]) {
+        const before = await historyNow();
+        await page.evaluate((by) => history.go(by), delta);
+        const asked = await answer('keep');
+        const stayed = await until(
+          page,
+          async () => pathname() === at && (await consistent()),
+        );
+        declined.push({
+          delta,
+          asked,
+          stayed,
+          kept: await editKept(title),
+          before,
+          after: await historyNow(),
+        });
+      }
+      return {
+        pass: declined.every((d) => d.asked && d.stayed && d.kept),
+        declined,
+        url: page.url(),
+      };
+    },
+    // Close returns to the list, the task's opener, past another script's
+    // entry between them (#468).
+    async 'foreign-entry-close'() {
+      await page.goto(origin + '/list');
+      await plumberLink.waitFor();
+      await page.evaluate(() =>
+        history.pushState({ foreign: true }, '', '/list?panel'),
+      );
+      await openFromList();
+      await closeButton.click();
+      const back = await until(
+        page,
+        async () =>
+          (await showing('/list', false)()) &&
+          !(await page.evaluate(() => history.state?.foreign)),
+      );
+      return { pass: back && (await plumberLink.isVisible()), url: page.url() };
+    },
     // A path that starts with two slashes stays a path of this origin
     // (Codex, #208): its explicit page, no cross-origin history write.
     async 'double-slash-not-found'() {
@@ -2887,8 +2962,10 @@ const routingChecks = (page, origin) => {
  * claude/120-ui-spike, scripts/routing-gate.mjs): 29 checks of addresses,
  * links and history moves with the package's router, three of them signed
  * out, plus five from the reviews of #208: an unreadable source signed out,
- * fragment entries added and replaced, and a path with two leading slashes.
- * Each history check asserts the address and what is shown together.
+ * fragment entries added and replaced, and a path with two leading slashes,
+ * and two with another script's entry between the list and the task (#468),
+ * which run again with the fragment checks without the Navigation API. Each
+ * history check asserts the address and what is shown together.
  */
 async function routing({ browser, origin }) {
   const results = [];
@@ -2975,6 +3052,51 @@ async function routing({ browser, origin }) {
   }
   results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
   await context.close();
+  results.push(...(await withoutNavigationApi({ browser, origin })));
+  return results;
+}
+
+/**
+ * The routing checks of entries the router did not write, again with the
+ * browser's Navigation API hidden (#468): every gate engine has it, as
+ * current browsers do, so only this runs the router's own keys and its
+ * position hints, as older Safari and Firefox versions need them.
+ */
+async function withoutNavigationApi({ browser, origin }) {
+  const results = [];
+  const { context, page, errors } = await newPage(browser);
+  await context.addInitScript(() =>
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: undefined,
+    }),
+  );
+  page.on('dialog', (dialog) => void dialog.accept().catch(() => {}));
+  try {
+    await signIn(page, origin);
+    const hidden = await page.evaluate(() => window.navigation === undefined);
+    results.push({ id: 'navigation-api-hidden', pass: hidden });
+    const checks = routingChecks(page, origin);
+    for (const id of [
+      'foreign-entry-back-keep',
+      'foreign-entry-close',
+      'fragment-entry-back-keep',
+      'fragment-replace-close',
+    ]) {
+      await loaded(page).catch(() => {});
+      await fetch(origin + '/__reset');
+      results.push(
+        await attemptOn(errors, `${id}-without-navigation-api`, checks[id]),
+      );
+    }
+  } finally {
+    results.push({
+      id: 'no-page-errors-without-navigation-api',
+      pass: errors.length === 0,
+      errors,
+    });
+    await context.close();
+  }
   return results;
 }
 
