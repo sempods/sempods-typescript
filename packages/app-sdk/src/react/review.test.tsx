@@ -418,6 +418,51 @@ it('a review that the read after a stored write opens is announced and takes no 
   expect(t.writes).toHaveLength(1);
 });
 
+it("a review that the read after a stored write opens comes into a frame's view", async () => {
+  const scrolled: { element: Element; options: unknown }[] = [];
+  Element.prototype.scrollIntoView = function (options?: unknown) {
+    scrolled.push({ element: this as Element, options });
+  };
+  try {
+    const t = await setup({
+      framed: true,
+      afterWrite: (pod) => {
+        pod.title = 'Theirs';
+        pod.version++;
+      },
+    });
+    fireEvent.change(t.field('Note'), { target: { value: 'Mine' } });
+    fireEvent.click(button('Save'));
+    await waitFor(() =>
+      expect(within(review() as HTMLElement).getByRole('alert')).toBeTruthy(),
+    );
+    await act(async () => {});
+    // The review, not the "Saved" notice after it, is the newest message.
+    expect(scrolled.at(-1)).toEqual({
+      element: review(),
+      options: expect.objectContaining({ block: 'nearest' }),
+    });
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
+it("announces what checking an own review's current version finds", async () => {
+  const { other } = await conflict();
+  expect(within(review() as HTMLElement).queryByRole('alert')).toBeNull();
+  // The other client takes the draft's values: nothing differs any more.
+  other({ title: 'One', note: 'Mine' });
+  const check = button('Check current version');
+  check.focus();
+  fireEvent.click(check);
+  await waitFor(() =>
+    expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+      'The pod has a newer version; the fields here match it.',
+    ),
+  );
+  expect(document.activeElement).toBe(check);
+});
+
 it('says the fields match a newer version only while they do', async () => {
   const t = await setup();
   // Both clients write the same note: the save is refused, nothing differs.
@@ -824,6 +869,95 @@ it('a save that opens a review moves the focus only if its editor is still shown
   expect(document.activeElement).toBe(field);
   expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
     CONFLICT,
+  );
+});
+
+it("a late review of an editor no longer shown leaves the shown one's own review quiet", async () => {
+  const f = fixture();
+  runtimes.push(f.runtime);
+  let answer!: (outcome: SaveOutcome) => void;
+  const ready = stub(cases.changed!);
+  const first = {
+    ...ready,
+    state: { ...ready.state, phase: 'ready', canSave: true, review: null },
+    save: vi.fn(
+      () =>
+        new Promise<SaveOutcome>((resolve) => {
+          answer = resolve;
+        }),
+    ),
+  } satisfies Editor<Task, Task>;
+  // The second editor's own Save opens its review.
+  const second: Editor<Task, Task> = {
+    ...ready,
+    state: { ...ready.state, phase: 'ready', canSave: true, review: null },
+    save: vi.fn(async () => {
+      Object.assign(second, { state: ready.state });
+      return { kind: 'review' } as const;
+    }),
+  };
+  const ui = (editor: Editor<Task, Task>) => (
+    <SempodsProvider runtime={f.runtime}>
+      <ResourceEditor editor={editor}>{() => null}</ResourceEditor>
+    </SempodsProvider>
+  );
+  const mounted = render(ui(first));
+  await act(async () => {});
+  fireEvent.click(button('Save'));
+  mounted.rerender(ui(second));
+  await act(async () => {});
+  fireEvent.click(button('Save'));
+  const heading = await screen.findByRole('heading', { name: CHANGED });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  await act(async () => {
+    answer({ kind: 'review' });
+  });
+  expect(document.activeElement).toBe(heading);
+  expect(within(review() as HTMLElement).queryByRole('alert')).toBeNull();
+});
+
+it('a command that throws ends the step: a later review is announced', async () => {
+  const f = fixture();
+  runtimes.push(f.runtime);
+  const ready = stub(cases.changed!);
+  const failing: Editor<Task, Task> = {
+    ...ready,
+    state: { ...ready.state, phase: 'ready', canSave: true, review: null },
+    save: vi.fn(() => Promise.reject(new Error('custom editor failed'))),
+  };
+  const ui = () => (
+    <SempodsProvider runtime={f.runtime}>
+      <ResourceEditor editor={failing}>{() => null}</ResourceEditor>
+    </SempodsProvider>
+  );
+  const mounted = render(ui());
+  await act(async () => {});
+  // The rejection stays visible as an unhandled one; collected here.
+  const listeners = process.listeners('unhandledRejection');
+  const rejections: unknown[] = [];
+  const collect = (reason: unknown) => void rejections.push(reason);
+  process.removeAllListeners('unhandledRejection');
+  process.on('unhandledRejection', collect);
+  try {
+    fireEvent.click(button('Save'));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  } finally {
+    process.off('unhandledRejection', collect);
+    for (const listener of listeners)
+      process.on('unhandledRejection', listener);
+  }
+  expect(rejections).toEqual([new Error('custom editor failed')]);
+  // A read opens a review afterwards: not the failed step's.
+  Object.assign(failing, { state: ready.state });
+  mounted.rerender(ui());
+  await act(async () => {});
+  expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+    CONFLICT,
+  );
+  expect(document.activeElement).not.toBe(
+    screen.getByRole('heading', { name: CHANGED }),
   );
 });
 

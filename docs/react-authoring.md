@@ -587,10 +587,11 @@ supplies save, delete, discard and comparison controls around your inputs.
   Any other review is announced as an alert and takes no focus: one that a
   read opens (`refresh()`, or the read after a stored save), one that opened
   while the editor was hidden or another editor was shown, and one shown
-  again with a hidden or remounted editor.
-  Continue moves the focus to Save, or to the first field when nothing is
-  left to save; **Use the pod's version** moves it to the first field, and
-  **Check current version** keeps it.
+  again with a hidden or remounted editor. When the explanation of a review
+  with the focus changes later (what **Check current version** found), the
+  change is announced. Continue moves the focus to Save, or to the first
+  field when nothing is left to save; **Use the pod's version** moves it to
+  the first field, and **Check current version** keeps it.
 - In place (for example in a row) pass `onClose={() => select(null)}`: it shows
   **Cancel** instead of **Discard changes**, Cancel discards and closes, and a
   confirmed save or delete closes it; refusals, conflicts and unconfirmed
@@ -626,7 +627,8 @@ supplies save, delete, discard and comparison controls around your inputs.
   unless the person prefers reduced motion, and the focus stays where it is:
   each save or delete outcome with a notice (such as "not saved", or a
   non-quiet "Saved"), a review that a read opens (whole, or from its top
-  where it is taller than the frame) and a problem. Typing during a review or
+  where it is taller than the frame; after a stored save, instead of its
+  "Saved") and a problem. Typing during a review or
   comparing again does not scroll. The review's actions stay above the row,
   never over it. Below 20rem high (a phone in landscape with its keyboard)
   the row scrolls with the content, so it never covers the focused field.

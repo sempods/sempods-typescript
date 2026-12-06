@@ -454,6 +454,18 @@ export function ReviewSection<D>({
   // Continuing or taking the pod's version changes something.
   const choice = observed || review.kind !== 'unconfirmed' ? differs : read;
   const hint = choice && m.continueHint;
+  // The focused heading read the text it opened with; once the text changes
+  // (a check, typing), it is an alert, so the change is announced.
+  const [spoken, setSpoken] = useState<{
+    readonly text: string;
+    readonly changed: boolean;
+  } | null>(null);
+  if (!own) {
+    if (spoken) setSpoken(null);
+  } else if (!spoken) setSpoken({ text, changed: false });
+  else if (!spoken.changed && spoken.text !== text)
+    setSpoken({ text: spoken.text, changed: true });
+  const quiet = own && !spoken?.changed && (!spoken || spoken.text === text);
   const whole = read && (!isRecord(state.draft) || !isRecord(current));
   const rows = (keys: readonly (string | null)[], caption?: string) =>
     whole ? (
@@ -481,12 +493,12 @@ export function ReviewSection<D>({
         {title}
       </h3>
       {/* Announced unless the focus moved to the heading, which reads it; a
-          new element, so a review that turns out not to take the focus is
-          announced. */}
+          new element, so a review that turns out not to take the focus, or
+          whose text changes later, is announced. */}
       <p
-        key={own ? 'focused' : 'alert'}
+        key={quiet ? 'focused' : 'alert'}
         id={`${id}-text`}
-        role={own ? undefined : 'alert'}
+        role={quiet ? undefined : 'alert'}
       >
         {text}
       </p>

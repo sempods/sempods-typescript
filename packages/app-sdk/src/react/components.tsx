@@ -632,9 +632,10 @@ export function ResourceEditor<D, U = D>({
   else if (!reviewing && opened) setOpened(null);
   const own = opened?.own ?? false;
   // Where the person's own step moves the focus, once, after the render
-  // that shows its target, if that editor is still the one shown.
+  // that shows its target, if that editor is still the one shown; `shown`
+  // brings a review it opened without the focus into a host frame's view.
   const [focusing, setFocusing] = useState<{
-    readonly to: 'review' | 'save' | 'field';
+    readonly to: 'review' | 'save' | 'field' | 'shown';
     readonly editor: Editor<D, U>;
   } | null>(null);
   // Continuing is announced until the next editor state.
@@ -655,7 +656,8 @@ export function ResourceEditor<D, U = D>({
   // The person's own step moves the focus: a review that their Save or
   // Delete opened to its heading, scrolled to the top of its scroll
   // container; Continue to Save (or the first field while Save is
-  // unavailable), the pod's version to the first field.
+  // unavailable), the pod's version to the first field. A review their step
+  // opened without being its outcome comes into a host frame's view.
   // In a host frame the plain editor's actions stay at its bottom edge while
   // the fields scroll, so a message that appears (an outcome after a Save
   // pressed mid-scroll, a review a read opened, a lost read) could stay below
@@ -701,6 +703,8 @@ export function ResourceEditor<D, U = D>({
       } = { block, behavior: still ? 'auto' : 'smooth', container: 'nearest' };
       target?.scrollIntoView?.(options);
     };
+    const framed =
+      presentation === 'plain' && !!root.closest('[data-sempods-frame]');
     if (step) {
       if (step.to === 'review') {
         const heading = reviewHeading.current;
@@ -708,6 +712,9 @@ export function ResourceEditor<D, U = D>({
         if (heading && root.ownerDocument.activeElement === heading)
           scroll(heading, 'start');
         else announce(step.editor);
+      } else if (step.to === 'shown') {
+        // Before the step's outcome notice: the review is the newer message.
+        if (framed) scroll(reviewSection.current, 'nearest');
       } else {
         const save = saveButton.current;
         if (step.to === 'save' && save && !save.disabled) save.focus();
@@ -715,8 +722,7 @@ export function ResourceEditor<D, U = D>({
       }
       return;
     }
-    if (presentation !== 'plain' || !root.closest('[data-sempods-frame]'))
-      return;
+    if (!framed) return;
     scroll(
       outcomes !== before.outcomes
         ? root.querySelector(':scope > [data-sempods-ui="notice"]')
@@ -756,22 +762,32 @@ export function ResourceEditor<D, U = D>({
   const state = editor.state;
   const act = async (action: () => Promise<SaveOutcome | RemoveOutcome>) => {
     setActing(editor);
-    // A bound editor counts its own start synchronously in `action()`.
-    const pending = action();
-    const start = view ? startCount(view) : 0;
-    const result = await pending;
-    setActing(null);
+    let result: SaveOutcome | RemoveOutcome | undefined;
+    let start: number;
+    try {
+      // A bound editor counts its own start synchronously in `action()`.
+      const pending = action();
+      start = view ? startCount(view) : 0;
+      result = await pending;
+    } finally {
+      // Also when the command throws. Another editor may be shown, and
+      // acting, by now: only this editor's state changes.
+      setActing((a) => (a === editor ? null : a));
+      // A review that opened meanwhile without being the outcome (a read
+      // after the write found a newer version) takes no focus: announced.
+      if (result?.kind !== 'review')
+        setOpened((o) =>
+          o?.editor === editor && o.own ? { editor, own: false } : o,
+        );
+    }
     if (result.kind === 'review') {
       // The person's own decision: its heading takes the focus.
-      setOpened({ editor, own: true });
+      setOpened((o) => (!o || o.editor === editor ? { editor, own: true } : o));
       setFocusing({ to: 'review', editor });
     } else {
       setOutcomes((n) => n + 1);
-      // A review that opened meanwhile (a read after the write found a newer
-      // version) takes no focus: it is announced.
-      setOpened((o) =>
-        o?.editor === editor && o.own ? { editor, own: false } : o,
-      );
+      // Such a review comes into a host frame's view instead of the notice.
+      if (editor.state.review) setFocusing({ to: 'shown', editor });
     }
     // Review owns its own feedback. Success must not describe edits made
     // while saving; any later editor state also retires this feedback.
