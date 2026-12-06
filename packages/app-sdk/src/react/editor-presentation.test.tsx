@@ -105,10 +105,14 @@ async function setup(props: Props) {
     }
     return new Response(null, { status: answer });
   });
-  const api = {} as { selection: ReturnType<typeof useSelection<string>> };
+  const api = {} as {
+    selection: ReturnType<typeof useSelection<string>>;
+    editor: { refresh(): Promise<void> } | null;
+  };
   function Screen() {
     api.selection = useSelection();
     const editor = useResourceEditor(api.selection.selected, definition);
+    api.editor = editor;
     if (!api.selection.selected) return <p>Closed</p>;
     return (
       <ResourceEditor
@@ -175,6 +179,13 @@ async function setup(props: Props) {
     reads: (status: number) => {
       read = status;
     },
+    /** Another writer renames the task on the Pod. */
+    rename: (name: string) => {
+      title = name;
+      version++;
+    },
+    /** Reads the task again, as a background refresh does. */
+    refresh: () => act(() => api.editor!.refresh()),
     /** Holds the Pod's answers to writes until the returned release. */
     hold: () => {
       let release!: () => void;
@@ -208,7 +219,9 @@ it('a plain editor stays open with the draft on a conflict', async () => {
   fireEvent.change(field, { target: { value: 'Mine' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(writes).toEqual(['PATCH']));
-  await screen.findAllByRole('alert');
+  await screen.findByRole('region', {
+    name: 'Keep your changes or use the pod’s version?',
+  });
   expect(screen.queryByText('Closed')).toBeNull();
   expect((screen.getByLabelText('Title') as HTMLInputElement).value).toBe(
     'Mine',
@@ -389,7 +402,8 @@ const settled = () =>
   });
 const message = (selector: string) => document.querySelector(selector)!;
 const notice = '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]';
-const review = '[data-sempods-ui="editor"] > section[aria-label]';
+const review = '[data-sempods-ui="editor"] > [data-sempods-ui="review"]';
+const heading = `${review} > h3`;
 const problem = '[data-sempods-ui="editor"] > p[role="alert"]';
 
 it.each([
@@ -397,9 +411,6 @@ it.each([
   ['a failed save', 400, notice],
   // A lost read: the problem above the actions, the notice last.
   ['a lost read', 403, notice],
-  // The whole review, so its comparison and buttons show as far as they fit.
-  ['a conflict', 412, review],
-  ['an unconfirmed save', 500, review],
 ] as const)(
   'in a host frame, %s scrolls its message into view without moving the focus (#471)',
   async (_, status, shown) => {
@@ -433,6 +444,92 @@ it.each([
   },
 );
 
+it.each([
+  ['a conflict', 412, 'Keep your changes or use the pod’s version?'],
+  ['an unconfirmed save', 500, 'Check whether your change reached the pod'],
+] as const)(
+  "%s after the person's own Save moves the focus to the review's heading, scrolled to the top (#437)",
+  async (_, status, title) => {
+    for (const framed of [true, false]) {
+      const scrolled = recordScrolls();
+      const { field, answer } = await setup({
+        presentation: 'plain',
+        closable: true,
+        framed,
+      });
+      answer(status);
+      fireEvent.change(field, { target: { value: 'Mine' } });
+      field.focus();
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      const named = await screen.findByRole('heading', { name: title });
+      await waitFor(() => expect(document.activeElement).toBe(named));
+      await settled();
+      expect(message(heading)).toBe(named);
+      // The decision from its top, in a host frame or not, and only once.
+      expect(scrolled).toEqual([
+        {
+          element: named,
+          options: expect.objectContaining({
+            block: 'start',
+            behavior: 'smooth',
+          }) as unknown,
+        },
+      ]);
+      // The heading reads the decision: its explanation is no second alert.
+      expect(within(message(review) as HTMLElement).queryByRole('alert')).toBe(
+        null,
+      );
+      expect(
+        message(review)
+          .getAttribute('aria-describedby')!
+          .split(' ')
+          .map((id) => document.getElementById(id)!.textContent),
+      ).toEqual([
+        status === 412
+          ? 'The pod has changed. Compare before continuing.'
+          : 'The result is unconfirmed. Check the pod before deciding; nothing is retried automatically.',
+        'Continuing returns to editing on top of the pod’s version. Nothing is stored until you save.',
+      ]);
+      cleanup();
+      runtimes.splice(0).forEach((r) => r.dispose());
+    }
+  },
+);
+
+it('a review that a read opens while someone types takes no focus; in a host frame it scrolls into view (#437, #471)', async () => {
+  for (const framed of [true, false]) {
+    const scrolled = recordScrolls();
+    const { field, rename, refresh } = await setup({
+      presentation: 'plain',
+      closable: true,
+      framed,
+    });
+    fireEvent.change(field, { target: { value: 'Mine' } });
+    field.focus();
+    rename('Theirs');
+    await refresh();
+    const shown = await screen.findByRole('region', {
+      name: 'Keep your changes or use the pod’s version?',
+    });
+    await settled();
+    expect(document.activeElement).toBe(field);
+    expect(scrolled).toEqual(
+      framed
+        ? [
+            {
+              element: shown,
+              options: expect.objectContaining({
+                block: 'nearest',
+              }) as unknown,
+            },
+          ]
+        : [],
+    );
+    cleanup();
+    runtimes.splice(0).forEach((r) => r.dispose());
+  }
+});
+
 it('in a host frame with reduced motion a message jumps into view (#471)', async () => {
   const scrolled = recordScrolls(true);
   const { field, answer } = await setup({
@@ -457,7 +554,7 @@ it('in a host frame a problem that appears without a save scrolls into view, and
   answer(412);
   fireEvent.change(field, { target: { value: 'Mine' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(scrolled.at(-1)?.element).toBe(message(review)));
+  await waitFor(() => expect(scrolled.at(-1)?.element).toBe(message(heading)));
   await settled();
   const after = scrolled.length;
   fireEvent.change(screen.getByLabelText('Title'), {
@@ -529,7 +626,10 @@ it('in a host frame without scrollIntoView a message still shows (#471)', async 
   answer(412);
   fireEvent.change(field, { target: { value: 'Mine' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
+  const named = await screen.findByRole('heading', {
+    name: 'Keep your changes or use the pod’s version?',
+  });
+  await waitFor(() => expect(document.activeElement).toBe(named));
 });
 
 it('in a host frame an outcome that arrives while hidden does not scroll on reveal (#471)', async () => {

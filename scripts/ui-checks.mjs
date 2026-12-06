@@ -4073,111 +4073,631 @@ async function screenFooter({ browser, origin, engine }) {
       ...m,
     };
   };
-  // A save pressed while the fields are scrolled to the top (#471). A
-  // refused one: its "not saved" notice follows the sticky footer, below the
-  // visible part. A conflict: the review above the footer, at the end of
-  // the fields. Each scrolls into view whole, or from its top where it is
-  // taller, clear of the footer and the heading, without taking the focus.
-  const answers = {
-    refused: {
-      status: 400,
-      message: '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]',
-    },
-    conflict: {
-      status: 412,
-      message: '[data-sempods-ui="editor"] > section[aria-label]',
-    },
-  };
-  for (const [answer, { status, message }] of Object.entries(answers))
-    for (const layout of ['phone', 'landscape'])
-      checks[`screen-footer-editor-${answer}-save-${layout}`] = async () => {
-        await measure('editor', layout);
-        const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
-        await page.route('**/_system/resources/**', (route) =>
-          route.request().method() === 'GET'
-            ? route.fallback()
-            : route.fulfill({ status }),
+  // A save pressed while the fields are scrolled to the top (#471): its
+  // "not saved" notice follows the sticky footer, below the visible part,
+  // and scrolls into view whole, or from its top where it is taller, clear
+  // of the footer and the heading, without taking the focus.
+  for (const layout of ['phone', 'landscape'])
+    checks[`screen-footer-editor-refused-save-${layout}`] = async () => {
+      await measure('editor', layout);
+      const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
+      await page.route('**/_system/resources/**', (route) =>
+        route.request().method() === 'GET'
+          ? route.fallback()
+          : route.fulfill({ status: 400 }),
+      );
+      try {
+        await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
+        await dialog.evaluate((host) => {
+          host.children[1].scrollTop = 0;
+        });
+        const save = dialog.getByRole('button', {
+          name: 'Save',
+          exact: true,
+        });
+        await save.click();
+        const shown = dialog.locator(
+          '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]',
         );
-        try {
-          await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
-          await dialog.evaluate((host) => {
-            host.children[1].scrollTop = 0;
-          });
-          const save = dialog.getByRole('button', {
-            name: 'Save',
-            exact: true,
-          });
-          await save.click();
-          const shown = dialog.locator(message);
-          await shown.waitFor();
-          const view = () =>
-            shown.evaluate((el, selector) => {
-              const host = el.closest('[role=dialog]');
-              const content = host.children[1];
-              const r = el.getBoundingClientRect();
-              const header = host.children[0].getBoundingClientRect();
-              const box = content.getBoundingClientRect();
-              const footer = host
-                .querySelector(selector)
-                .getBoundingClientRect();
-              // Its first line: a review taller than the frame shows its top.
-              const line = (
-                el.querySelector('[role=alert]') ?? el
-              ).getBoundingClientRect();
-              const hit = document.elementFromPoint(
-                (line.left + line.right) / 2,
-                (line.top + line.bottom) / 2,
-              );
-              const clear = (top, end) =>
-                top >= header.bottom - 0.5 &&
-                (end <= footer.top + 0.5 || top >= footer.bottom - 0.5) &&
-                end <= box.bottom + 0.5;
-              // Whole where it fits beside the footer; otherwise from its top.
-              const fits =
-                r.height <= box.bottom - header.bottom - footer.height;
-              return {
-                top: r.top,
-                bottom: r.bottom,
-                // Where it sits in the fields scrolled to the top.
-                offset: r.top - box.top + content.scrollTop,
-                firstScreen: content.clientHeight,
-                headerBottom: header.bottom,
-                contentBottom: box.bottom,
-                footerTop: footer.top,
-                footerBottom: footer.bottom,
-                fits,
-                shown:
-                  (fits
-                    ? clear(r.top, r.bottom)
-                    : Math.abs(r.top - header.bottom) < 0.5) &&
-                  clear(line.top, line.bottom) &&
-                  !!hit &&
-                  el.contains(hit),
-                focusInMessage: el.contains(document.activeElement),
-              };
-            }, forms.editor.footer);
-          // A smooth scroll takes a few frames.
-          let m = await view();
-          for (let i = 0; i < 50 && !m.shown; i++) {
-            await page.waitForTimeout(100);
-            m = await view();
-          }
-          return {
-            pass:
-              // It started below the first screen of the fields.
-              m.offset > m.firstScreen && m.shown && !m.focusInMessage,
-            ...m,
-          };
-        } finally {
-          await page.unroute('**/_system/resources/**');
+        await shown.waitFor();
+        const view = () =>
+          shown.evaluate((el, selector) => {
+            const host = el.closest('[role=dialog]');
+            const content = host.children[1];
+            const r = el.getBoundingClientRect();
+            const header = host.children[0].getBoundingClientRect();
+            const box = content.getBoundingClientRect();
+            const footer = host.querySelector(selector).getBoundingClientRect();
+            // Its first line.
+            const line = (
+              el.querySelector('[role=alert]') ?? el
+            ).getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              (line.left + line.right) / 2,
+              (line.top + line.bottom) / 2,
+            );
+            const clear = (top, end) =>
+              top >= header.bottom - 0.5 &&
+              (end <= footer.top + 0.5 || top >= footer.bottom - 0.5) &&
+              end <= box.bottom + 0.5;
+            // Whole where it fits beside the footer; otherwise from its top.
+            const fits = r.height <= box.bottom - header.bottom - footer.height;
+            return {
+              top: r.top,
+              bottom: r.bottom,
+              // Where it sits in the fields scrolled to the top.
+              offset: r.top - box.top + content.scrollTop,
+              firstScreen: content.clientHeight,
+              headerBottom: header.bottom,
+              contentBottom: box.bottom,
+              footerTop: footer.top,
+              footerBottom: footer.bottom,
+              fits,
+              shown:
+                (fits
+                  ? clear(r.top, r.bottom)
+                  : Math.abs(r.top - header.bottom) < 0.5) &&
+                clear(line.top, line.bottom) &&
+                !!hit &&
+                el.contains(hit),
+              focusInMessage: el.contains(document.activeElement),
+            };
+          }, forms.editor.footer);
+        // A smooth scroll takes a few frames.
+        let m = await view();
+        for (let i = 0; i < 50 && !m.shown; i++) {
+          await page.waitForTimeout(100);
+          m = await view();
         }
-      };
+        return {
+          pass:
+            // It started below the first screen of the fields.
+            m.offset > m.firstScreen && m.shown && !m.focusInMessage,
+          ...m,
+        };
+      } finally {
+        await page.unroute('**/_system/resources/**');
+      }
+    };
+  // A conflicting save pressed while the fields are scrolled to their end
+  // (#437): the review opens before the fields, and its heading takes the
+  // focus and scrolls to the top of the visible part, below the dialog's
+  // heading. In one row (740px) the review's actions stay in view above the
+  // footer; on the phone their three rows would cover it and the comparison,
+  // so they scroll with the review.
+  for (const layout of ['phone', 'landscape'])
+    checks[`screen-footer-editor-conflict-save-${layout}`] = async () => {
+      await measure('editor', layout);
+      const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
+      await page.route('**/_system/resources/**', (route) =>
+        route.request().method() === 'GET'
+          ? route.fallback()
+          : route.fulfill({ status: 412 }),
+      );
+      try {
+        await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
+        await dialog.evaluate((host) => {
+          host.children[1].scrollTop = host.children[1].scrollHeight;
+        });
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        const shown = dialog.locator(
+          '[data-sempods-ui="editor"] > [data-sempods-ui="review"]',
+        );
+        await shown.waitFor();
+        const view = () =>
+          shown.evaluate((el, selector) => {
+            const host = el.closest('[role=dialog]');
+            const box = host.children[1].getBoundingClientRect();
+            const header = host.children[0].getBoundingClientRect();
+            const footer = host.querySelector(selector).getBoundingClientRect();
+            const top = Math.max(box.top, header.bottom);
+            const heading = el.querySelector(':scope > h3');
+            const h = heading.getBoundingClientRect();
+            const row = el.querySelector(':scope > .sp-sdk-actions');
+            const bar = row.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              (h.left + h.right) / 2,
+              (h.top + h.bottom) / 2,
+            );
+            return {
+              headingTop: h.top,
+              headingBottom: h.bottom,
+              visibleTop: top,
+              barTop: bar.top,
+              barBottom: bar.bottom,
+              footerTop: footer.top,
+              // At the top of the visible part (or after the content's
+              // own space above the review), not covered.
+              shown:
+                h.top >= top - 0.5 &&
+                h.top <= top + 32 &&
+                h.bottom <= bar.top + 0.5 &&
+                !!hit &&
+                heading.contains(hit),
+              barShown: bar.top >= top - 0.5 && bar.bottom <= footer.top + 0.5,
+              position: getComputedStyle(row).position,
+              focused: document.activeElement === heading,
+            };
+          }, forms.editor.footer);
+        // A smooth scroll takes a few frames.
+        let m = await view();
+        for (let i = 0; i < 50 && !(m.shown && m.focused); i++) {
+          await page.waitForTimeout(100);
+          m = await view();
+        }
+        return {
+          pass:
+            m.shown &&
+            m.focused &&
+            (layout === 'phone'
+              ? m.position === 'static'
+              : m.position === 'sticky' && m.barShown),
+          ...m,
+        };
+      } finally {
+        await page.unroute('**/_system/resources/**');
+      }
+    };
   const results = [];
   try {
     for (const [id, run] of Object.entries(checks)) {
       await fetch(origin + '/__reset');
       results.push(await attemptOn(errors, id, run));
     }
+  } finally {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+  await context.close();
+  return results;
+}
+
+/**
+ * The editor's review after a conflicting save (#437), in the README's task
+ * dialog against the loopback Pod (`?screen=review`): another client changed
+ * the task after the editor read it. After the person's own Save, the focus
+ * is on the review's heading, in view with the primary action, at 375 and
+ * 692px; the values stack at 375 and stand in two columns at 692. The
+ * keyboard reaches the review's controls before the fields; Continue and
+ * Save write on the compared version and keep the other client's field. A
+ * long note keeps the review's actions in view above the footer, never over
+ * it; a hidden and shown dialog keeps the review without taking the focus.
+ * Its value labels and note keep their contrast, light and dark, and its
+ * actions stay inside a phone's landscape insets. A custom draft without
+ * fields (`&whole`) keeps a label above each of its two values.
+ */
+async function review({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser);
+  const cdp =
+    engine === 'chromium' ? await context.newCDPSession(page) : undefined;
+  const tab = tabKey(engine);
+  const { iri, id, work } = plumberTask(origin);
+  const resource = `${origin}/alice/_system/resources/${id}?context=${encodeURIComponent(work)}`;
+  const MINE = PLUMBER + EDIT;
+  const OTHER = 'Call the plumber today';
+  const NOTE = 'Bring the spare washer.';
+  // About 2,000 characters on 25 lines.
+  const LONG = Array.from(
+    { length: 25 },
+    (_, i) =>
+      `${String(i + 1).padStart(2, '0')}: the washer under the kitchen tap leaks again; bring one.`,
+  ).join('\n');
+  const dialog = page.getByRole('dialog', { name: 'Details' });
+  const section = dialog.locator(
+    '[data-sempods-ui="editor"] > [data-sempods-ui="review"]',
+  );
+  const heading = section.locator(':scope > h3');
+  const title = dialog.getByLabel('Title', { exact: true });
+  // Its label's text includes the text area's own text.
+  const description = dialog.getByLabel(/^Description/);
+  /** Another client changes the task on the Pod; resolves to its ETag. */
+  const otherWrites = async (patch) => {
+    const etag = (await fetch(resource)).headers.get('etag');
+    const response = await fetch(resource, {
+      method: 'PATCH',
+      headers: { 'if-match': etag, 'content-type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!response.ok)
+      throw new Error(`the other write answered ${response.status}`);
+    return (await fetch(resource)).headers.get('etag');
+  };
+  /**
+   * The other client's change: the title, which the draft changes too, so
+   * the SDK cannot rebase the save, and a field the draft keeps.
+   */
+  const theirs = (note) => ({
+    'https://schema.org/name': [{ '@value': OTHER }],
+    'https://schema.org/description': [{ '@value': note }],
+  });
+  const retitled = () => title.fill(MINE);
+  /** Opens the dialog on the seed at the size, with the insets (Chromium). */
+  const open = async (width, height, insets = {}) => {
+    await fetch(origin + '/__reset');
+    await cdp?.send('Emulation.setSafeAreaInsetsOverride', {
+      insets: { top: 0, bottom: 0, left: 0, right: 0, ...insets },
+    });
+    await page.setViewportSize({ width, height });
+    await page.goto(origin + '/?screen=review');
+    await title.waitFor({ timeout: 15000 });
+    await until(page, async () => (await title.inputValue()) === PLUMBER);
+    // React Aria focuses the dialog again 500ms after it opened.
+    await settle(page);
+    await page.waitForTimeout(600);
+  };
+  /**
+   * The draft changes, another client writes the task, and the person saves
+   * from the footer by keyboard with the fields scrolled to their end;
+   * resolves to the other write's ETag once the review shows.
+   */
+  const conflict = async (draft, other) => {
+    await draft();
+    const compared = await otherWrites(other);
+    await dialog.evaluate((host) => {
+      host.children[1].scrollTop = host.children[1].scrollHeight;
+    });
+    await dialog.getByRole('button', { name: 'Save', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await heading.waitFor();
+    return compared;
+  };
+  /** The focused element: where it is, its tag and its name. */
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return 'body';
+      const where = el.closest('[data-sempods-ui="review"]')
+        ? 'review'
+        : el.closest('fieldset')
+          ? 'fields'
+          : el.closest('[data-sempods-ui="editor"] > .sp-sdk-actions')
+            ? 'footer'
+            : 'other';
+      const name = (
+        el.labels?.[0]?.textContent ||
+        el.getAttribute('aria-label') ||
+        el.textContent ||
+        ''
+      )
+        .trim()
+        .slice(0, 40);
+      return `${where}:${el.tagName.toLowerCase()}:${name}`;
+    });
+  /**
+   * The review in the dialog's visible part: between the dialog's heading
+   * and the editor's footer, inside the content box.
+   */
+  const firstView = () =>
+    section.evaluate((el) => {
+      const host = el.closest('[role=dialog]');
+      const content = host.children[1];
+      const box = content.getBoundingClientRect();
+      const header = host.children[0].getBoundingClientRect();
+      const footer = host
+        .querySelector('[data-sempods-ui="editor"] > .sp-sdk-actions')
+        .getBoundingClientRect();
+      const top = Math.max(box.top, header.bottom);
+      const inside = (r) =>
+        r.top >= top - 0.5 &&
+        r.bottom <= footer.top + 0.5 &&
+        r.left >= box.left - 0.5 &&
+        r.right <= box.right + 0.5;
+      const h = el.querySelector(':scope > h3');
+      const primary = el.querySelector(
+        ':scope > .sp-sdk-actions > .sp-sdk-primary',
+      );
+      const p = primary.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        (p.left + p.right) / 2,
+        (p.top + p.bottom) / 2,
+      );
+      // The first compared field's two values.
+      const [mine, current] = [
+        ...el.querySelectorAll(
+          ':scope > dl[data-sempods-ui="comparison"] > div:first-child .sp-sdk-pair > div > dd',
+        ),
+      ].map((dd) => {
+        const r = dd.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top };
+      });
+      return {
+        focused: document.activeElement === h,
+        heading: inside(h.getBoundingClientRect()),
+        primary: primary.textContent,
+        primaryShown: inside(p) && !!hit && primary.contains(hit),
+        mine,
+        current,
+        stacked:
+          Math.abs(mine.left - current.left) < 1 && current.top > mine.top,
+        columns:
+          Math.abs(mine.top - current.top) < 1 && current.left >= mine.right,
+        noSideScroll:
+          document.documentElement.scrollWidth <= innerWidth &&
+          content.scrollWidth <= content.clientWidth,
+      };
+    });
+  /** Polls the first view until the heading is focused and shown (5s). */
+  const settled = async () => {
+    let m = await firstView();
+    for (let i = 0; i < 50 && !(m.focused && m.heading); i++) {
+      await page.waitForTimeout(100);
+      m = await firstView();
+    }
+    return m;
+  };
+  const layouts = {
+    phone: { width: 375, height: 812, stacked: true },
+    wide: { width: 692, height: 800, stacked: false },
+  };
+  const checks = {};
+  for (const [layout, { width, height, stacked }] of Object.entries(layouts)) {
+    checks[`review-first-view-${layout}`] = async () => {
+      await open(width, height);
+      await conflict(retitled, theirs(NOTE));
+      const m = await settled();
+      return {
+        pass:
+          m.focused &&
+          m.heading &&
+          m.primary === 'Continue with my changes' &&
+          m.primaryShown &&
+          (stacked ? m.stacked : m.columns) &&
+          m.noSideScroll,
+        ...m,
+      };
+    };
+    // While any of the review is in view, its actions are too, above the
+    // footer; they never cover it. The note shows whole.
+    checks[`review-long-note-${layout}`] = async () => {
+      await open(width, height);
+      await conflict(retitled, theirs(LONG));
+      await settled();
+      await section.getByText('Show all fields', { exact: true }).click();
+      await settle(page);
+      const m = await section.evaluate(async (el, long) => {
+        const host = el.closest('[role=dialog]');
+        const content = host.children[1];
+        const bar = el.querySelector(':scope > .sp-sdk-actions');
+        const footerEl = host.querySelector(
+          '[data-sempods-ui="editor"] > .sp-sdk-actions',
+        );
+        const notes = [
+          ...el.querySelectorAll('.sp-sdk-pair > div > dd'),
+        ].filter((dd) => dd.textContent.includes(long));
+        const steps = [];
+        const end = content.scrollHeight - content.clientHeight;
+        for (let y = 0; ; y += 40) {
+          content.scrollTop = Math.min(y, end);
+          await new Promise(requestAnimationFrame);
+          const header = host.children[0].getBoundingClientRect();
+          const top = Math.max(
+            content.getBoundingClientRect().top,
+            header.bottom,
+          );
+          const b = bar.getBoundingClientRect();
+          const footer = footerEl.getBoundingClientRect();
+          const s = el.getBoundingClientRect();
+          steps.push({
+            y: content.scrollTop,
+            // Enough of the review left in view to hold its actions.
+            review: s.bottom >= top + b.height - 0.5,
+            stuck: Math.abs(b.bottom - footer.top) < 1,
+            inView: b.top >= top - 0.5 && b.bottom <= footer.top + 0.5,
+            overlaps: b.bottom > footer.top + 0.5,
+          });
+          // By the step: Firefox may stop scrolling a fraction short of
+          // the end.
+          if (y >= end) break;
+        }
+        return {
+          notes: notes.length,
+          whole: notes.every((dd) => dd.scrollWidth <= dd.clientWidth + 1),
+          noSideScroll:
+            document.documentElement.scrollWidth <= innerWidth &&
+            content.scrollWidth <= content.clientWidth,
+          steps,
+        };
+      }, LONG);
+      return {
+        pass:
+          // In the differing rows and in all fields.
+          m.notes === 2 &&
+          m.whole &&
+          m.noSideScroll &&
+          // Taller than the view: the actions stick, then settle at the
+          // review's end once the form scrolls in.
+          m.steps.some((s) => s.review && s.stuck) &&
+          m.steps.some((s) => s.review && !s.stuck) &&
+          m.steps.every((s) => !s.overlaps && (!s.review || s.inView)),
+        ...m,
+      };
+    };
+  }
+  // A custom draft without fields is one pair: each value keeps its label,
+  // stacked on a phone and in two columns where the review is wide. Its own
+  // context has no session, so leaving it cancels no sign-in read, which
+  // WebKit would report as a page error.
+  const wholeValue = async ({ page, errors }, stacked) => {
+    await page.goto(origin + '/?screen=review&whole');
+    const whole = page.locator('[data-sempods-ui="review"]');
+    await whole.waitFor({ timeout: 15000 });
+    const m = await whole.evaluate((el) => {
+      const [mine, current] = [
+        ...el.querySelectorAll(':scope > .sp-sdk-pair > div'),
+      ].map((pair) => {
+        const dt = pair.querySelector(':scope > dt');
+        const label = dt.getBoundingClientRect();
+        const value = pair.querySelector(':scope > dd').getBoundingClientRect();
+        return {
+          label: dt.textContent,
+          labelShown: label.width > 8 && label.height > 8,
+          top: value.top,
+          bottom: value.bottom,
+          left: value.left,
+          right: value.right,
+        };
+      });
+      return { mine, current };
+    });
+    return {
+      pass:
+        m.mine.label === 'Your draft' &&
+        m.current.label === 'Current on the pod' &&
+        m.mine.labelShown &&
+        m.current.labelShown &&
+        (stacked
+          ? m.current.top >= m.mine.bottom - 0.5
+          : Math.abs(m.mine.top - m.current.top) < 1 &&
+            m.current.left >= m.mine.right) &&
+        errors.length === 0,
+      ...m,
+      errors,
+    };
+  };
+  for (const [layout, { width, height, stacked }] of Object.entries(layouts))
+    checks[`review-whole-value-${layout}`] = async () => {
+      const own = await newPage(browser, { viewport: { width, height } });
+      try {
+        return await wholeValue(own, stacked);
+      } finally {
+        await own.context.close();
+      }
+    };
+  // The keyboard reaches the review's controls before the fields. Continue
+  // moves on to Save, which writes on the compared version: the draft's
+  // title with the other client's description.
+  checks['review-keyboard'] = async () => {
+    await open(375, 812);
+    const compared = await conflict(retitled, theirs(NOTE));
+    await settled();
+    const order = [];
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press(tab);
+      await page.waitForTimeout(50);
+      order.push(await focused());
+    }
+    await page.keyboard.press(`Shift+${tab}`);
+    const onContinue = await focused();
+    await page.keyboard.press('Enter');
+    const onSave = await focusUntil(page, /^footer:button:Save$/, focused);
+    // The draft now builds on the compared version.
+    const continued = [
+      await title.inputValue(),
+      await description.inputValue(),
+    ];
+    const write = page.waitForRequest(
+      (r) => r.method() === 'PATCH' && r.url().includes('/_system/resources/'),
+    );
+    await page.keyboard.press('Enter');
+    const ifMatch = (await write).headers()['if-match'];
+    await hidden(section);
+    const body = (await storedTasks(origin)).find(
+      (t) => t.context === work && t.body['@id'] === iri,
+    )?.body;
+    const value = (key) => body?.[`https://schema.org/${key}`]?.[0]?.['@value'];
+    return {
+      pass:
+        order[0] === 'review:summary:Show all fields' &&
+        order[1] === 'review:button:Check current version' &&
+        order[2] === 'review:button:Use the pod’s version' &&
+        order[3] === 'review:button:Continue with my changes' &&
+        order[4] === 'fields:input:Title' &&
+        onContinue === order[3] &&
+        onSave === 'footer:button:Save' &&
+        continued[0] === MINE &&
+        continued[1] === NOTE &&
+        ifMatch === compared &&
+        value('name') === MINE &&
+        value('description') === NOTE,
+      order,
+      onContinue,
+      onSave,
+      continued,
+      ifMatch,
+      compared,
+      stored: { name: value('name'), description: value('description') },
+    };
+  };
+  // Hidden and shown again, the dialog keeps its draft and the review, and
+  // the review takes no focus.
+  checks['review-reopened-draft'] = async () => {
+    await open(375, 812);
+    await conflict(retitled, theirs(NOTE));
+    await settled();
+    const before = await heading.textContent();
+    await title.focus();
+    await page.evaluate(() => window.reviewGate.hide());
+    const hid = await hidden(dialog, 5000);
+    await page.evaluate(() => window.reviewGate.show());
+    await heading.waitFor();
+    await settle(page);
+    await page.waitForTimeout(600);
+    const focus = await focused();
+    return {
+      pass:
+        hid &&
+        (await heading.textContent()) === before &&
+        (await title.inputValue()) === MINE &&
+        !focus.startsWith('review:'),
+      hid,
+      before,
+      focus,
+    };
+  };
+  // The value labels and the note, light and dark (scripts/ui-contrast.js).
+  for (const scheme of ['light', 'dark'])
+    checks[`review-contrast-${scheme}`] = async () => {
+      await page.emulateMedia({ colorScheme: scheme });
+      try {
+        await open(375, 812);
+        await conflict(retitled, theirs(NOTE));
+        await settled();
+        await page.addScriptTag({ content: contrastScript });
+        const measured = await section.evaluate((el) => window.uiContrast(el));
+        const has = (text) => measured.some((r) => r.what.includes(text));
+        return {
+          pass:
+            has('"Your draft"') &&
+            has('"Current on the pod"') &&
+            has('"Continuing keeps the pod’s value"') &&
+            measured.every((r) => r.pass),
+          failing: measured.filter((r) => !r.pass),
+          measured: measured.length,
+        };
+      } finally {
+        await page.emulateMedia({ colorScheme: null });
+      }
+    };
+  // A phone in landscape: the heading and the actions in view, inside the
+  // side insets (Chromium emulates them).
+  checks['review-landscape-insets'] = async () => {
+    const insets = { left: 44, right: 44, bottom: 21 };
+    await open(812, 375, insets);
+    await conflict(retitled, theirs(NOTE));
+    const m = await settled();
+    const sides = await section.evaluate(
+      (el, { left, right }) =>
+        [...el.querySelectorAll(':scope > .sp-sdk-actions > button')].every(
+          (button) => {
+            const r = button.getBoundingClientRect();
+            return r.left >= left - 0.5 && r.right <= innerWidth - right + 0.5;
+          },
+        ),
+      cdp ? insets : { left: 0, right: 0 },
+    );
+    return {
+      pass: m.focused && m.heading && m.primaryShown && sides && m.noSideScroll,
+      sides,
+      ...m,
+    };
+  };
+  const results = [];
+  try {
+    await signIn(page, origin, '/?screen=review', { choose: false });
+    await chooser(page).selectOption({ label: 'work' });
+    await title.waitFor({ timeout: 15000 });
+    for (const [id, run] of Object.entries(checks))
+      results.push(await attemptOn(errors, id, run));
   } finally {
     await page.setViewportSize({ width: 1280, height: 800 });
   }
@@ -8276,6 +8796,7 @@ export const suites = {
   compact,
   insets,
   screenFooter,
+  review,
   workspace,
   search,
   accessSettings,

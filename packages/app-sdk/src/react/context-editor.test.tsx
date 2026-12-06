@@ -9,6 +9,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { fields, text } from '@sempods/client-sdk/edit';
 import type { PodFetch } from '@sempods/client-sdk';
@@ -848,16 +849,22 @@ it('keeps an unconfirmed-write review when a renewal for another person ends the
   fireEvent.change(title(), { target: { value: 'Sent' } });
   await save();
   await screen.findByText(/unconfirmed/i);
+  const review = () =>
+    screen.getByRole('region', {
+      name: 'Check whether your change reached the pod',
+    });
+  expect(review()).toBeTruthy();
   expect(writes).toHaveLength(1);
   await endSession(f, 'subject-change');
   expect(phase()).toBe('ready');
-  expect(screen.getByText(/unconfirmed/i)).toBeTruthy();
+  // The comparison is gone with the read access; the review stays.
+  expect(within(review()).getByText(/could not be read/)).toBeTruthy();
   // Opening the row again returns to the kept review (#274), without asking.
   fireEvent.click(screen.getByText('Edit urn:a in work'));
   await act(async () => {});
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(phase()).toBe('ready');
-  expect(screen.getByText(/unconfirmed/i)).toBeTruthy();
+  expect(review()).toBeTruthy();
   expect(writes).toHaveLength(1);
 });
 

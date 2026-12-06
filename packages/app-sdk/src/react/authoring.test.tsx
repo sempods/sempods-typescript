@@ -466,7 +466,7 @@ it.each([
           }),
         ),
       );
-    // The write left: a lost click would otherwise surface only as a missing alert.
+    // The write left: a lost click would otherwise surface only as a missing review.
     await waitFor(() =>
       expect(
         request.mock.calls.some(
@@ -477,8 +477,10 @@ it.each([
     const changed = 'The pod has changed. Compare before continuing.';
     // The first case runs the review path cold (about five times slower than the
     // others locally); loaded CI runners have needed more than five seconds.
-    await screen.findByRole('alert', {}, { timeout: 12_000 });
-    expect(screen.getByText(changed)).toBeTruthy();
+    // The person's own write moves the focus to the review's heading, which
+    // reads it, so its text is no second alert.
+    await screen.findByText(changed, {}, { timeout: 12_000 });
+    expect(screen.queryByRole('alert')).toBeNull();
     await waitFor(() =>
       expect((screen.getByText(recovery) as HTMLButtonElement).disabled).toBe(
         false,
@@ -497,7 +499,7 @@ it.each([
         ([, init]) => init?.method === 'PATCH' || init?.method === 'DELETE',
       ),
     ).toHaveLength(1);
-    // The alert wait above may take up to twelve seconds; the test needs room
+    // The review wait above may take up to twelve seconds; the test needs room
     // beyond it, or a loaded runner hits the test timeout first.
   },
   20_000,
@@ -677,10 +679,11 @@ it('withdraws the delete question when the editor moves to another subject', asy
 });
 
 it.each([
+  // The Pod refused the version, yet the form's fields read the same.
   [
     'changed on the pod (412)',
     412,
-    'The pod has changed. Compare before continuing.',
+    'The pod has a newer version; the fields here match it.',
   ],
   ['missing (404)', 404, null],
   [
