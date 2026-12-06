@@ -117,7 +117,11 @@ function briefTimers() {
   }) as typeof clearTimeout);
   return timers;
 }
-/** The brief timers still running. */
+/**
+ * The brief timers still running. A commit outside `act`, such as one a
+ * measured cover causes, hides a notice before the effect that stops its
+ * timer runs: wait for that rather than check at once.
+ */
 const running = (timers: ReturnType<typeof briefTimers>) =>
   timers.filter((timer) => timer.live);
 
@@ -1251,7 +1255,7 @@ it('waits once a dialog kept hidden through its styles opens, before a brief not
   // Opened through its style alone: the stack waits and its timer stops.
   act(() => void (dialog.style.display = ''));
   await waitFor(() => expect(items()).toEqual([]));
-  expect(running(timers)).toEqual([]);
+  await waitFor(() => expect(running(timers)).toEqual([]));
   dialog.remove();
 });
 
@@ -1821,7 +1825,7 @@ it('waits under a modal a renderer opened inline, keeping that notice drawn', as
   // A brief notice published under it waits: hidden, its timer paused.
   act(() => actions.show({ key: 'saved', text: 'Saved.' }));
   await waitFor(() => expect(texts()).toEqual(['Deleted.RestoreConfirm']));
-  expect(running(timers)).toEqual([]);
+  await waitFor(() => expect(running(timers)).toEqual([]));
   expect(announced()).toEqual(['Deleted.']);
   await act(async () =>
     within(screen.getByRole('dialog', { name: 'Restore?' }))
@@ -2018,7 +2022,7 @@ it('waits under an inline dialog its renderer mounts already modal', async () =>
   await act(async () => new Promise((done) => setTimeout(done, 50)));
   act(() => screen.getByRole('button', { name: 'Restore' }).click());
   await waitFor(() => expect(texts()).toEqual(['Deleted.RestoreConfirm']));
-  expect(running(timers)).toEqual([]);
+  await waitFor(() => expect(running(timers)).toEqual([]));
   await act(async () =>
     within(screen.getByRole('dialog', { name: 'Restore?' }))
       .getByRole('button')
