@@ -4486,45 +4486,54 @@ async function review({ browser, origin, engine }) {
     };
   }
   // A custom draft without fields is one pair: each value keeps its label,
-  // stacked on a phone and in two columns where the review is wide.
+  // stacked on a phone and in two columns where the review is wide. Its own
+  // context has no session, so leaving it cancels no sign-in read, which
+  // WebKit would report as a page error.
+  const wholeValue = async ({ page, errors }, stacked) => {
+    await page.goto(origin + '/?screen=review&whole');
+    const whole = page.locator('[data-sempods-ui="review"]');
+    await whole.waitFor({ timeout: 15000 });
+    const m = await whole.evaluate((el) => {
+      const [mine, current] = [
+        ...el.querySelectorAll(':scope > .sp-sdk-pair > div'),
+      ].map((pair) => {
+        const dt = pair.querySelector(':scope > dt');
+        const label = dt.getBoundingClientRect();
+        const value = pair.querySelector(':scope > dd').getBoundingClientRect();
+        return {
+          label: dt.textContent,
+          labelShown: label.width > 8 && label.height > 8,
+          top: value.top,
+          bottom: value.bottom,
+          left: value.left,
+          right: value.right,
+        };
+      });
+      return { mine, current };
+    });
+    return {
+      pass:
+        m.mine.label === 'Your draft' &&
+        m.current.label === 'Current on the pod' &&
+        m.mine.labelShown &&
+        m.current.labelShown &&
+        (stacked
+          ? m.current.top >= m.mine.bottom - 0.5
+          : Math.abs(m.mine.top - m.current.top) < 1 &&
+            m.current.left >= m.mine.right) &&
+        errors.length === 0,
+      ...m,
+      errors,
+    };
+  };
   for (const [layout, { width, height, stacked }] of Object.entries(layouts))
     checks[`review-whole-value-${layout}`] = async () => {
-      await page.setViewportSize({ width, height });
-      await page.goto(origin + '/?screen=review&whole');
-      const whole = page.locator('[data-sempods-ui="review"]');
-      await whole.waitFor({ timeout: 15000 });
-      const m = await whole.evaluate((el) => {
-        const [mine, current] = [
-          ...el.querySelectorAll(':scope > .sp-sdk-pair > div'),
-        ].map((pair) => {
-          const dt = pair.querySelector(':scope > dt');
-          const label = dt.getBoundingClientRect();
-          const value = pair
-            .querySelector(':scope > dd')
-            .getBoundingClientRect();
-          return {
-            label: dt.textContent,
-            labelShown: label.width > 8 && label.height > 8,
-            top: value.top,
-            bottom: value.bottom,
-            left: value.left,
-            right: value.right,
-          };
-        });
-        return { mine, current };
-      });
-      return {
-        pass:
-          m.mine.label === 'Your draft' &&
-          m.current.label === 'Current on the pod' &&
-          m.mine.labelShown &&
-          m.current.labelShown &&
-          (stacked
-            ? m.current.top >= m.mine.bottom - 0.5
-            : Math.abs(m.mine.top - m.current.top) < 1 &&
-              m.current.left >= m.mine.right),
-        ...m,
-      };
+      const own = await newPage(browser, { viewport: { width, height } });
+      try {
+        return await wholeValue(own, stacked);
+      } finally {
+        await own.context.close();
+      }
     };
   // The keyboard reaches the review's controls before the fields. Continue
   // moves on to Save, which writes on the compared version: the draft's
