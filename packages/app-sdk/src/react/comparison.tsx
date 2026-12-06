@@ -408,13 +408,14 @@ export function ReviewSection<D>({
   const { current } = review;
   const read = current !== undefined && current !== null;
   // The differing rows of this compared version, kept while the person
-  // edits, so a row never moves away under the cursor.
+  // edits, so a row never moves away under the cursor. Object.is: a whole
+  // value of NaN is the same compared version on every render.
   const [fixed, setFixed] = useState<{
     readonly current: unknown;
     readonly differing: readonly (string | null)[];
   } | null>(null);
   let differing = fixed?.differing ?? [];
-  if (read && fixed?.current !== current) {
+  if (read && (fixed === null || !Object.is(fixed.current, current))) {
     differing = compared(state.draft, current, review.edited).differing;
     setFixed({ current, differing });
   }

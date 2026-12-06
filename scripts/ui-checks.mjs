@@ -4456,7 +4456,9 @@ async function review({ browser, origin, engine }) {
             inView: b.top >= top - 0.5 && b.bottom <= footer.top + 0.5,
             overlaps: b.bottom > footer.top + 0.5,
           });
-          if (content.scrollTop >= end) break;
+          // By the step: Firefox may stop scrolling a fraction short of
+          // the end.
+          if (y >= end) break;
         }
         return {
           notes: notes.length,

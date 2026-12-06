@@ -726,6 +726,29 @@ it('a long value shows whole in the compact rows, and a draft without fields is 
   expect(review().querySelector('details')).toBeNull();
 });
 
+it('a whole value of NaN on the pod opens the review once', async () => {
+  const f = fixture();
+  runtimes.push(f.runtime);
+  const custom = stub<number>({
+    draft: 3,
+    review: { kind: 'changed-on-pod', intent: 'save', mine: 3, current: NaN },
+  });
+  render(
+    <SempodsProvider runtime={f.runtime}>
+      <ResourceEditor editor={custom}>{() => null}</ResourceEditor>
+    </SempodsProvider>,
+  );
+  await act(async () => {});
+  expect(
+    [...review().querySelectorAll(':scope > .sp-sdk-pair > div')].map(
+      (pair) => pair.textContent,
+    ),
+  ).toEqual(['Your draft3', 'Current on the podNaN']);
+  expect(
+    review().querySelectorAll(':scope > .sp-sdk-actions button'),
+  ).toHaveLength(3);
+});
+
 const variant = (
   language: string | null,
   values: readonly string[],
