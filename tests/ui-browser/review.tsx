@@ -1,5 +1,13 @@
 import { Activity, useEffect, useState } from 'react';
-import { AppAccess, TargetScreen } from '@sempods/app-sdk/react';
+import {
+  AppAccess,
+  ResourceEditor,
+  TargetScreen,
+} from '@sempods/app-sdk/react';
+import type {
+  EditState,
+  ResourceEditor as Editor,
+} from '@sempods/client-sdk/edit';
 import { TaskDialog } from './task-dialog';
 
 /**
@@ -7,7 +15,8 @@ import { TaskDialog } from './task-dialog';
  * Context (`?screen=review`, #437), after sign-in, held in an `Activity` as a
  * router or a tab keeps a screen it does not show. The checks hide and show
  * it through `window.reviewGate`, so a draft and its review come back as
- * they were left: a reopened draft.
+ * they were left: a reopened draft. With `&whole`, the review of a custom
+ * definition whose draft is one value, without fields.
  */
 export function ReviewGate() {
   const [shown, setShown] = useState(true);
@@ -19,6 +28,12 @@ export function ReviewGate() {
       },
     });
   }, []);
+  if (new URLSearchParams(location.search).has('whole'))
+    return (
+      <main className="gate-main">
+        <ResourceEditor editor={wholeValue}>{() => null}</ResourceEditor>
+      </main>
+    );
   return (
     <main className="gate-main">
       <AppAccess appName="Focus" />
@@ -34,3 +49,35 @@ export function ReviewGate() {
     </main>
   );
 }
+
+const wholeState: EditState<string> = {
+  phase: 'review',
+  draft: 'Call the plumber',
+  dirty: true,
+  valid: true,
+  canSave: false,
+  canRemove: false,
+  canDiscard: true,
+  problem: null,
+  review: {
+    kind: 'changed-on-pod',
+    intent: 'save',
+    mine: 'Call the plumber',
+    current: 'Call the plumber today',
+  },
+};
+/** An editor held in its review; its commands change nothing. */
+const wholeValue: Editor<string> = {
+  iri: 'urn:gate:whole',
+  state: wholeState,
+  loaded: Promise.resolve(wholeState),
+  subscribe: () => () => {},
+  change: () => {},
+  save: async () => ({ kind: 'not-saved', reason: 'not-ready' }),
+  remove: async () => ({ kind: 'not-removed', reason: 'not-ready' }),
+  discard: () => {},
+  refresh: async () => {},
+  continueFromCurrent: () => {},
+  setAccess: () => {},
+  dispose: () => {},
+};

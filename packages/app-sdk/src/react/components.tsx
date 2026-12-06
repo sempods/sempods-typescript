@@ -477,19 +477,29 @@ function ownKey(
   return target;
 }
 
-/** The first control inside `root` that Tab reaches. */
-function firstControl(root: HTMLElement | null): HTMLElement | null {
-  const controls = root?.querySelectorAll<HTMLElement>(
-    'input, select, textarea, button, a[href], [tabindex], [contenteditable="true"]',
-  );
-  return (
-    [...(controls ?? [])].find(
-      (control) =>
-        control.tabIndex >= 0 &&
-        !control.matches(':disabled') &&
-        !(control instanceof HTMLInputElement && control.type === 'hidden'),
-    ) ?? null
-  );
+/**
+ * Focuses the first control in `roots` that Tab reaches, skipping hidden and
+ * inert ones and any whose focus the engine refuses (not rendered); false if
+ * none took it.
+ */
+function focusFirst(...roots: readonly (HTMLElement | null)[]): boolean {
+  for (const root of roots) {
+    const controls = root?.querySelectorAll<HTMLElement>(
+      'input, select, textarea, button, a[href], [tabindex], [contenteditable="true"]',
+    );
+    for (const control of controls ?? []) {
+      if (
+        control.tabIndex < 0 ||
+        control.matches(':disabled') ||
+        (control instanceof HTMLInputElement && control.type === 'hidden') ||
+        control.closest('[hidden], [inert]')
+      )
+        continue;
+      control.focus();
+      if (control.ownerDocument.activeElement === control) return true;
+    }
+  }
+  return false;
 }
 
 /** Default save/delete/review UI; children supply only domain fields.
@@ -609,7 +619,9 @@ export function ResourceEditor<D, U = D>({
   // The open review, and whether the person's own save or delete opened it:
   // then its heading takes the focus once and its text is no second
   // announcement. A review that a read opens, or one that shows again
-  // (a reopened draft, another editor), takes nothing.
+  // (a reopened draft, another editor), takes nothing. One whose heading
+  // does not take the focus after all (a save that ends `saved`, a hidden
+  // screen) is announced.
   const [opened, setOpened] = useState<{
     readonly editor: Editor<D, U>;
     readonly own: boolean;
@@ -620,9 +632,10 @@ export function ResourceEditor<D, U = D>({
   else if (!reviewing && opened) setOpened(null);
   const own = opened?.own ?? false;
   // Where the person's own step moves the focus, once, after the render
-  // that shows its target.
+  // that shows its target, if that editor is still the one shown.
   const [focusing, setFocusing] = useState<{
     readonly to: 'review' | 'save' | 'field';
+    readonly editor: Editor<D, U>;
   } | null>(null);
   // Continuing is announced until the next editor state.
   const [continued, setContinued] = useState<Editor<D>['state'] | null>(null);
@@ -656,9 +669,24 @@ export function ResourceEditor<D, U = D>({
     const revealed = disconnected.current;
     disconnected.current = false;
     const root = section.current;
+    const step = focusing !== before.focusing ? focusing : null;
+    const announce = (of: Editor<D, U>) =>
+      setOpened((o) =>
+        o?.editor === of && o.own ? { editor: of, own: false } : o,
+      );
     // A reveal, or another editor, shows what it kept, as on a first render:
-    // it takes no focus and scrolls nothing.
-    if (revealed || before.editor !== editor || !ready || !root) return;
+    // it takes no focus and scrolls nothing. A review whose heading was to
+    // take the focus is announced instead.
+    if (
+      revealed ||
+      before.editor !== editor ||
+      (step && step.editor !== editor) ||
+      !ready ||
+      !root
+    ) {
+      if (step?.to === 'review') announce(step.editor);
+      return;
+    }
     const still = root.ownerDocument.defaultView?.matchMedia?.(
       '(prefers-reduced-motion: reduce)',
     ).matches;
@@ -673,17 +701,17 @@ export function ResourceEditor<D, U = D>({
       } = { block, behavior: still ? 'auto' : 'smooth', container: 'nearest' };
       target?.scrollIntoView?.(options);
     };
-    if (focusing && focusing !== before.focusing) {
-      if (focusing.to === 'review') {
+    if (step) {
+      if (step.to === 'review') {
         const heading = reviewHeading.current;
         heading?.focus({ preventScroll: true });
-        scroll(heading, 'start');
+        if (heading && root.ownerDocument.activeElement === heading)
+          scroll(heading, 'start');
+        else announce(step.editor);
       } else {
         const save = saveButton.current;
-        (focusing.to === 'save' && save && !save.disabled
-          ? save
-          : (firstControl(fieldset.current) ?? firstControl(actions.current))
-        )?.focus();
+        if (step.to === 'save' && save && !save.disabled) save.focus();
+        else focusFirst(fieldset.current, actions.current);
       }
       return;
     }
@@ -736,8 +764,15 @@ export function ResourceEditor<D, U = D>({
     if (result.kind === 'review') {
       // The person's own decision: its heading takes the focus.
       setOpened({ editor, own: true });
-      setFocusing({ to: 'review' });
-    } else setOutcomes((n) => n + 1);
+      setFocusing({ to: 'review', editor });
+    } else {
+      setOutcomes((n) => n + 1);
+      // A review that opened meanwhile (a read after the write found a newer
+      // version) takes no focus: it is announced.
+      setOpened((o) =>
+        o?.editor === editor && o.own ? { editor, own: false } : o,
+      );
+    }
     // Review owns its own feedback. Success must not describe edits made
     // while saving; any later editor state also retires this feedback.
     setFeedback(
@@ -760,12 +795,12 @@ export function ResourceEditor<D, U = D>({
     editor.continueFromCurrent();
     if (editor.state.review) return;
     if (read && editor.state.dirty) setContinued(editor.state);
-    setFocusing({ to: 'save' });
+    setFocusing({ to: 'save', editor });
   };
   // The pod's version: the review's discard adopts the compared version.
   const take = () => {
     editor.discard();
-    if (!editor.state.review) setFocusing({ to: 'field' });
+    if (!editor.state.review) setFocusing({ to: 'field', editor });
   };
   const save = () => {
     if (editor.state.canSave) void act(() => editor.save());

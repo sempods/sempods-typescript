@@ -311,8 +311,8 @@ export interface UiMessages {
    * that differ, `allFields` opens every field, and `keepsCurrent` marks a
    * field whose value continuing takes from the pod. `currentUnknown`,
    * `matchesDraft` and `noVisibleDifference` explain a comparison that
-   * could not be read, shows the written values, or shows no difference in
-   * the form's fields. `continued` is announced after continuing.
+   * could not be read, shows the values an unconfirmed save sent, or shows a
+   * newer version whose fields match the draft. `continued` is announced after continuing.
    */
   readonly reviewChanged?: string;
   readonly reviewRemoveChanged?: string;
@@ -522,9 +522,9 @@ export const englishMessages: SdkMessages = {
     currentUnknown:
       'The current version could not be read. Check again before deciding; your draft is kept.',
     matchesDraft:
-      'The pod shows your values. This does not confirm that this change wrote them; nothing is retried.',
+      'The pod shows the values you were saving. This does not confirm that this change wrote them; nothing is retried.',
     noVisibleDifference:
-      'The fields here match; the pod changed something this form does not show.',
+      'The pod has a newer version; the fields here match it.',
     continued:
       'Your changes now build on the pod’s version. Save to store them.',
     alongside: 'Saved alongside changes to other fields.',
@@ -726,9 +726,9 @@ export const germanMessages: SdkMessages = {
     currentUnknown:
       'Der aktuelle Stand konnte nicht gelesen werden. Prüfe erneut, bevor du entscheidest; dein Entwurf bleibt erhalten.',
     matchesDraft:
-      'Der Pod zeigt deine Werte. Das bestätigt nicht, dass diese Änderung sie geschrieben hat; nichts wird wiederholt.',
+      'Der Pod zeigt die Werte, die du speichern wolltest. Das bestätigt nicht, dass diese Änderung sie geschrieben hat; nichts wird wiederholt.',
     noVisibleDifference:
-      'Die Felder hier stimmen überein; im Pod wurde etwas geändert, das dieses Formular nicht zeigt.',
+      'Der Pod hat einen neueren Stand; die Felder hier stimmen damit überein.',
     continued:
       'Deine Änderungen bauen jetzt auf dem Stand im Pod auf. Speichere, um sie abzulegen.',
     alongside: 'Zusammen mit Änderungen an anderen Feldern gespeichert.',

@@ -393,7 +393,10 @@ export function ReviewSection<D>({
   readonly state: EditState<D>;
   /** The state's review. */
   readonly review: Review<D>;
-  /** The person's own save or delete opened it: the focus is on its heading. */
+  /**
+   * The person's own save or delete opened it and its heading takes the
+   * focus: the text is no second announcement.
+   */
   readonly own: boolean;
   readonly section: RefObject<HTMLElement | null>;
   readonly heading: RefObject<HTMLHeadingElement | null>;
@@ -414,11 +417,16 @@ export function ReviewSection<D>({
     readonly current: unknown;
     readonly differing: readonly (string | null)[];
   } | null>(null);
+  // What the comparison shows now: the texts and actions follow it.
+  const live = read ? compared(state.draft, current, review.edited) : null;
   let differing = fixed?.differing ?? [];
-  if (read && (fixed === null || !Object.is(fixed.current, current))) {
-    differing = compared(state.draft, current, review.edited).differing;
+  if (live && (fixed === null || !Object.is(fixed.current, current))) {
+    differing = live.differing;
     setFixed({ current, differing });
   }
+  const differs = !!live && live.differing.length > 0;
+  // The pod shows what the unconfirmed write submitted; the draft may have
+  // changed since.
   const observed = review.kind === 'unconfirmed' && review.desiredObserved;
   // A catalog without the 0.10.0 texts falls back to the earlier ones.
   const kind = review.kind === 'unconfirmed' ? m.unconfirmed : m.changed;
@@ -439,15 +447,13 @@ export function ReviewSection<D>({
           ? (m.matchesDraft ?? kind)
           : review.kind === 'unconfirmed'
             ? kind
-            : // Only a conflict shows that the pod changed.
-              differing.length === 0
-              ? (m.noVisibleDifference ?? kind)
-              : kind;
-  const hint =
-    read &&
-    !observed &&
-    (review.kind === 'unconfirmed' || differing.length > 0) &&
-    m.continueHint;
+            : // A newer version whose shown fields match the draft.
+              differs
+              ? kind
+              : (m.noVisibleDifference ?? kind);
+  // Continuing or taking the pod's version changes something.
+  const choice = observed || review.kind !== 'unconfirmed' ? differs : read;
+  const hint = choice && m.continueHint;
   const whole = read && (!isRecord(state.draft) || !isRecord(current));
   const rows = (keys: readonly (string | null)[], caption?: string) =>
     whole ? (
@@ -474,8 +480,14 @@ export function ReviewSection<D>({
       <h3 ref={heading} id={`${id}-heading`} tabIndex={-1}>
         {title}
       </h3>
-      {/* Announced unless the focus moved to the heading, which reads it. */}
-      <p id={`${id}-text`} role={own ? undefined : 'alert'}>
+      {/* Announced unless the focus moved to the heading, which reads it; a
+          new element, so a review that turns out not to take the focus is
+          announced. */}
+      <p
+        key={own ? 'focused' : 'alert'}
+        id={`${id}-text`}
+        role={own ? undefined : 'alert'}
+      >
         {text}
       </p>
       {hint && <p id={`${id}-hint`}>{hint}</p>}
@@ -483,10 +495,10 @@ export function ReviewSection<D>({
         (whole
           ? rows([null])
           : differing.length > 0 && rows(differing, m.differing))}
-      {read && !whole && (
+      {live && !whole && (
         <details open={differing.length === 0 || undefined}>
           <summary>{m.allFields ?? `${m.mine} · ${m.current}`}</summary>
-          {rows(compared(state.draft, current, review.edited).all)}
+          {rows(live.all)}
         </details>
       )}
       {/* As the SDK's confirmations: checking first, Continue last. */}
@@ -498,7 +510,7 @@ export function ReviewSection<D>({
         >
           {m.compare}
         </button>
-        {read && !observed && (
+        {read && (!observed || differs) && (
           <button disabled={!state.canDiscard} onClick={onTake}>
             {m.takeCurrent ?? m.discard}
           </button>

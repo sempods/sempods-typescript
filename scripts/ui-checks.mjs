@@ -4235,7 +4235,8 @@ async function screenFooter({ browser, origin, engine }) {
  * long note keeps the review's actions in view above the footer, never over
  * it; a hidden and shown dialog keeps the review without taking the focus.
  * Its value labels and note keep their contrast, light and dark, and its
- * actions stay inside a phone's landscape insets.
+ * actions stay inside a phone's landscape insets. A custom draft without
+ * fields (`&whole`) keeps a label above each of its two values.
  */
 async function review({ browser, origin, engine }) {
   const { context, page, errors } = await newPage(browser);
@@ -4484,6 +4485,47 @@ async function review({ browser, origin, engine }) {
       };
     };
   }
+  // A custom draft without fields is one pair: each value keeps its label,
+  // stacked on a phone and in two columns where the review is wide.
+  for (const [layout, { width, height, stacked }] of Object.entries(layouts))
+    checks[`review-whole-value-${layout}`] = async () => {
+      await page.setViewportSize({ width, height });
+      await page.goto(origin + '/?screen=review&whole');
+      const whole = page.locator('[data-sempods-ui="review"]');
+      await whole.waitFor({ timeout: 15000 });
+      const m = await whole.evaluate((el) => {
+        const [mine, current] = [
+          ...el.querySelectorAll(':scope > .sp-sdk-pair > div'),
+        ].map((pair) => {
+          const dt = pair.querySelector(':scope > dt');
+          const label = dt.getBoundingClientRect();
+          const value = pair
+            .querySelector(':scope > dd')
+            .getBoundingClientRect();
+          return {
+            label: dt.textContent,
+            labelShown: label.width > 8 && label.height > 8,
+            top: value.top,
+            bottom: value.bottom,
+            left: value.left,
+            right: value.right,
+          };
+        });
+        return { mine, current };
+      });
+      return {
+        pass:
+          m.mine.label === 'Your draft' &&
+          m.current.label === 'Current on the pod' &&
+          m.mine.labelShown &&
+          m.current.labelShown &&
+          (stacked
+            ? m.current.top >= m.mine.bottom - 0.5
+            : Math.abs(m.mine.top - m.current.top) < 1 &&
+              m.current.left >= m.mine.right),
+        ...m,
+      };
+    };
   // The keyboard reaches the review's controls before the fields. Continue
   // moves on to Save, which writes on the compared version: the draft's
   // title with the other client's description.

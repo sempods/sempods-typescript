@@ -25,6 +25,7 @@ import {
   type EditState,
   type ResourceEditor as Editor,
   type Review,
+  type SaveOutcome,
   type TextVariant,
 } from '@sempods/client-sdk/edit';
 import type { JsonLd } from '@sempods/client-sdk';
@@ -72,10 +73,16 @@ const literal = (value: string) => [{ '@value': value }];
 async function setup({
   copy = false,
   framed = false,
+  afterWrite,
+  before,
 }: {
   /** A copy of the `fields()` definition: continuing keeps the whole draft. */
   readonly copy?: boolean;
   readonly framed?: boolean;
+  /** A second writer right after each accepted write. */
+  readonly afterWrite?: (pod: { title: string; version: number }) => void;
+  /** Controls before the fields. */
+  readonly before?: ReactNode;
 } = {}) {
   const f = fixture();
   const session = await f.login();
@@ -105,6 +112,7 @@ async function setup({
     if ('urn:title' in body) pod.title = value('urn:title') ?? '';
     if ('urn:note' in body) pod.note = value('urn:note') ?? '';
     pod.version++;
+    afterWrite?.(pod);
     return new Response(null, { status: 204 });
   });
   const definition = copy ? { ...taskFields } : taskFields;
@@ -129,6 +137,7 @@ async function setup({
       >
         {(draft, change) => (
           <>
+            {before}
             <label>
               Title
               <input
@@ -217,6 +226,13 @@ const actions = () =>
       `${b.textContent}${b.classList.contains('sp-sdk-primary') ? ' (primary)' : ''}${b.disabled ? ' [off]' : ''}`,
   );
 const button = (name: string) => screen.getByRole('button', { name });
+/** The review's explanation and hint. */
+const described = () =>
+  review()
+    .getAttribute('aria-describedby')!
+    .split(' ')
+    .map((id) => document.getElementById(id)!.textContent);
+const CONFLICT = 'The pod has changed. Compare before continuing.';
 
 /** Saves a changed note while another writer renamed the task and left a note. */
 async function conflict(options: Parameters<typeof setup>[0] = {}) {
@@ -375,6 +391,73 @@ it('an own review hidden before it showed takes no focus when shown again', asyn
   await act(async () => {});
   const heading = screen.getByRole('heading', { name: CHANGED });
   expect(document.activeElement).not.toBe(heading);
+  // Its heading never took the focus: the review is announced.
+  expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+    CONFLICT,
+  );
+});
+
+it('a review that the read after a stored write opens is announced and takes no focus', async () => {
+  // Another client renames the task right after this save is stored.
+  const t = await setup({
+    afterWrite: (pod) => {
+      pod.title = 'Theirs';
+      pod.version++;
+    },
+  });
+  fireEvent.change(t.field('Note'), { target: { value: 'Mine' } });
+  t.field('Note').focus();
+  fireEvent.click(button('Save'));
+  await screen.findByRole('region', { name: CHANGED });
+  await waitFor(() =>
+    expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+      CONFLICT,
+    ),
+  );
+  expect(document.activeElement).toBe(t.field('Note'));
+  expect(t.writes).toHaveLength(1);
+});
+
+it('says the fields match a newer version only while they do', async () => {
+  const t = await setup();
+  // Both clients write the same note: the save is refused, nothing differs.
+  fireEvent.change(t.field('Note'), { target: { value: 'Mine' } });
+  t.other({ note: 'Mine' });
+  fireEvent.click(button('Save'));
+  await screen.findByRole('heading', { name: CHANGED });
+  expect(described()).toEqual([
+    'The pod has a newer version; the fields here match it.',
+  ]);
+  expect(differing()).toEqual([]);
+  // Typing again: the text follows the values; the rows stay as they were.
+  fireEvent.change(t.field('Note'), { target: { value: 'Mine again' } });
+  expect(described()).toEqual([CONFLICT, HINT]);
+  expect(differing()).toEqual([]);
+  expect(all()).toEqual(['Title: One | One', 'Note: Mine again | Mine']);
+});
+
+it("the pod's version moves the focus past hidden, inert and unfocusable controls", async () => {
+  const t = await conflict({
+    before: (
+      <>
+        <div hidden>
+          <input aria-label="Hidden" />
+        </div>
+        <div inert>
+          <input aria-label="Inert" />
+        </div>
+        {/* An engine refuses the focus of a control it does not render. */}
+        <input
+          aria-label="Unrendered"
+          ref={(input) => {
+            if (input) input.focus = () => {};
+          }}
+        />
+      </>
+    ),
+  });
+  fireEvent.click(button('Use the pod’s version'));
+  await waitFor(() => expect(document.activeElement).toBe(t.field('Title')));
 });
 
 it('a second conflict after continuing takes the focus again', async () => {
@@ -559,7 +642,7 @@ it.each([
     'observed',
     'Check whether your change reached the pod',
     [
-      'The pod shows your values. This does not confirm that this change wrote them; nothing is retried.',
+      'The pod shows the values you were saving. This does not confirm that this change wrote them; nothing is retried.',
     ],
     ['Check current version', 'Continue with my changes (primary)'],
   ],
@@ -580,9 +663,7 @@ it.each([
   [
     'same',
     CHANGED,
-    [
-      'The fields here match; the pod changed something this form does not show.',
-    ],
+    ['The pod has a newer version; the fields here match it.'],
     [
       'Check current version',
       'Use the pod’s version',
@@ -687,6 +768,63 @@ it("'Use the pod's version' follows the editor's discard check", async () => {
     'Use the pod’s version [off]',
     'Continue with my changes (primary)',
   ]);
+});
+
+it("an observed write whose draft changed since offers the pod's version again", async () => {
+  const r = await shown({
+    ...cases.observed!,
+    draft: { ...mine, note: 'Later' },
+  });
+  // The observation still describes the values that were being saved.
+  expect(r.described).toEqual([
+    'The pod shows the values you were saving. This does not confirm that this change wrote them; nothing is retried.',
+    HINT,
+  ]);
+  expect(r.actions).toEqual([
+    'Check current version',
+    'Use the pod’s version',
+    'Continue with my changes (primary)',
+  ]);
+});
+
+it('a save that opens a review moves the focus only if its editor is still shown', async () => {
+  const f = fixture();
+  runtimes.push(f.runtime);
+  let answer!: (outcome: SaveOutcome) => void;
+  const shownFirst = stub(cases.changed!);
+  const saving = {
+    ...shownFirst,
+    state: { ...shownFirst.state, phase: 'ready', canSave: true, review: null },
+    save: vi.fn(
+      () =>
+        new Promise<SaveOutcome>((resolve) => {
+          answer = resolve;
+        }),
+    ),
+  } satisfies Editor<Task, Task>;
+  const other = stub(cases.changed!);
+  const ui = (editor: Editor<Task, Task>) => (
+    <SempodsProvider runtime={f.runtime}>
+      <ResourceEditor editor={editor}>
+        {() => <input aria-label="Field" />}
+      </ResourceEditor>
+    </SempodsProvider>
+  );
+  const mounted = render(ui(saving));
+  await act(async () => {});
+  fireEvent.click(button('Save'));
+  // Another row's editor, with a review of its own, while the save runs.
+  mounted.rerender(ui(other));
+  await act(async () => {});
+  const field = screen.getByLabelText('Field');
+  field.focus();
+  await act(async () => {
+    answer({ kind: 'review' });
+  });
+  expect(document.activeElement).toBe(field);
+  expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+    CONFLICT,
+  );
 });
 
 it('a long value shows whole in the compact rows, and a draft without fields is one pair', async () => {

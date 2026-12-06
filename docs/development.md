@@ -219,7 +219,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     version and keeping the other client's description; hidden and shown again
     (`Activity`), the review kept without taking the focus; the value labels
     and the note's contrast, light and dark; at 812 × 375 its actions inside
-    44px side insets (Chromium);
+    44px side insets (Chromium); a custom draft without fields
+    (`&whole`) with a label above each value, stacked at 375 and in two
+    columns at 692;
   - the calendar-date roundtrip with the SDK's `date` field in
     Europe/Berlin, UTC+14 and UTC−11: stored `xsd:date` after Apply and Save,
     nothing written after a cancelled chooser or edit, a zoned `xsd:dateTime`

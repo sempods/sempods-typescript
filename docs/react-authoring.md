@@ -577,14 +577,17 @@ supplies save, delete, discard and comparison controls around your inputs.
   which fields the person edited (`review.edited`); a differing field they
   did not edit says that continuing keeps the Pod's value. Its actions,
   **Check current version**, **Use the pod's version** (`editor.discard()`,
-  once the current version was read) and **Continue with my changes**, stay
-  at the bottom of the view while the review is in it; below 30rem high they
-  scroll with it, unless they fit in one row. Save stays disabled until
-  Continue.
+  once the current version was read, unless it shows what an unconfirmed
+  save sent and the draft still matches it) and **Continue with my
+  changes**, stay at the bottom of the view while the review is in it; below
+  30rem high they scroll with it, unless they fit in one row. Save stays
+  disabled until Continue.
 - After the person's own Save or Delete opens the review, its heading scrolls
   to the top and takes the focus, and the explanation is not announced again.
-  A review that a read opens (`refresh()`) is announced as an alert and takes
-  no focus, nor does a review shown again with a hidden or remounted editor.
+  Any other review is announced as an alert and takes no focus: one that a
+  read opens (`refresh()`, or the read after a stored save), one that opened
+  while the editor was hidden or another editor was shown, and one shown
+  again with a hidden or remounted editor.
   Continue moves the focus to Save, or to the first field when nothing is
   left to save; **Use the pod's version** moves it to the first field, and
   **Check current version** keeps it.

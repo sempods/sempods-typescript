@@ -683,7 +683,7 @@ it.each([
   [
     'changed on the pod (412)',
     412,
-    'The fields here match; the pod changed something this form does not show.',
+    'The pod has a newer version; the fields here match it.',
   ],
   ['missing (404)', 404, null],
   [

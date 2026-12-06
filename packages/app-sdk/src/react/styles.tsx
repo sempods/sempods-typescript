@@ -113,7 +113,9 @@ ${surfaces} :where(summary) { min-height:44px; padding-block:10px; cursor:pointe
 :where([data-sempods-ui="editor"]) > :where(section) > :where(button) { margin-block:4px; }
 /* The review comes first: its heading names the decision, a divider below sets it
    apart from the fields. Its own width decides the layout (a row, a card or a
-   dialog): stacked pairs, each value beside its label, and two columns from 34rem. */
+   dialog): stacked pairs, each value beside its label, and two columns from 34rem,
+   where the field rows' column headings name the values and a draft without fields
+   keeps a label above each. */
 :where([data-sempods-ui="editor"]) > :where([data-sempods-ui="review"]) { container-type:inline-size; border-block-start:0; padding-block:0; margin-block:0 16px; }
 :where([data-sempods-ui="review"]) > :where(h3:first-child) { margin-block-start:0; }
 :where([data-sempods-ui="review"]) :where(.sp-sdk-columns) { color:var(--sp-muted); font-size:.875rem; margin-block:12px 4px; }
@@ -143,7 +145,7 @@ ${surfaces} :where(summary) { min-height:44px; padding-block:10px; cursor:pointe
   :where([data-sempods-ui="review"]) :where([data-sempods-ui="comparison"]) > :where(div) > :where(dd) { grid-column:2 / -1; }
   :where([data-sempods-ui="review"]) :where(.sp-sdk-pair) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:16px; margin:0; }
   :where([data-sempods-ui="review"]) :where(.sp-sdk-pair) > :where(div) { display:block; }
-  :where([data-sempods-ui="review"]) :where(.sp-sdk-pair) > :where(div) > :where(dt) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  :where([data-sempods-ui="review"]) :where([data-sempods-ui="comparison"]) :where(.sp-sdk-pair) > :where(div) > :where(dt) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
   :where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) > :where(button) { flex:0 1 auto; }
   @media (height >= 20rem) { :where([data-sempods-ui="review"]) > :where(.sp-sdk-actions) { position:sticky; } }
 }
