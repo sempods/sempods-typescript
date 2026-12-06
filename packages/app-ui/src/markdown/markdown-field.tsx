@@ -242,6 +242,8 @@ export function MarkdownField({
     return () => observer.disconnect();
   }, [writing, rich]);
 
+  // The field's own change keeps the document: only a new one replaces the
+  // rich editor's text (#469).
   const emit = (next: string) => {
     setSyntax((now) => now && { ...now, value: next });
     onChange(next);

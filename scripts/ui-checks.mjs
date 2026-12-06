@@ -12375,6 +12375,7 @@ async function markdown({ browser, origin, engine }) {
           // A heading over a line break is one line, in the writer as well.
           await page.goto(address('&notes=empty&write'));
           await text(page).click();
+          const writing = await inText(page);
           await page.keyboard.type('First');
           await page.keyboard.press('Shift+Enter');
           await page.keyboard.type('Second');
@@ -12390,10 +12391,12 @@ async function markdown({ browser, origin, engine }) {
             pass:
               joined === 'Keep **(optional)**&#105;tems' &&
               bold === 1 &&
+              writing === 'textbox "Notes"' &&
               heading === '## First Second' &&
               lines === 0,
             joined,
             bold,
+            writing,
             heading,
             lines,
           };
@@ -12428,9 +12431,16 @@ async function markdown({ browser, origin, engine }) {
           const bold = (await draft(page)).draft;
           await toggle(page).tap();
           await text(page).waitFor({ state: 'hidden' });
-          const rendered = await notes(page)
-            .locator('[data-slot=markdown-view] strong')
-            .textContent();
+          // Without bold in the draft, or without a draft and so without a
+          // reading view, the check fails with the draft, not with a
+          // timeout (#469).
+          const strong = notes(page).locator(
+            '[data-slot=markdown-view] strong',
+          );
+          await strong.waitFor({ timeout: 5000 }).catch(() => {});
+          const rendered = await strong.evaluateAll(
+            (all) => all[0]?.textContent ?? null,
+          );
           await toggle(page).tap();
           await text(page).waitFor();
           const again = await inText(page);
