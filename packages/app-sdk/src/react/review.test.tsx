@@ -481,6 +481,34 @@ it('a review that the read after a stored write opens is announced and takes no 
   expect(t.writes).toHaveLength(1);
 });
 
+it("an own review whose heading refuses the focus is announced and comes into a frame's view", async () => {
+  const scrolled: { element: Element; options: unknown }[] = [];
+  Element.prototype.scrollIntoView = function (options?: unknown) {
+    scrolled.push({ element: this as Element, options });
+  };
+  // An engine that does not focus the heading (a host's focus trap).
+  HTMLHeadingElement.prototype.focus = () => {};
+  try {
+    const t = await setup({ framed: true });
+    fireEvent.change(t.field('Note'), { target: { value: 'Mine' } });
+    t.other({ title: 'Theirs', note: 'Their note' });
+    fireEvent.click(button('Save'));
+    await waitFor(() =>
+      expect(
+        within(review() as HTMLElement).getByRole('alert').textContent,
+      ).toBe(CONFLICT),
+    );
+    await act(async () => {});
+    expect(scrolled.at(-1)).toEqual({
+      element: review(),
+      options: expect.objectContaining({ block: 'nearest' }),
+    });
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    delete (HTMLHeadingElement.prototype as { focus?: unknown }).focus;
+  }
+});
+
 it("a review that the read after a stored write opens comes into a frame's view", async () => {
   const scrolled: { element: Element; options: unknown }[] = [];
   Element.prototype.scrollIntoView = function (options?: unknown) {
@@ -566,6 +594,37 @@ it("the pod's version moves the focus past hidden, inert and unfocusable control
   });
   fireEvent.click(button('Use the pod’s version'));
   await waitFor(() => expect(document.activeElement).toBe(t.field('Title')));
+});
+
+it("the pod's version tries an editable region first, whatever its contenteditable value", async () => {
+  // jsdom focuses no editable region and gives it tabIndex -1, where
+  // browsers give 0: what counts is that it is tried.
+  const tried: string[] = [];
+  const editable = (value: string) => (
+    <div
+      ref={(div) => {
+        if (!div) return;
+        div.setAttribute('contenteditable', value);
+        Object.defineProperty(div, 'tabIndex', {
+          configurable: true,
+          value: value === 'false' ? -1 : 0,
+        });
+        div.focus = () => void tried.push(value);
+      }}
+    />
+  );
+  const t = await conflict({
+    before: (
+      <>
+        {editable('false')}
+        {editable('')}
+        {editable('plaintext-only')}
+      </>
+    ),
+  });
+  fireEvent.click(button('Use the pod’s version'));
+  await waitFor(() => expect(document.activeElement).toBe(t.field('Title')));
+  expect(tried).toEqual(['', 'plaintext-only']);
 });
 
 it("in a shadow root the heading takes the focus quietly and the pod's version focuses the first field", async () => {
@@ -1023,6 +1082,51 @@ it("another editor's review is announced, also with the same explanation", async
   expect(within(review() as HTMLElement).queryByRole('alert')).toBeNull();
   // Another row's editor, whose review reads the same.
   mounted.rerender(ui(stub(cases.changed!)));
+  await act(async () => {});
+  expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+    CONFLICT,
+  );
+});
+
+it('a Continue that replaces the focus on the review still ends the step', async () => {
+  const f = fixture();
+  runtimes.push(f.runtime);
+  const ready = stub(cases.changed!);
+  const editable = { ...ready.state, phase: 'ready', canSave: true } as const;
+  let answer!: (outcome: SaveOutcome) => void;
+  // A review is shown while Save is still possible (a custom editor).
+  const editor: Editor<Task, Task> = {
+    ...ready,
+    state: editable,
+    save: vi.fn(
+      () =>
+        new Promise<SaveOutcome>((resolve) => {
+          answer = resolve;
+        }),
+    ),
+    continueFromCurrent: vi.fn(() => {
+      Object.assign(editor, { state: { ...editable, review: null } });
+    }),
+  };
+  const ui = () => (
+    <SempodsProvider runtime={f.runtime}>
+      <ResourceEditor editor={editor}>{() => null}</ResourceEditor>
+    </SempodsProvider>
+  );
+  const mounted = render(ui());
+  await act(async () => {});
+  fireEvent.click(button('Save'));
+  // The save ends with a review, and Continue is pressed before React
+  // renders the focus step to it: only Continue's step runs.
+  await act(async () => {
+    answer({ kind: 'review' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.click(button('Continue with my changes'));
+  });
+  expect(review()).toBeNull();
+  // A review a read opens later is announced.
+  Object.assign(editor, { state: ready.state });
+  mounted.rerender(ui());
   await act(async () => {});
   expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
     CONFLICT,

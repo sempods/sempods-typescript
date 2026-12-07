@@ -486,7 +486,7 @@ function ownKey(
 function focusFirst(...roots: readonly (HTMLElement | null)[]): boolean {
   for (const root of roots) {
     const controls = root?.querySelectorAll<HTMLElement>(
-      'input, select, textarea, button, a[href], [tabindex], [contenteditable="true"]',
+      'input, select, textarea, button, a[href], [tabindex], [contenteditable]:not([contenteditable="false"])',
     );
     for (const control of controls ?? []) {
       if (
@@ -615,11 +615,15 @@ export function ResourceEditor<D, U = D>({
   const problemAlert = useRef<HTMLParagraphElement>(null);
   const reviewSection = useRef<HTMLElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
-  // The editor whose own save or delete is in flight, and then until the
-  // review it opened tried to take the focus: such a review waits for its
-  // heading, unannounced. Any other review, and one whose heading did not
-  // take the focus after all, is announced (see ReviewSection).
-  const [acting, setActing] = useState<Editor<D, U> | null>(null);
+  // The editor whose own save or delete is in flight, and then (`done`)
+  // until the next focus step ran, normally the one to the review it
+  // opened: such a review waits for its heading, unannounced. Any other
+  // review, and one whose heading did not take the focus after all, is
+  // announced (see ReviewSection).
+  const [acting, setActing] = useState<{
+    readonly editor: Editor<D, U>;
+    readonly done: boolean;
+  } | null>(null);
   const reviewing = !!editor?.state.review;
   // Where the person's own step moves the focus, once, after the render
   // that shows its target, if that editor is still the one shown; `shown`
@@ -662,8 +666,11 @@ export function ResourceEditor<D, U = D>({
     disconnected.current = false;
     const root = section.current;
     const step = focusing !== before.focusing ? focusing : null;
-    // Its review stops waiting for the heading, which took the focus or not.
-    const ended = (of: Editor<D, U>) => setActing((a) => (a === of ? null : a));
+    // A finished save or delete stops waiting once a focus step ran: the
+    // one to its review, or any step that replaced it before it ran (a
+    // Continue in the same batch). Its review is announced unless the
+    // heading took the focus.
+    const ended = () => setActing((a) => (a?.done ? null : a));
     // A reveal, or another editor, shows what it kept, as on a first render:
     // it takes no focus and scrolls nothing. A review whose heading was to
     // take the focus is announced instead.
@@ -674,7 +681,7 @@ export function ResourceEditor<D, U = D>({
       !ready ||
       !root
     ) {
-      if (step?.to === 'review') ended(step.editor);
+      if (step) ended();
       return;
     }
     const still = root.ownerDocument.defaultView?.matchMedia?.(
@@ -698,7 +705,8 @@ export function ResourceEditor<D, U = D>({
         const heading = reviewHeading.current;
         heading?.focus({ preventScroll: true });
         if (hasFocus(heading)) scroll(heading, 'start');
-        ended(step.editor);
+        // Announced instead, and still brought into a host frame's view.
+        else if (framed) scroll(reviewSection.current, 'nearest');
       } else if (step.to === 'shown') {
         // Before the step's outcome notice: the review is the newer message.
         if (framed) scroll(reviewSection.current, 'nearest');
@@ -707,13 +715,16 @@ export function ResourceEditor<D, U = D>({
         if (step.to === 'save' && save && !save.disabled) save.focus();
         else focusFirst(fieldset.current, actions.current);
       }
+      ended();
       return;
     }
     if (!framed) return;
     scroll(
       outcomes !== before.outcomes
         ? root.querySelector(':scope > [data-sempods-ui="notice"]')
-        : reviewKind && reviewKind !== before.reviewKind && acting !== editor
+        : reviewKind &&
+            reviewKind !== before.reviewKind &&
+            acting?.editor !== editor
           ? reviewSection.current
           : problemKind && problemKind !== before.problemKind
             ? problemAlert.current
@@ -748,7 +759,7 @@ export function ResourceEditor<D, U = D>({
     return <Notice>{m.loading}</Notice>;
   const state = editor.state;
   const act = async (action: () => Promise<SaveOutcome | RemoveOutcome>) => {
-    setActing(editor);
+    setActing({ editor, done: false });
     let result: SaveOutcome | RemoveOutcome | undefined;
     let start: number;
     try {
@@ -761,8 +772,13 @@ export function ResourceEditor<D, U = D>({
       // focus, the step ends, also when the command throws: a review that
       // opened meanwhile (a read after the write found a newer version) is
       // announced. Another editor may be shown, and acting, by now.
-      if (result?.kind !== 'review')
-        setActing((a) => (a === editor ? null : a));
+      setActing((a) =>
+        a?.editor !== editor
+          ? a
+          : result?.kind === 'review'
+            ? { editor, done: true }
+            : null,
+      );
     }
     if (result.kind === 'review') {
       // The person's own decision: its heading takes the focus.
@@ -840,7 +856,7 @@ export function ResourceEditor<D, U = D>({
           state={state}
           review={state.review}
           editor={editor}
-          waiting={acting === editor}
+          waiting={acting?.editor === editor}
           section={reviewSection}
           heading={reviewHeading}
           labels={labels as FieldLabels | undefined}

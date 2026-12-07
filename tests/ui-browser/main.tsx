@@ -345,6 +345,8 @@ const markdown = markdownSettings.get('screen') === 'markdown';
 // The sign-in callback returns to the review screen it started from.
 if (settings.get('screen') === 'review')
   sessionStorage.setItem('review-gate', '1');
+else if (location.pathname !== '/callback')
+  sessionStorage.removeItem('review-gate');
 const review =
   settings.get('screen') === 'review' ||
   (location.pathname === '/callback' &&
