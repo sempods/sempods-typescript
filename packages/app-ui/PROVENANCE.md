@@ -178,6 +178,6 @@ Changes against the spike: the history session starts on first use instead of
 at import, one popstate listener for all mounted frames, no decision for a
 move to the shown address, a fragment link's entry takes the next position
 and the opener's key and position (so `close` returns past it), `close` going
-back to the opener by its key, or by its position where the browser's entry
-list cannot tell (#468), instead of by the opener's address, and `link`
-leaving clicks with a `target` to the browser.
+back to the opener by its key, or by its known position where the browser's
+entry list cannot be trusted (#468), instead of by the opener's address, and
+`link` leaving clicks with a `target` to the browser.

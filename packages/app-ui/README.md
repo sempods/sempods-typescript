@@ -2833,19 +2833,28 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
 - The router tells history entries apart by the Navigation API's entry key,
   also entries other code writes with `pushState` and replaced fragments. A
   browser without the Navigation API, such as an older Safari or Firefox,
-  gets a key the router keeps in `history.state`, and the router goes by
-  positions. It also goes by positions where WebKit's entry list names a key
-  twice, as it does after a document loads again at its own address. Without
-  the Navigation API, the router counts another script's entry once the app
-  moves on from it; one that Back or Forward reaches first repeats the shown
-  position. It reads an entry that keeps the history's length as taking the
-  shown entry's place, also a fragment link or another script's entry that
-  dropped exactly one entry ahead, and counts an entry another script copies
-  with the router's state as the same entry. Where staying after Back or
-  Forward lands on an entry that positions cannot tell from the shown one,
-  the router shows the shown entry again in place, which costs that entry its
-  own history; on an entry with another position it asks again. Where
-  `close` lands elsewhere, it shows that entry.
+  gets a key the router keeps in `history.state`. The router trusts the
+  browser's entry list only while it matches the history: each key once, no
+  more entries than `history.length`, the current entry at its index. After a
+  document loads again at its own address, WebKit names a key twice and
+  Firefox keeps listing the replaced entry; from the first mismatch, checked
+  also when the router starts, the router goes by positions until the
+  document loads again. It writes a position only where it knows one: on its
+  own entries, and on a fragment link or another script's entry added after
+  the last entry. Another script's entry that Back or Forward reaches, or one
+  added after entries the router never saw, gets none, and so do the entries
+  the app opens from it. Without the Navigation API, the router reads an
+  entry that keeps the history's length as taking the shown entry's place,
+  also a fragment link or another script's entry that dropped exactly one
+  entry ahead, and counts an entry another script copies with the router's
+  state as the same entry; a script that empties the router's state on an
+  entry the app has left can still mislead that count. Where staying after
+  Back or Forward lands short of the shown entry, the router goes on to it;
+  where neither key nor position leads back, it shows the shown entry again
+  in place, which costs that entry its own history; on an entry with another
+  position it asks again. Where `close` finds neither the opener's key nor
+  its position, it shows the fallback in place; where it lands elsewhere, it
+  shows that entry.
 - `ScreenDialog`'s safe-area padding is checked with insets that Chromium
   emulates, not on an iPhone, an Android phone or an installed PWA. It reads
   only `env(safe-area-inset-*)`, which is 0 unless the app's viewport sets

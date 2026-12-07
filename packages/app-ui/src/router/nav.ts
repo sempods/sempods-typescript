@@ -104,12 +104,13 @@ interface Session {
   /** The shown entry's key (see `keyOf`), unique in the history. */
   key: string;
   /**
-   * The position of the shown entry, kept in its `history.state`: the hint
-   * for `history.go` where the router cannot go by the browser's list of
-   * entries (see `stepsTo`). Entries the router did not write can make it
-   * repeat another entry's.
+   * The position of the shown entry, kept in its `history.state`, where the
+   * router knows it: the hint for `history.go` where it cannot go by the
+   * browser's list of entries (see `stepsTo`). Positions keep the order of
+   * the entries and never put two of them further apart than they are, so
+   * going by positions may fall short of an entry, never past it.
    */
-  position: number;
+  position?: number;
   /**
    * The position of the in-app entry that opened the shown entry, kept in its
    * `history.state` too: the hint for `close` where the router goes by
@@ -122,17 +123,35 @@ interface Session {
    */
   opener?: string;
   /**
-   * `history.length` when the router last settled on the shown entry:
-   * without the Navigation API, an entry the router did not write that kept
-   * it took the shown entry's place instead of adding one (see `inPlace`).
+   * `history.length` when the router last settled on the shown entry: an
+   * entry another script added since then changed it, unless it dropped as
+   * many entries ahead of the shown one.
    */
   settled: number;
+  /** Whether no entry lies ahead of the shown entry, as after a push. */
+  last: boolean;
   /**
-   * Set while the router undoes a declined move: the entry the browser
-   * arrives at is checked by its key, as positions are only a hint, and
-   * `replaceUrl` meanwhile keeps the state of the entry the browser is on.
+   * Where entries without the router's state may lie, such as another
+   * script's that the router never saw: after this entry. While there may be
+   * any, an entry of a fragment gets no position, as the browser may have
+   * gone back to one of them instead. A push from this entry or one before it
+   * drops them; `key` is empty where the router cannot tell which entry lies
+   * first.
    */
-  returning: boolean;
+  strays?: { readonly key: string; readonly position?: number };
+  /**
+   * Whether the browser's list of entries matches its history (see
+   * `listOf`). Once it does not, the router goes by positions for the rest
+   * of the document.
+   */
+  listed: boolean;
+  /**
+   * Set while the router undoes a declined move, with the position of the
+   * entry the undo started from: the entry the browser arrives at is checked
+   * by its key, and `replaceUrl` meanwhile keeps the state of the entry the
+   * browser is on.
+   */
+  returning?: { readonly from?: number };
   /**
    * Set while the SDK decides about a Back or Forward. Further moves the
    * browser makes meanwhile start no second decision: the outcome applies to
@@ -180,20 +199,36 @@ const browser = () => {
   return { now: api.currentEntry, entries: () => api.entries() };
 };
 /**
+ * The browser's list of entries and the current one, while the list matches
+ * the history: each key once, no more entries than the history has, and the
+ * current entry at its index. After a document loads again at its own
+ * address, WebKit lists its entry twice, and Firefox keeps listing the entry
+ * it replaced, then drops others; from the first mismatch on, the router no
+ * longer uses the list in this document.
+ */
+function listOf(s: Session) {
+  const api = browser();
+  if (!api || !s.listed) return undefined;
+  const all = api.entries();
+  if (
+    all.length <= history.length &&
+    all[api.now.index]?.key === api.now.key &&
+    new Set(all.map((listed) => listed.key)).size === all.length
+  )
+    return { now: api.now, all };
+  s.listed = false;
+  return undefined;
+}
+/**
  * The steps from the current entry to the entry with `key`, by the browser's
  * list of entries: `undefined` where the list lacks that entry, `null` where
- * the router goes by positions instead. That is without the Navigation API,
- * and where the list names a key twice: WebKit lists a document that loads
- * again at its own address twice, though the history keeps one entry, and
- * counts the indices after it one too high.
+ * the router goes by positions instead (see `listOf`).
  */
-function stepsTo(key: string): number | null | undefined {
-  const api = browser();
-  if (!api) return null;
-  const all = api.entries();
-  if (new Set(all.map((listed) => listed.key)).size < all.length) return null;
-  const at = all.find((listed) => listed.key === key);
-  return at && at.index - api.now.index;
+function stepsTo(s: Session, key: string): number | null | undefined {
+  const list = listOf(s);
+  if (!list) return null;
+  const at = list.all.find((listed) => listed.key === key);
+  return at && at.index - list.now.index;
 }
 const entry = (): Readonly<Record<string, unknown>> =>
   history.state !== null && typeof history.state === 'object'
@@ -224,6 +259,14 @@ const positionOf = () => {
   const position = entry().position;
   return typeof position === 'number' ? position : undefined;
 };
+/**
+ * Whether the current entry has the router's state: its position, or `null`
+ * where the router does not know it.
+ */
+const ours = () => {
+  const position = entry().position;
+  return typeof position === 'number' || position === null;
+};
 const fromOf = () => {
   const from = entry().from;
   return typeof from === 'number' ? from : undefined;
@@ -247,12 +290,21 @@ const stamp = (s: Session, app: unknown) => {
   return {
     ...other,
     ...(browser() ? {} : { key: s.key }),
-    position: s.position,
+    position: s.position ?? null,
     ...(s.from === undefined ? {} : { from: s.from }),
     ...(s.opener === undefined ? {} : { opener: s.opener }),
     ...(app === undefined ? {} : { app }),
   };
 };
+/**
+ * Writes `position` and, without the Navigation API, the router's `key` into
+ * the current entry, over what else it holds.
+ */
+const mark = (position: number | undefined, key = keyOf() ?? fresh()) =>
+  history.replaceState(
+    { ...entry(), ...(browser() ? {} : { key }), position: position ?? null },
+    '',
+  );
 /**
  * Whether two values of the app are the same data: JSON-like values by
  * content (copies the browser keeps compare equal), anything else, which only
@@ -326,55 +378,132 @@ function settle(s: Session) {
   s.settled = history.length;
 }
 /**
- * Follows the entry the browser is on. One without the router's position,
- * such as another script's, gets `next`, else the position next to the
- * shown one in the direction the browser moved (see `way`); without the
- * Navigation API, one without the router's key, such as one an earlier
- * version wrote, gets a key too.
+ * Notes that entries without the router's state may lie after the shown
+ * entry (see `Session.strays`), keeping the mark of the entry that lies
+ * first.
  */
-function sync(s: Session, next = s.position + way(s)) {
-  const position = positionOf();
-  const key = keyOf();
-  s.position = position ?? next;
-  s.from = fromOf();
-  s.opener = openerOf();
-  s.key = key ?? fresh();
-  if (key === undefined || position === undefined)
-    history.replaceState(
-      {
-        ...entry(),
-        ...(browser() ? {} : { key: s.key }),
-        position: s.position,
-      },
-      '',
-    );
-  settle(s);
+function stray(s: Session) {
+  const { strays, key, position } = s;
+  if (!strays || strays.key === key) s.strays = { key, position };
+  else if (
+    strays.position === undefined ||
+    position === undefined ||
+    strays.position === position
+  )
+    s.strays = { key: '' };
+  else if (position < strays.position) s.strays = { key, position };
 }
 /**
- * Which way the browser moved from the shown entry: 1 ahead, -1 back, by the
- * browser's list of entries, whose order holds also where WebKit names an
- * entry twice. Without the Navigation API it cannot tell, and an entry the
- * router did not write repeats the shown position: going by positions then
- * falls short of an entry, which the arrival check catches, and never past
- * the end of the history, where no popstate arrives.
+ * A push from the entry with `key` and `position` dropped every entry after
+ * it: also the ones without the router's state, where they lie after it.
  */
-function way(s: Session) {
-  const api = browser();
-  if (!api) return 0;
-  const shown = api.entries().find((listed) => listed.key === s.key);
-  return shown ? Math.sign(api.now.index - shown.index) : 0;
+function drop(s: Session, key: string | undefined, position?: number) {
+  const { strays } = s;
+  if (
+    strays &&
+    (strays.key === key ||
+      (position !== undefined &&
+        strays.position !== undefined &&
+        position < strays.position))
+  )
+    s.strays = undefined;
+}
+/**
+ * The position of the entry a Back, Forward or fragment move took the
+ * browser to, where the router knows it: its own, the one the browser's list
+ * tells, or, for an entry of a fragment, the shown entry's or the next one.
+ * A fragment link adds its entry right after the shown entry and a replaced
+ * fragment keeps the entry in place; only while the shown entry is the last
+ * and no entry without the router's state may lie elsewhere can the router
+ * tell them from a Back or Forward to another script's entry. Notes where
+ * such entries may lie, and whether the entry is the last one.
+ */
+function reach(s: Session): number | undefined {
+  const grown = history.length - s.settled;
+  if (keyOf() === s.key) {
+    // The shown entry, also with its state emptied by a replaced fragment.
+    // Entries another script added after it lie ahead of the browser now;
+    // an arrival there marks them (below).
+    if (grown !== 0) s.last = false;
+    return positionOf() ?? s.position;
+  }
+  const steps = stepsTo(s, s.key);
+  let position =
+    positionOf() ??
+    (typeof steps === 'number' && s.position !== undefined
+      ? s.position - steps
+      : undefined);
+  const fragment =
+    position === undefined &&
+    !ours() &&
+    s.last &&
+    !s.strays &&
+    s.position !== undefined &&
+    (grown === 0 || grown === 1);
+  if (fragment) position = s.position! + grown;
+  // Entries another script added after the shown entry, or, where entries
+  // lay ahead of it, as many as it dropped, keeping the history's length,
+  // unless the browser went on to an entry ahead of the shown one.
+  else if (
+    grown !== 0 ||
+    !(
+      s.last ||
+      (position !== undefined &&
+        s.position !== undefined &&
+        position > s.position)
+    )
+  )
+    stray(s);
+  s.last = fragment;
+  return position;
+}
+/**
+ * Counts the entries another script added after the shown entry, which the
+ * router did not hear: the browser is on the last of them, as far on as the
+ * browser's list tells, else at least as far as the history grew, and at
+ * least one entry. Gives that entry its key and position and returns the
+ * position; the ones before it have no router state.
+ */
+function count(s: Session): number | undefined {
+  const steps = stepsTo(s, s.key);
+  const grown = history.length - s.settled;
+  const position =
+    positionOf() ??
+    (s.position === undefined
+      ? undefined
+      : typeof steps === 'number'
+        ? s.position - steps
+        : s.position + Math.max(grown, 1));
+  // Their first push dropped every entry after the shown one.
+  drop(s, s.key, s.position);
+  if (typeof steps === 'number' ? steps < -1 : !(s.last && grown === 1))
+    stray(s);
+  s.last = true;
+  if (!ours() || keyOf() === undefined) mark(position);
+  settle(s);
+  return position;
 }
 /**
  * Whether an entry the router did not write took the shown entry's place, as
  * `replaceState` or a replaced fragment does, rather than adding one: the
  * browser keeps a replaced entry's key. Without the Navigation API, a
  * replacement keeps the history's length, so the router misreads an added
- * entry that dropped exactly one entry ahead of the shown one.
+ * entry that dropped exactly as many entries ahead of the shown one.
  */
 const inPlace = (s: Session) => {
   const api = browser();
   return api ? api.now.key === s.key : history.length === s.settled;
 };
+/**
+ * The shown entry's position for an entry in its place (see `inPlace`).
+ * Without the Navigation API, where entries lay ahead, that entry may be the
+ * last of added ones: the ones before it have no router state, and its
+ * position puts it no further on than it is.
+ */
+function kept(s: Session) {
+  if (!browser() && !s.last) stray(s);
+  return s.position;
+}
 /**
  * Gives an entry in the shown entry's place (see `inPlace`) the shown
  * entry's router state and app value. Without the Navigation API, that
@@ -382,8 +511,30 @@ const inPlace = (s: Session) => {
  * the shown entry keeps its own, and no two entries share one.
  */
 function retake(s: Session) {
+  s.position = kept(s);
   if (!browser()) s.key = fresh();
   history.replaceState(stamp(s, s.state), '');
+  settle(s);
+}
+/**
+ * Follows the entry a Back, Forward or fragment move took the browser to,
+ * with its own opener (see `reach`); without the Navigation API, one without
+ * the router's key, such as one an earlier version wrote, gets a key too.
+ */
+function sync(s: Session) {
+  const key = keyOf();
+  const known = positionOf();
+  const position = reach(s);
+  s.position = position;
+  s.from = fromOf();
+  s.opener = openerOf();
+  s.key = key ?? fresh();
+  if (
+    key === undefined ||
+    !ours() ||
+    (known === undefined && position !== undefined)
+  )
+    mark(position, s.key);
   settle(s);
 }
 /**
@@ -393,22 +544,39 @@ function retake(s: Session) {
  * state and app value.
  */
 function follow(s: Session) {
-  if (here() === s.shown && positionOf() === undefined) adopt(s);
-  else sync(s, s.position + (inPlace(s) ? 0 : 1));
+  if (keyOf() !== s.key || !ours()) {
+    const adopted = here() === s.shown && !ours();
+    s.position = inPlace(s) ? (positionOf() ?? kept(s)) : count(s);
+    if (adopted) {
+      s.key = keyOf() ?? fresh();
+      history.replaceState(stamp(s, s.state), '');
+    } else {
+      if (!ours() || keyOf() === undefined) mark(s.position);
+      s.key = keyOf()!;
+      s.from = fromOf();
+      s.opener = openerOf();
+    }
+    settle(s);
+  }
   show();
 }
 
 function current(): Session {
   if (!session) {
-    // The document's entry gets the router's position and, without the
-    // Navigation API, its key.
-    const position = positionOf() ?? 0;
+    // The document's entry keeps its position; one without, or with one the
+    // router did not know, gets the first: no other entry of this document
+    // lies before it. Without the Navigation API, it gets a key too.
+    const known = positionOf();
     const key = keyOf() ?? fresh();
-    if (positionOf() === undefined || keyOf() === undefined)
+    if (known === undefined || keyOf() === undefined) {
+      const other: Record<string, unknown> = { ...entry() };
+      // Without a position, its opener's tells nothing.
+      if (known === undefined) delete other.from;
       history.replaceState(
-        { ...entry(), position, ...(browser() ? {} : { key }) },
+        { ...other, position: known ?? 0, ...(browser() ? {} : { key }) },
         '',
       );
+    }
     const shown = here();
     const state = appOf();
     session = {
@@ -416,14 +584,17 @@ function current(): Session {
       state,
       view: { address: shown, state },
       key,
-      position,
+      position: known ?? 0,
       from: fromOf(),
       opener: openerOf(),
       settled: history.length,
-      returning: false,
+      last: false,
+      listed: true,
       deciding: false,
       frames: [],
     };
+    // A list that does not match the history from the start is never used.
+    listOf(session);
     // From its first use on, the router hears every Back, Forward and
     // fragment move, also while no frame is mounted: a later frame and
     // `replaceUrl` then find the entry the browser is on.
@@ -487,19 +658,14 @@ export function replaceUrl(url: string): void {
 /**
  * An entry at the shown address: nothing to decide. It is the shown entry,
  * such as after a declined move was undone, or an entry with the shown app
- * value, such as a fragment link's entry. That one has no router state: a
- * link adds it right after the shown entry, a replaced fragment takes the
- * shown entry's place. It gets the shown entry's position or the one next to
- * it, and its opener and app value, so `close` still returns to the opener
- * and the screen keeps its value.
+ * value, such as a fragment link's entry. That one has no router state: it
+ * gets the shown entry's opener and app value, so `close` still returns to
+ * the opener and the screen keeps its value, and its position where the
+ * router knows it (see `reach`).
  */
 function adopt(s: Session) {
-  if (positionOf() !== undefined) return sync(s);
-  // The browser's list tells which way a fragment link or a Back or Forward
-  // to another script's entry went. Without the Navigation API, an entry
-  // that grew the history follows the shown one; one that kept its length
-  // repeats the shown position (see `way`).
-  s.position += browser() ? way(s) : inPlace(s) ? 0 : 1;
+  if (ours()) return sync(s);
+  s.position = reach(s);
   s.key = keyOf() ?? fresh();
   history.replaceState(stamp(s, s.state), '');
   settle(s);
@@ -508,18 +674,29 @@ function adopt(s: Session) {
 // Fragment navigations fire popstate too.
 function onPop() {
   const s = current();
-  if (s.returning) {
-    // A declined move's undo arrived: on the shown entry, or, where
-    // positions were off, on an entry the router cannot tell from it, which
-    // shows the shown entry again in place. An entry with another position
-    // is a move like any other: the undo did not arrive, or went elsewhere.
-    s.returning = false;
+  const { returning } = s;
+  if (returning) {
+    // A declined move's undo arrived: on the shown entry, or on an entry the
+    // router cannot tell from it, which shows the shown entry again in
+    // place. Positions never put entries further apart than they are: an
+    // entry short of the shown one, on the way from where the undo started,
+    // goes on from there. Any other is a move like any other: the undo went
+    // elsewhere.
+    s.returning = undefined;
     if (keyOf() === s.key) return sync(s);
     const position = positionOf();
     if (position === undefined || position === s.position) return rewrite(s);
+    const { from } = returning;
+    if (
+      from !== undefined &&
+      s.position !== undefined &&
+      Math.sign(s.position - position) === Math.sign(s.position - from) &&
+      Math.abs(s.position - position) <= Math.abs(s.position - from)
+    )
+      return toShown(s, s.position - position, from);
   }
   // A fragment link's entry is counted even while the SDK asks.
-  if (here() === s.shown && positionOf() === undefined) return adopt(s);
+  if (here() === s.shown && !ours()) return adopt(s);
   if (s.deciding) return;
   // The shown entry asks nothing whatever its value, so a copy the browser
   // hands out of a value that is not JSON-like counts too. An entry at the
@@ -563,26 +740,38 @@ async function decide(s: Session) {
 function undo(s: Session) {
   // The browser came back to it while the SDK asked.
   if (keyOf() === s.key) return;
-  const steps = stepsTo(s.key);
-  if (steps) return toShown(s, steps);
-  const target = positionOf();
-  if (steps === null && target !== undefined && target !== s.position)
-    return toShown(s, s.position - target);
+  const steps = stepsTo(s, s.key);
+  const from = positionOf();
+  if (steps) return toShown(s, steps, from);
+  if (
+    steps === null &&
+    from !== undefined &&
+    s.position !== undefined &&
+    from !== s.position
+  )
+    return toShown(s, s.position - from, from);
   rewrite(s);
 }
-/** Goes `steps` to the shown entry; `onPop` checks where the browser arrives. */
-function toShown(s: Session, steps: number) {
-  s.returning = true;
+/**
+ * Goes `steps` to the shown entry from the entry at position `from`;
+ * `onPop` checks where the browser arrives.
+ */
+function toShown(s: Session, steps: number, from: number | undefined) {
+  s.returning = { from };
   history.go(steps);
 }
 
 /**
  * Shows the shown entry again in place, on the entry the browser is on: its
- * address, app value, position and opener. That entry keeps its own key, so
- * no two entries share one, and loses its own history.
+ * address, app value and opener. That entry keeps its own key and position,
+ * so no two entries share a key and no position puts entries further apart
+ * than they are; it loses its own history. Where it has no position, the
+ * shown entry has none from now on.
  */
 function rewrite(s: Session) {
+  s.position = positionOf();
   s.key = keyOf() ?? fresh();
+  s.last = false;
   history.replaceState(stamp(s, s.state), '', own(s.shown));
   settle(s);
 }
@@ -646,22 +835,16 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
           // While a declined move is undone, the browser is still on the
           // declined entry, which keeps its state; the undo's arrival is a
           // move like any other now.
-          s.returning = false;
-          position = positionOf() ?? position;
-        } else if (keyOf() !== s.key || positionOf() === undefined) {
+          s.returning = undefined;
+          position = positionOf();
+        } else if (keyOf() !== s.key || !ours()) {
           // An entry the router did not hear another script write, or the
           // shown entry another script wrote over. One in the shown entry's
           // place gets the router's state back (see `retake`); one added
           // after it counts, keeps its own key and gets its position and,
-          // without the Navigation API, the router's key.
+          // without the Navigation API, the router's key (see `count`).
           if (inPlace(s)) retake(s);
-          else {
-            position += 1;
-            history.replaceState(
-              { ...entry(), ...(browser() ? {} : { key: fresh() }), position },
-              '',
-            );
-          }
+          else position = count(s);
         }
         const opener = s.key;
         if (options?.replace) {
@@ -669,14 +852,18 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
           s.key = keyOf() ?? fresh();
           history.replaceState(stamp(s, app), '', own(url));
         } else {
+          // The push drops every entry after the one the browser is on.
+          drop(s, keyOf(), position);
           const key = fresh();
+          const next = position === undefined ? undefined : position + 1;
           // Counted only once the browser has the entry. The shown entry
-          // stays its opener, also past another script's entry.
+          // stays its opener, also past another script's entry; an entry
+          // opened from one without a position has none either.
           history.pushState(
             {
               ...(browser() ? {} : { key }),
-              position: position + 1,
-              from,
+              position: next ?? null,
+              ...(from === undefined ? {} : { from }),
               opener,
               ...(app === undefined ? {} : { app }),
             },
@@ -684,9 +871,10 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
             own(url),
           );
           s.key = keyOf() ?? key;
-          s.position = position + 1;
+          s.position = next;
           s.from = from;
           s.opener = opener;
+          s.last = true;
         }
         settle(s);
         show();
@@ -698,12 +886,13 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
     (fallback: P) => {
       // Back to the opener, past any fragment entries of this screen and
       // other scripts' entries.
-      const { opener, from, position } = current();
-      const steps = opener === undefined ? null : stepsTo(opener);
+      const s = current();
+      const { opener, from, position } = s;
+      const steps = opener === undefined ? null : stepsTo(s, opener);
       if (steps === null) {
         // By positions, also on an entry an earlier version of the router
-        // wrote.
-        if (from !== undefined && from < position)
+        // wrote, where the router knows them.
+        if (from !== undefined && position !== undefined && from < position)
           return history.go(from - position);
       } else if (steps !== undefined && steps < 0) return history.go(steps);
       go(fallback, { replace: true });
