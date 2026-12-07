@@ -481,6 +481,7 @@ it.each([
       );
       expect(
         message(review)
+          .querySelector(':scope > h3')!
           .getAttribute('aria-describedby')!
           .split(' ')
           .map((id) => document.getElementById(id)!.textContent),

@@ -245,9 +245,10 @@ const actions = () =>
       `${b.textContent}${b.classList.contains('sp-sdk-primary') ? ' (primary)' : ''}${b.disabled ? ' [off]' : ''}`,
   );
 const button = (name: string) => screen.getByRole('button', { name });
-/** The review's explanation and hint. */
+/** The review's explanation and hint: the description of its heading. */
 const described = () =>
   review()
+    .querySelector(':scope > h3')!
     .getAttribute('aria-describedby')!
     .split(' ')
     .map((id) => document.getElementById(id)!.textContent);
@@ -272,6 +273,8 @@ it('puts the decision before the fields, with what continuing keeps from a field
   expect(review().nextElementSibling?.tagName).toBe('FIELDSET');
   expect(screen.getByRole('region', { name: CHANGED })).toBe(review());
   expect(heading.getAttribute('tabindex')).toBe('-1');
+  // The focused heading reads the explanation and hint as its description.
+  expect(described()).toEqual([CONFLICT, HINT]);
   // The person changed the note; the title only differs because the Pod's
   // changed, so continuing takes it from there: listed after the note.
   expect(differing()).toEqual([
@@ -684,6 +687,7 @@ async function shown(
   await act(async () => {});
   const section = review();
   const described = section
+    .querySelector(':scope > h3')!
     .getAttribute('aria-describedby')!
     .split(' ')
     .map((id) => document.getElementById(id)!.textContent);

@@ -487,14 +487,20 @@ export function ReviewSection<D>({
       ref={section}
       data-sempods-ui="review"
       aria-labelledby={`${id}-heading`}
-      aria-describedby={hint ? `${id}-text ${id}-hint` : `${id}-text`}
     >
-      <h3 ref={heading} id={`${id}-heading`} tabIndex={-1}>
+      {/* Describes the heading, which takes the focus of the person's own
+          step: the review's region passes no description to it. */}
+      <h3
+        ref={heading}
+        id={`${id}-heading`}
+        tabIndex={-1}
+        aria-describedby={hint ? `${id}-text ${id}-hint` : `${id}-text`}
+      >
         {title}
       </h3>
-      {/* Announced unless the focus moved to the heading, which reads it; a
-          new element, so a review that turns out not to take the focus, or
-          whose text changes later, is announced. */}
+      {/* Announced unless the focus moved to the heading, which reads it as
+          its description; a new element, so a review that turns out not to
+          take the focus, or whose text changes later, is announced. */}
       <p
         key={quiet ? 'focused' : 'alert'}
         id={`${id}-text`}
