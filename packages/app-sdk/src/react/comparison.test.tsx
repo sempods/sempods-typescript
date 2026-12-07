@@ -320,6 +320,36 @@ it('UpdateNotice shows missing, empty and structured values apart', () => {
   expect(list.textContent).not.toContain('[object Object]');
 });
 
+it('a number with more fraction digits than an older engine formats shows every digit', () => {
+  const f = fixture();
+  runtimes.push(f.runtime);
+  // Engines before ES2023 refuse more than 20 fraction digits.
+  const Native = Intl.NumberFormat;
+  vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (
+    locale?: string | string[],
+    options?: Intl.NumberFormatOptions,
+  ) {
+    if ((options?.maximumFractionDigits ?? 0) > 20)
+      throw new RangeError('maximumFractionDigits value is out of range.');
+    return new Native(locale, options);
+  } as unknown as typeof Intl.NumberFormat);
+  render(
+    <SempodsProvider runtime={f.runtime}>
+      <UpdateNotice
+        outcome={{ kind: 'unconfirmed' }}
+        current={{ tiny: 0.0000012345678901234567, large: 1234.5 }}
+      />
+    </SempodsProvider>,
+  );
+  const list = screen
+    .getByRole('region')
+    .querySelector('dl[data-sempods-ui="comparison"]')!;
+  expect(rows(list)).toEqual([
+    'tiny: 0.0000012345678901234567',
+    'large: 1,234.5',
+  ]);
+});
+
 it('a review lists a field the current version lacks as no value', async () => {
   const f = fixture();
   const session = await f.login();

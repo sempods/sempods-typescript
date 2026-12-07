@@ -6,16 +6,22 @@ import { useSdkLocale } from './locale.js';
 /**
  * A comparison must never make two different values look equal: show every
  * digit of the shortest exact form (as `String` does), with the locale's
- * separators. Exponent forms and non-finite values stay as `String` shows them.
+ * separators. Exponent forms and non-finite values stay as `String` shows them,
+ * and so does a number with more fraction digits than the engine formats (at
+ * most 20 before ES2023).
  */
 function exactNumber(value: number, locale: string): string {
   const plain = String(value);
   if (!Number.isFinite(value) || /e/i.test(plain)) return plain;
   const digits = plain.split('.')[1]?.length ?? 0;
-  return new Intl.NumberFormat(locale, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(value);
+  try {
+    return new Intl.NumberFormat(locale, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(value);
+  } catch {
+    return plain;
+  }
 }
 /** Display names for draft fields; a missing name shows the field key. */
 export type FieldLabels = { readonly [field: string]: string | undefined };
