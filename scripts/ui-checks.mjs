@@ -4759,13 +4759,29 @@ async function search({ browser, origin }) {
     await field.waitFor();
     await gateReady(page);
   };
-  /** The label of the suggestion the keyboard is on, if any. */
-  const active = () =>
-    field.evaluate((input) => {
-      const id = input.getAttribute('aria-activedescendant');
-      const option = id ? document.getElementById(id) : null;
-      return option?.querySelector('[slot="label"]')?.textContent ?? null;
-    });
+  /**
+   * The label of the suggestion the keyboard is on in `input`, if any; with
+   * `expected`, once it is that label, or what it is after 3s. React can
+   * render the active suggestion after a key press has returned, later on
+   * a loaded runner.
+   */
+  const activeIn = async (input, expected) => {
+    const read = () =>
+      input.evaluate((el) => {
+        const id = el.getAttribute('aria-activedescendant');
+        const option = id ? document.getElementById(id) : null;
+        return option?.querySelector('[slot="label"]')?.textContent ?? null;
+      });
+    let label = await read();
+    const end = Date.now() + 3000;
+    while (expected !== undefined && label !== expected && Date.now() < end) {
+      await input.page().waitForTimeout(50);
+      label = await read();
+    }
+    return label;
+  };
+  /** The same in the search field. */
+  const active = (expected) => activeIn(field, expected);
   const focused = () =>
     page.evaluate(() => document.activeElement?.getAttribute('role') ?? null);
   const log = async () =>
@@ -4823,8 +4839,8 @@ async function search({ browser, origin }) {
   /**
    * What every live region says while a search for "x" loads and `steps`
    * set its results, each once the field's status says its text, and then
-   * as the keyboard moves to the first suggestion; on `on`, a page in the
-   * browser locale of its own.
+   * as the keyboard moves to the first suggestion of the last results; on
+   * `on`, a page in the browser locale of its own.
    */
   const searchHeard = async (on, lang, steps) => {
     await on.goto(origin + `/?screen=search${lang === 'de' ? '&lang=de' : ''}`);
@@ -4845,13 +4861,8 @@ async function search({ browser, origin }) {
       );
     }
     await on.keyboard.press('ArrowDown');
-    const active = await input.evaluate((el) => {
-      const id = el.getAttribute('aria-activedescendant');
-      return id
-        ? document.getElementById(id)?.querySelector('[slot="label"]')
-            ?.textContent
-        : null;
-    });
+    const results = steps.findLast(([state]) => state)?.[0].items ?? [];
+    const active = await activeIn(input, results[0]?.label ?? null);
     // React Aria says the active option itself on Apple devices.
     const apple = await on.evaluate(() =>
       /^(Mac|iPhone|iPad)/.test(window.navigator.platform),
@@ -4868,9 +4879,9 @@ async function search({ browser, origin }) {
       await found({ items: [alice, bob] });
       await listbox.waitFor();
       await page.keyboard.press('ArrowDown');
-      const first = await active();
+      const first = await active('Alice');
       await page.keyboard.press('ArrowDown');
-      const second = await active();
+      const second = await active('Bob');
       await page.keyboard.press('Enter');
       await hidden(listbox);
       const entries = await log();
@@ -4939,12 +4950,12 @@ async function search({ browser, origin }) {
       await listbox.waitFor();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
-      const before = await active();
+      const before = await active('Bob');
       await found({ items: [carol, bob, alice] });
       await listbox.getByRole('option').nth(2).waitFor();
       const after = await active();
       await page.keyboard.press('ArrowDown');
-      const next = await active();
+      const next = await active('Alice');
       return {
         pass: before === 'Bob' && after === 'Bob' && next === 'Alice',
         before,
@@ -5375,7 +5386,7 @@ async function search({ browser, origin }) {
       await listbox.waitFor();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
-      const chosen = await active();
+      const chosen = await active('Carol');
       await page.keyboard.press('Enter');
       await hidden(listbox);
       await page.getByRole('heading', { name: 'Explorer' }).click();
