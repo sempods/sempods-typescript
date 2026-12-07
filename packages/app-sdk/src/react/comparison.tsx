@@ -378,6 +378,15 @@ function Rows({
   );
 }
 
+/** A number per editor: another editor's review gets an alert of its own. */
+const editorKeys = new WeakMap<object, number>();
+let editorCount = 0;
+function editorKey(editor: object): number {
+  let key = editorKeys.get(editor);
+  if (key === undefined) editorKeys.set(editor, (key = ++editorCount));
+  return key;
+}
+
 /**
  * `ResourceEditor`'s review: a heading that names the decision, what the
  * comparison shows, the fields that differ (the full comparison on demand)
@@ -468,13 +477,14 @@ export function ReviewSection<D>({
   // Continuing or taking the pod's version changes something.
   const choice = observed || review.kind !== 'unconfirmed' ? differs : read;
   const hint = choice && m.continueHint;
-  // The text the heading read as its description when it took the focus.
-  // A change of it (a check, typing) or another editor is announced.
+  // The text the heading read as its description when it took the focus,
+  // until it first changes: from then on every text (a check, typing, the
+  // first text again) and another editor is announced.
   const [heard, setHeard] = useState<{
     readonly editor: object;
     readonly text: string;
   } | null>(null);
-  if (heard && heard.editor !== editor) setHeard(null);
+  if (heard && (heard.editor !== editor || heard.text !== text)) setHeard(null);
   // Hidden (`<Activity>`), the heading lost the focus it read the text with:
   // shown again, the review is announced.
   useEffect(() => {
@@ -515,10 +525,10 @@ export function ReviewSection<D>({
         {title}
       </h3>
       {/* Announced unless the heading read it; a new element, so a review
-          that its heading does not read after all, or whose text changes
-          later, is announced. */}
+          that its heading does not read after all, whose text changes later,
+          or of another editor, is announced. */}
       <p
-        key={quiet ? 'focused' : 'alert'}
+        key={quiet ? 'focused' : `alert-${editorKey(editor)}`}
         id={`${id}-text`}
         role={quiet ? undefined : 'alert'}
       >

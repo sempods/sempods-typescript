@@ -480,8 +480,9 @@ function ownKey(
 
 /**
  * Focuses the first control in `roots` that Tab reaches, skipping hidden and
- * inert ones and any whose focus the engine refuses (not rendered); false if
- * none took it.
+ * inert ones, an explicit negative `tabindex` and any whose focus the engine
+ * refuses (not rendered); false if none took it. An editing host reports
+ * tabIndex -1 without the attribute, yet Tab reaches it.
  */
 function focusFirst(...roots: readonly (HTMLElement | null)[]): boolean {
   for (const root of roots) {
@@ -490,7 +491,7 @@ function focusFirst(...roots: readonly (HTMLElement | null)[]): boolean {
     );
     for (const control of controls ?? []) {
       if (
-        control.tabIndex < 0 ||
+        (control.hasAttribute('tabindex') && control.tabIndex < 0) ||
         control.matches(':disabled') ||
         (control instanceof HTMLInputElement && control.type === 'hidden') ||
         control.closest('[hidden], [inert]')

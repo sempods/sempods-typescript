@@ -552,6 +552,16 @@ it("announces what checking an own review's current version finds", async () => 
     ),
   );
   expect(document.activeElement).toBe(check);
+  // The other client changes the note again: the first text is back, and
+  // announced too.
+  other({ note: 'Their note' });
+  fireEvent.click(check);
+  await waitFor(() =>
+    expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+      CONFLICT,
+    ),
+  );
+  expect(document.activeElement).toBe(check);
 });
 
 it('says the fields match a newer version only while they do', async () => {
@@ -596,20 +606,17 @@ it("the pod's version moves the focus past hidden, inert and unfocusable control
   await waitFor(() => expect(document.activeElement).toBe(t.field('Title')));
 });
 
-it("the pod's version tries an editable region first, whatever its contenteditable value", async () => {
-  // jsdom focuses no editable region and gives it tabIndex -1, where
-  // browsers give 0: what counts is that it is tried.
+it("the pod's version tries an editable region first, unless its tabindex is negative", async () => {
+  // As in browsers, an editing host without tabindex reports tabIndex -1,
+  // yet Tab reaches it. jsdom focuses none: what counts is that it is tried.
   const tried: string[] = [];
-  const editable = (value: string) => (
+  const editable = (value: string, tabIndex?: number) => (
     <div
+      tabIndex={tabIndex}
       ref={(div) => {
         if (!div) return;
         div.setAttribute('contenteditable', value);
-        Object.defineProperty(div, 'tabIndex', {
-          configurable: true,
-          value: value === 'false' ? -1 : 0,
-        });
-        div.focus = () => void tried.push(value);
+        div.focus = () => void tried.push(`${value}${tabIndex ?? ''}`);
       }}
     />
   );
@@ -617,11 +624,17 @@ it("the pod's version tries an editable region first, whatever its contenteditab
     before: (
       <>
         {editable('false')}
+        {editable('true', -1)}
         {editable('')}
         {editable('plaintext-only')}
       </>
     ),
   });
+  expect(
+    [...document.querySelectorAll<HTMLElement>('[contenteditable]')].map(
+      (div) => div.tabIndex,
+    ),
+  ).toEqual([-1, -1, -1, -1]);
   fireEvent.click(button('Use the pod’s version'));
   await waitFor(() => expect(document.activeElement).toBe(t.field('Title')));
   expect(tried).toEqual(['', 'plaintext-only']);
@@ -1083,9 +1096,14 @@ it("another editor's review is announced, also with the same explanation", async
   // Another row's editor, whose review reads the same.
   mounted.rerender(ui(stub(cases.changed!)));
   await act(async () => {});
-  expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
-    CONFLICT,
-  );
+  const shown = within(review() as HTMLElement).getByRole('alert');
+  expect(shown.textContent).toBe(CONFLICT);
+  // From one announced review to another's: a new alert, said again.
+  mounted.rerender(ui(stub(cases.changed!)));
+  await act(async () => {});
+  const next = within(review() as HTMLElement).getByRole('alert');
+  expect(next.textContent).toBe(CONFLICT);
+  expect(next).not.toBe(shown);
 });
 
 it('a Continue that replaces the focus on the review still ends the step', async () => {
