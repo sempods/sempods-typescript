@@ -51,6 +51,7 @@ const taskFields = fields(
 type Task = { readonly title: string; readonly note?: string | undefined };
 
 const runtimes: BrowserRuntime[] = [];
+const hosts: Element[] = [];
 beforeEach(async () => {
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal(
@@ -61,6 +62,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   runtimes.splice(0).forEach((r) => r.dispose());
+  hosts.splice(0).forEach((host) => host.remove());
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -75,6 +77,7 @@ async function setup({
   framed = false,
   afterWrite,
   before,
+  shadow = false,
 }: {
   /** A copy of the `fields()` definition: continuing keeps the whole draft. */
   readonly copy?: boolean;
@@ -83,6 +86,8 @@ async function setup({
   readonly afterWrite?: (pod: { title: string; version: number }) => void;
   /** Controls before the fields. */
   readonly before?: ReactNode;
+  /** Mounted inside a shadow root. */
+  readonly shadow?: boolean;
 } = {}) {
   const f = fixture();
   const session = await f.login();
@@ -164,6 +169,16 @@ async function setup({
       <Activity mode={visible ? 'visible' : 'hidden'}>{children}</Activity>
     );
   }
+  let mount: HTMLElement | undefined;
+  let focusRoot: DocumentOrShadowRoot = document;
+  if (shadow) {
+    const host = document.body.appendChild(document.createElement('div'));
+    hosts.push(host);
+    const root = host.attachShadow({ mode: 'open' });
+    mount = root.appendChild(document.createElement('div'));
+    focusRoot = root;
+  }
+  const view = mount ? within(mount) : screen;
   render(
     <SempodsProvider runtime={session.runtime}>
       <TargetScreen>
@@ -174,18 +189,22 @@ async function setup({
         </div>
       </TargetScreen>
     </SempodsProvider>,
+    mount ? { container: mount } : {},
   );
   await waitFor(() => expect(api.selection).toBeDefined());
   await act(async () => {
     await api.selection.select('urn:one');
   });
-  await screen.findByLabelText('Title');
+  await view.findByLabelText('Title');
   return {
     pod,
     writes,
     api,
+    view,
+    /** The focused element in the editor's own document or shadow root. */
+    active: () => focusRoot.activeElement,
     field: (name: 'Title' | 'Note') =>
-      screen.getByLabelText(name) as HTMLInputElement,
+      view.getByLabelText(name) as HTMLInputElement,
     /** A second writer changes the task on the Pod. */
     other: (change: { readonly title?: string; readonly note?: string }) => {
       Object.assign(pod, change);
@@ -397,6 +416,19 @@ it('an own review hidden before it showed takes no focus when shown again', asyn
   );
 });
 
+it('an own review shown again after its heading had the focus is announced', async () => {
+  const t = await conflict();
+  expect(within(review() as HTMLElement).queryByRole('alert')).toBeNull();
+  t.field('Note').focus();
+  act(() => t.api.show(false));
+  act(() => t.api.show(true));
+  await act(async () => {});
+  expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+    CONFLICT,
+  );
+  expect(document.activeElement).not.toBe(t.heading);
+});
+
 it('a review that the read after a stored write opens is announced and takes no focus', async () => {
   // Another client renames the task right after this save is stored.
   const t = await setup({
@@ -503,6 +535,24 @@ it("the pod's version moves the focus past hidden, inert and unfocusable control
   });
   fireEvent.click(button('Use the pod’s version'));
   await waitFor(() => expect(document.activeElement).toBe(t.field('Title')));
+});
+
+it("in a shadow root the heading takes the focus quietly and the pod's version focuses the first field", async () => {
+  const t = await setup({ shadow: true });
+  fireEvent.change(t.field('Note'), { target: { value: 'Mine' } });
+  t.other({ title: 'Theirs', note: 'Their note' });
+  fireEvent.click(t.view.getByRole('button', { name: 'Save' }));
+  const heading = await t.view.findByRole('heading', { name: CHANGED });
+  await waitFor(() => expect(t.active()).toBe(heading));
+  await act(async () => {});
+  const shown = heading.closest<HTMLElement>('[data-sempods-ui="review"]')!;
+  expect(within(shown).queryByRole('alert')).toBeNull();
+  fireEvent.click(
+    t.view.getByRole('button', { name: 'Use the pod’s version' }),
+  );
+  await waitFor(() => expect(t.active()).toBe(t.field('Title')));
+  await act(async () => {});
+  expect(t.active()).toBe(t.field('Title'));
 });
 
 it('a second conflict after continuing takes the focus again', async () => {

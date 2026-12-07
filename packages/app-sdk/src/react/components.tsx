@@ -496,10 +496,19 @@ function focusFirst(...roots: readonly (HTMLElement | null)[]): boolean {
       )
         continue;
       control.focus();
-      if (control.ownerDocument.activeElement === control) return true;
+      if (hasFocus(control)) return true;
     }
   }
   return false;
+}
+
+/**
+ * Whether `element` has the focus in its own document or shadow root (a
+ * document reports the shadow host instead).
+ */
+function hasFocus(element: Element): boolean {
+  const root = element.getRootNode() as Partial<DocumentOrShadowRoot>;
+  return root.activeElement === element;
 }
 
 /** Default save/delete/review UI; children supply only domain fields.
@@ -621,7 +630,7 @@ export function ResourceEditor<D, U = D>({
   // announcement. A review that a read opens, or one that shows again
   // (a reopened draft, another editor), takes nothing. One whose heading
   // does not take the focus after all (a save that ends `saved`, a hidden
-  // screen) is announced.
+  // screen), or that a reveal shows again, is announced.
   const [opened, setOpened] = useState<{
     readonly editor: Editor<D, U>;
     readonly own: boolean;
@@ -678,7 +687,8 @@ export function ResourceEditor<D, U = D>({
       );
     // A reveal, or another editor, shows what it kept, as on a first render:
     // it takes no focus and scrolls nothing. A review whose heading was to
-    // take the focus is announced instead.
+    // take the focus is announced instead, and so is one shown again, even
+    // if its heading had the focus before.
     if (
       revealed ||
       before.editor !== editor ||
@@ -687,6 +697,7 @@ export function ResourceEditor<D, U = D>({
       !root
     ) {
       if (step?.to === 'review') announce(step.editor);
+      if (revealed && editor) announce(editor);
       return;
     }
     const still = root.ownerDocument.defaultView?.matchMedia?.(
@@ -709,8 +720,7 @@ export function ResourceEditor<D, U = D>({
       if (step.to === 'review') {
         const heading = reviewHeading.current;
         heading?.focus({ preventScroll: true });
-        if (heading && root.ownerDocument.activeElement === heading)
-          scroll(heading, 'start');
+        if (heading && hasFocus(heading)) scroll(heading, 'start');
         else announce(step.editor);
       } else if (step.to === 'shown') {
         // Before the step's outcome notice: the review is the newer message.
