@@ -25,6 +25,7 @@ import { shownData, type LoadState } from '../authoring/load.js';
 import { knownContexts } from './access-presentation.js';
 import { SdkStyles } from './styles.js';
 import { ConfirmDialog } from './confirm.js';
+import { hasFocus } from './focus.js';
 import { startCount, succeeded } from '../authoring/changes.js';
 import { editorTarget } from '../authoring/editor.js';
 import {
@@ -502,15 +503,6 @@ function focusFirst(...roots: readonly (HTMLElement | null)[]): boolean {
   return false;
 }
 
-/**
- * Whether `element` has the focus in its own document or shadow root (a
- * document reports the shadow host instead).
- */
-function hasFocus(element: Element): boolean {
-  const root = element.getRootNode() as Partial<DocumentOrShadowRoot>;
-  return root.activeElement === element;
-}
-
 /** Default save/delete/review UI; children supply only domain fields.
  * Delete asks first in a modal dialog, like the leave confirmation: only its
  * Delete sends one conditional DELETE of the version shown. Any later editor state (an edit, a read, another
@@ -522,8 +514,9 @@ function hasFocus(element: Element): boolean {
  * all fields on demand, then Check current version, Use the pod's version
  * and Continue with my changes, which stay in view while the review is.
  * After the person's own Save or Delete its heading scrolls to the top and
- * takes the focus; a review that a read opens is announced instead and takes
- * none. Continue moves the focus to Save, Use the pod's version to the first
+ * takes the focus, reading the explanation; any other review, also one whose
+ * heading did not take the focus, is announced instead and takes none.
+ * Continue moves the focus to Save, Use the pod's version to the first
  * field.
  * Success feedback retires with any later editor state and, for an editor from
  * `useResourceEditor`, when another write on the same target starts.
@@ -622,24 +615,12 @@ export function ResourceEditor<D, U = D>({
   const problemAlert = useRef<HTMLParagraphElement>(null);
   const reviewSection = useRef<HTMLElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
-  // The editor whose own save or delete is in flight: a review that opens
-  // meanwhile is the person's own.
+  // The editor whose own save or delete is in flight, and then until the
+  // review it opened tried to take the focus: such a review waits for its
+  // heading, unannounced. Any other review, and one whose heading did not
+  // take the focus after all, is announced (see ReviewSection).
   const [acting, setActing] = useState<Editor<D, U> | null>(null);
-  // The open review, and whether the person's own save or delete opened it:
-  // then its heading takes the focus once and its text is no second
-  // announcement. A review that a read opens, or one that shows again
-  // (a reopened draft, another editor), takes nothing. One whose heading
-  // does not take the focus after all (a save that ends `saved`, a hidden
-  // screen), or that a reveal shows again, is announced.
-  const [opened, setOpened] = useState<{
-    readonly editor: Editor<D, U>;
-    readonly own: boolean;
-  } | null>(null);
   const reviewing = !!editor?.state.review;
-  if (editor && reviewing && opened?.editor !== editor)
-    setOpened({ editor, own: acting === editor });
-  else if (!reviewing && opened) setOpened(null);
-  const own = opened?.own ?? false;
   // Where the person's own step moves the focus, once, after the render
   // that shows its target, if that editor is still the one shown; `shown`
   // brings a review it opened without the focus into a host frame's view.
@@ -681,14 +662,11 @@ export function ResourceEditor<D, U = D>({
     disconnected.current = false;
     const root = section.current;
     const step = focusing !== before.focusing ? focusing : null;
-    const announce = (of: Editor<D, U>) =>
-      setOpened((o) =>
-        o?.editor === of && o.own ? { editor: of, own: false } : o,
-      );
+    // Its review stops waiting for the heading, which took the focus or not.
+    const ended = (of: Editor<D, U>) => setActing((a) => (a === of ? null : a));
     // A reveal, or another editor, shows what it kept, as on a first render:
     // it takes no focus and scrolls nothing. A review whose heading was to
-    // take the focus is announced instead, and so is one shown again, even
-    // if its heading had the focus before.
+    // take the focus is announced instead.
     if (
       revealed ||
       before.editor !== editor ||
@@ -696,8 +674,7 @@ export function ResourceEditor<D, U = D>({
       !ready ||
       !root
     ) {
-      if (step?.to === 'review') announce(step.editor);
-      if (revealed && editor) announce(editor);
+      if (step?.to === 'review') ended(step.editor);
       return;
     }
     const still = root.ownerDocument.defaultView?.matchMedia?.(
@@ -720,8 +697,8 @@ export function ResourceEditor<D, U = D>({
       if (step.to === 'review') {
         const heading = reviewHeading.current;
         heading?.focus({ preventScroll: true });
-        if (heading && hasFocus(heading)) scroll(heading, 'start');
-        else announce(step.editor);
+        if (hasFocus(heading)) scroll(heading, 'start');
+        ended(step.editor);
       } else if (step.to === 'shown') {
         // Before the step's outcome notice: the review is the newer message.
         if (framed) scroll(reviewSection.current, 'nearest');
@@ -736,7 +713,7 @@ export function ResourceEditor<D, U = D>({
     scroll(
       outcomes !== before.outcomes
         ? root.querySelector(':scope > [data-sempods-ui="notice"]')
-        : reviewKind && reviewKind !== before.reviewKind && !own
+        : reviewKind && reviewKind !== before.reviewKind && acting !== editor
           ? reviewSection.current
           : problemKind && problemKind !== before.problemKind
             ? problemAlert.current
@@ -751,7 +728,7 @@ export function ResourceEditor<D, U = D>({
     problemKind,
     reviewKind,
     focusing,
-    own,
+    acting,
   ]);
   // In a host frame the review's actions stick above the editor's own
   // actions, which wrap to more rows when they do not fit: their height.
@@ -780,19 +757,15 @@ export function ResourceEditor<D, U = D>({
       start = view ? startCount(view) : 0;
       result = await pending;
     } finally {
-      // Also when the command throws. Another editor may be shown, and
-      // acting, by now: only this editor's state changes.
-      setActing((a) => (a === editor ? null : a));
-      // A review that opened meanwhile without being the outcome (a read
-      // after the write found a newer version) takes no focus: announced.
+      // Unless the review is the outcome, whose heading is to take the
+      // focus, the step ends, also when the command throws: a review that
+      // opened meanwhile (a read after the write found a newer version) is
+      // announced. Another editor may be shown, and acting, by now.
       if (result?.kind !== 'review')
-        setOpened((o) =>
-          o?.editor === editor && o.own ? { editor, own: false } : o,
-        );
+        setActing((a) => (a === editor ? null : a));
     }
     if (result.kind === 'review') {
       // The person's own decision: its heading takes the focus.
-      setOpened((o) => (!o || o.editor === editor ? { editor, own: true } : o));
       setFocusing({ to: 'review', editor });
     } else {
       setOutcomes((n) => n + 1);
@@ -866,7 +839,8 @@ export function ResourceEditor<D, U = D>({
         <ReviewSection
           state={state}
           review={state.review}
-          own={own}
+          editor={editor}
+          waiting={acting === editor}
           section={reviewSection}
           heading={reviewHeading}
           labels={labels as FieldLabels | undefined}

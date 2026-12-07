@@ -419,6 +419,34 @@ it('an own review hidden before it showed takes no focus when shown again', asyn
   );
 });
 
+it("an own review's explanation is no alert before its heading took the focus", async () => {
+  const t = await setup();
+  // Every alert the page gets, also one replaced in a later render.
+  const alerts: string[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const record of records)
+      for (const node of record.addedNodes)
+        if (node instanceof Element)
+          for (const alert of [
+            ...(node.matches('[role="alert"]') ? [node] : []),
+            ...node.querySelectorAll('[role="alert"]'),
+          ])
+            alerts.push(alert.textContent ?? '');
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  try {
+    fireEvent.change(t.field('Note'), { target: { value: 'Mine' } });
+    t.other({ title: 'Theirs', note: 'Their note' });
+    fireEvent.click(button('Save'));
+    const heading = await screen.findByRole('heading', { name: CHANGED });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    await act(async () => {});
+  } finally {
+    observer.disconnect();
+  }
+  expect(alerts).toEqual([]);
+});
+
 it('an own review shown again after its heading had the focus is announced', async () => {
   const t = await conflict();
   expect(within(review() as HTMLElement).queryByRole('alert')).toBeNull();
@@ -968,6 +996,37 @@ it("a late review of an editor no longer shown leaves the shown one's own review
   });
   expect(document.activeElement).toBe(heading);
   expect(within(review() as HTMLElement).queryByRole('alert')).toBeNull();
+});
+
+it("another editor's review is announced, also with the same explanation", async () => {
+  const f = fixture();
+  runtimes.push(f.runtime);
+  const ready = stub(cases.changed!);
+  const own: Editor<Task, Task> = {
+    ...ready,
+    state: { ...ready.state, phase: 'ready', canSave: true, review: null },
+    save: vi.fn(async () => {
+      Object.assign(own, { state: ready.state });
+      return { kind: 'review' } as const;
+    }),
+  };
+  const ui = (editor: Editor<Task, Task>) => (
+    <SempodsProvider runtime={f.runtime}>
+      <ResourceEditor editor={editor}>{() => null}</ResourceEditor>
+    </SempodsProvider>
+  );
+  const mounted = render(ui(own));
+  await act(async () => {});
+  fireEvent.click(button('Save'));
+  const heading = await screen.findByRole('heading', { name: CHANGED });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  expect(within(review() as HTMLElement).queryByRole('alert')).toBeNull();
+  // Another row's editor, whose review reads the same.
+  mounted.rerender(ui(stub(cases.changed!)));
+  await act(async () => {});
+  expect(within(review() as HTMLElement).getByRole('alert').textContent).toBe(
+    CONFLICT,
+  );
 });
 
 it('a command that throws ends the step: a later review is announced', async () => {

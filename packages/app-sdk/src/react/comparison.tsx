@@ -1,5 +1,6 @@
-import { useId, useState, type RefObject } from 'react';
+import { useEffect, useId, useState, type RefObject } from 'react';
 import type { EditState, Review, TextVariant } from '@sempods/client-sdk/edit';
+import { hasFocus } from './focus.js';
 import { useSdkLocale } from './locale.js';
 
 /**
@@ -377,11 +378,16 @@ function Rows({
  * and the recovery actions, Continue last. The rows are fixed per compared
  * version; their values follow the draft. Nothing here writes: Continue,
  * the pod's version and checking again are the editor's own commands.
+ *
+ * Its explanation is an alert unless the heading read it: only the text the
+ * heading had when it took the focus stays quiet, and only while that editor
+ * is shown and the review stays visible.
  */
 export function ReviewSection<D>({
   state,
   review,
-  own,
+  editor,
+  waiting,
   section,
   heading,
   labels,
@@ -393,11 +399,13 @@ export function ReviewSection<D>({
   readonly state: EditState<D>;
   /** The state's review. */
   readonly review: Review<D>;
+  /** The editor shown: another one's review is announced. */
+  readonly editor: object;
   /**
-   * The person's own save or delete opened it and its heading takes the
-   * focus: the text is no second announcement.
+   * The person's own save or delete is still to move the focus to the
+   * heading: nothing is announced before it tried.
    */
-  readonly own: boolean;
+  readonly waiting: boolean;
   readonly section: RefObject<HTMLElement | null>;
   readonly heading: RefObject<HTMLHeadingElement | null>;
   readonly labels: FieldLabels | undefined;
@@ -454,18 +462,19 @@ export function ReviewSection<D>({
   // Continuing or taking the pod's version changes something.
   const choice = observed || review.kind !== 'unconfirmed' ? differs : read;
   const hint = choice && m.continueHint;
-  // The focused heading read the text it opened with; once the text changes
-  // (a check, typing), it is an alert, so the change is announced.
-  const [spoken, setSpoken] = useState<{
+  // The text the heading read as its description when it took the focus.
+  // A change of it (a check, typing) or another editor is announced.
+  const [heard, setHeard] = useState<{
+    readonly editor: object;
     readonly text: string;
-    readonly changed: boolean;
   } | null>(null);
-  if (!own) {
-    if (spoken) setSpoken(null);
-  } else if (!spoken) setSpoken({ text, changed: false });
-  else if (!spoken.changed && spoken.text !== text)
-    setSpoken({ text: spoken.text, changed: true });
-  const quiet = own && !spoken?.changed && (!spoken || spoken.text === text);
+  if (heard && heard.editor !== editor) setHeard(null);
+  // Hidden (`<Activity>`), the heading lost the focus it read the text with:
+  // shown again, the review is announced.
+  useEffect(() => {
+    if (!hasFocus(heading.current)) setHeard(null);
+  }, [heading]);
+  const quiet = waiting || (heard?.editor === editor && heard.text === text);
   const whole = read && (!isRecord(state.draft) || !isRecord(current));
   const rows = (keys: readonly (string | null)[], caption?: string) =>
     whole ? (
@@ -495,12 +504,13 @@ export function ReviewSection<D>({
         id={`${id}-heading`}
         tabIndex={-1}
         aria-describedby={hint ? `${id}-text ${id}-hint` : `${id}-text`}
+        onFocus={() => setHeard({ editor, text })}
       >
         {title}
       </h3>
-      {/* Announced unless the focus moved to the heading, which reads it as
-          its description; a new element, so a review that turns out not to
-          take the focus, or whose text changes later, is announced. */}
+      {/* Announced unless the heading read it; a new element, so a review
+          that its heading does not read after all, or whose text changes
+          later, is announced. */}
       <p
         key={quiet ? 'focused' : 'alert'}
         id={`${id}-text`}

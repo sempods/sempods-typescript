@@ -583,13 +583,14 @@ supplies save, delete, discard and comparison controls around your inputs.
   30rem high they scroll with it, unless they fit in one row. Save stays
   disabled until Continue.
 - After the person's own Save or Delete opens the review, its heading scrolls
-  to the top and takes the focus, and the explanation is not announced again.
-  Any other review is announced as an alert and takes no focus: one that a
-  read opens (`refresh()`, or the read after a stored save), one that opened
-  while the editor was hidden or another editor was shown, and one shown
-  again with a hidden or remounted editor. When the explanation of a review
-  with the focus changes later (what **Check current version** found), the
-  change is announced. Continue moves the focus to Save, or to the first
+  to the top and takes the focus; it reads the explanation as its
+  description, which is not announced again. Any other review is announced
+  as an alert and takes no focus: one that a read opens (`refresh()`, or the
+  read after a stored save), one that opened while the editor was hidden or
+  another editor was shown, one whose heading could not take the focus, and
+  one shown again with another, a hidden or a remounted editor. When the
+  explanation the heading read changes later (what **Check current version**
+  found), the change is announced. Continue moves the focus to Save, or to the first
   field when nothing is left to save; **Use the pod's version** moves it to
   the first field, and **Check current version** keeps it.
 - In place (for example in a row) pass `onClose={() => select(null)}`: it shows
