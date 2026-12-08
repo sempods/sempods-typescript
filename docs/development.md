@@ -300,7 +300,62 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     check run again with the Navigation API hidden, which every gate engine
     has, so the router's own entry keys are checked too; without it, a
     fragment link's entry has no position, so the fragment checks run with it
-    only;
+    only. These checks and the router's
+    [unit tests](../packages/app-ui/src/router/nav.test.tsx) cover its rules
+    for history entries, which the
+    [app-ui README](../packages/app-ui/README.md#limits) shortens to what an
+    app author can expect:
+    - Keys: the router tells history entries apart by the Navigation API's
+      entry key, also entries other code writes with `pushState` and
+      replaced fragments. A browser without the Navigation API, such as an
+      older Safari or Firefox, gets a key the router keeps in
+      `history.state`.
+    - The browser's list of entries: the router trusts it only while it
+      matches the history, with each key once, no more entries than
+      `history.length` and the current entry at its index. After a document
+      loads again at its own address, WebKit names a key twice and Firefox
+      keeps listing the replaced entry; from the first mismatch, checked also
+      when the router starts, the router goes by positions until the document
+      loads again. Where Firefox then names no current entry, the router keeps
+      a key of its own in that entry's `history.state`, so staying after Back
+      may show the shown entry again in place under a new key.
+    - Positions: the router writes one only where it knows it. That is on
+      its own entries; on a fragment link's entry, which the browser
+      announces by the Navigation API's `navigate` event, also where Firefox
+      names no current entry; and, no further on than it is, on another
+      script's entry added after the shown entry. The entries the app opens
+      from an entry without a position get none either. Another script's
+      entry that Back or Forward reaches gets no position, and an entry
+      without the router's state that the document loads on gets the first
+      one only where the document began there: after a reload or a return to
+      it, the entries before it are the document's too.
+    - Fragment links without the Navigation API: the router cannot tell a
+      fragment link's entry from another script's entry at the shown address
+      that Back or Forward reaches, so it gives neither a position; `close`
+      from there shows its fallback, and staying after Back past it shows the
+      shown entry again in place.
+    - A string or an array as `history.state`: an entry whose state another
+      script set to one keeps it, also when the document loads on it. The
+      router writes nothing there unless the app replaces that entry (`go`
+      with `replace`, and `close` showing its fallback). Such an entry holds
+      no app value either: Back or Forward to it at the shown address asks
+      like a move to another value, and once the router shows it, also after
+      `replaceUrl`, `nav.state` is `undefined`; where staying shows the shown
+      entry again in place on it, `nav.state` keeps the shown value until the
+      document loads again.
+    - The history's length without the Navigation API: the router reads an
+      entry that keeps the history's length as taking the shown entry's
+      place, also another script's entry that dropped exactly one entry
+      ahead, and counts an entry another script copies with the router's
+      state as the same entry; a script that empties the router's state on an
+      entry the app has left can still mislead that count.
+    - Staying and `close`: where staying after Back or Forward lands short of
+      the shown entry, the router goes on to it; where neither key nor
+      position leads back, it shows the shown entry again in place, which
+      costs that entry its own history; on an entry with another position it
+      asks again. Where `close` finds neither the opener's key nor its
+      position, it shows the fallback in place; where it lands elsewhere, it
+      shows that entry;
   - views as links (#342, #343): `nav.link` marks the link to the shown view
     with `aria-current="page"` after a click and Back, a task's screen over a
     view marks neither view's link, and the current ghost link keeps the
