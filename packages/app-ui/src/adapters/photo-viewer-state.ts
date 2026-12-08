@@ -79,20 +79,25 @@ export class PhotoViewerState {
   readonly #listeners = new Set<() => void>();
   /** Moves the viewer asked for that the app has not answered yet. */
   #pending: number[] = [];
-  /** The strip's ease to a neighbour, then the move itself. */
+  /** The app's `index` at the last `sync`. */
+  #appIndex: number;
+  /** The shown photo's address: its view and a gesture belong to it. */
+  #shownSrc: string | undefined;
+  /** The strip's ease to a neighbour: its position and its address. */
   #settle: {
     readonly timer: ReturnType<typeof setTimeout>;
-    readonly done: () => void;
+    readonly target: number;
+    readonly src: string | undefined;
   } | null = null;
   readonly #pointers = new Map<number, Point>();
   #gesture: Gesture | null = null;
   #lastTap: { readonly time: number; readonly point: Point } | null = null;
   #gestureScale = 1;
-  /** The photo the view belongs to, by its address. */
-  #viewSrc: string | undefined;
 
   constructor(index: number, host: ViewerHost) {
     this.host = host;
+    this.#appIndex = index;
+    this.#shownSrc = host.src(index);
     this.#snapshot = {
       index,
       view: null,
@@ -112,18 +117,60 @@ export class PhotoViewerState {
 
   #set(next: Partial<ViewerSnapshot>) {
     this.#snapshot = { ...this.#snapshot, ...next };
-    if (next.view) this.#viewSrc = this.host.src(this.#snapshot.index);
+    if (next.index !== undefined) this.#shownSrc = this.host.src(next.index);
     for (const listener of this.#listeners) listener();
   }
 
   /**
-   * The app's photos may have changed: a view kept for another photo at the
-   * shown position goes, so the new one shows whole.
+   * Brings the viewer in line with the app's photos (the host) and `index`,
+   * on every render. What is under way belongs to a photo by its address:
+   * the view and a gesture to the shown one, the strip's ease to the
+   * neighbour it moves to.
    */
-  photosChanged() {
-    const { view, index } = this.#snapshot;
-    if (view && this.host.src(index) !== this.#viewSrc)
-      this.#set({ view: null, ease: null });
+  sync(index: number) {
+    if (this.host.src(this.#snapshot.index) !== this.#shownSrc) {
+      // The app's photos changed under the shown one: the viewer shows what
+      // the app's index names now. Its moves still unanswered named the old
+      // positions.
+      this.#pending = [];
+      this.#appIndex = index;
+      return this.#show(index, this.host.src(index) === this.#shownSrc);
+    }
+    const settle = this.#settle;
+    if (settle && this.host.src(settle.target) !== settle.src) {
+      // The neighbour the strip eases to moved or is gone.
+      this.#cancelStrip();
+      this.#set({ offset: 0, ease: 'strip' });
+    }
+    if (index === this.#appIndex) return;
+    this.#appIndex = index;
+    // An answer to a move of the viewer's, or a move of the app's own.
+    const at = this.#pending.indexOf(index);
+    if (at >= 0) {
+      this.#pending.splice(0, at + 1);
+      return;
+    }
+    this.#pending = [];
+    if (index !== this.#snapshot.index) this.#show(index, false);
+  }
+
+  /**
+   * Shows the app's photo at `index`. A move of the viewer's still easing
+   * is neither shown nor asked for; the view and a gesture stay only with
+   * the same photo.
+   */
+  #show(index: number, same: boolean) {
+    this.#cancelStrip();
+    if (!same) {
+      this.#gesture = null;
+      this.#lastTap = null;
+    }
+    this.#set({
+      index,
+      view: same ? this.#snapshot.view : null,
+      offset: 0,
+      ease: null,
+    });
   }
 
   /** A photo's own size, once it has loaded. */
@@ -168,24 +215,6 @@ export class PhotoViewerState {
     this.#set({ sizes: new Map(this.#snapshot.sizes).set(src, size) });
   }
 
-  /**
-   * The app's `index`: an answer to a move of the viewer's, or a move of its
-   * own.
-   */
-  follow(index: number) {
-    const at = this.#pending.indexOf(index);
-    if (at >= 0) {
-      this.#pending.splice(0, at + 1);
-      return;
-    }
-    this.#pending = [];
-    if (index === this.#snapshot.index) return;
-    // The app's move supersedes one of the viewer's that is still easing:
-    // that one is neither shown nor asked for.
-    this.#cancelStrip();
-    this.#set({ index, view: null, offset: 0, ease: null });
-  }
-
   #cancelStrip() {
     const settle = this.#settle;
     if (settle) clearTimeout(settle.timer);
@@ -195,7 +224,14 @@ export class PhotoViewerState {
 
   /** Ends a running ease of the strip at once. */
   finishStrip() {
-    this.#cancelStrip()?.done();
+    const settle = this.#cancelStrip();
+    if (settle) this.#arrive(settle.target);
+  }
+
+  #arrive(target: number) {
+    this.#set({ index: target, view: null, offset: 0, ease: null });
+    this.#pending.push(target);
+    this.host.request(target);
   }
 
   /** Shows the neighbour in `direction`, easing the strip there. */
@@ -203,19 +239,15 @@ export class PhotoViewerState {
     this.finishStrip();
     const target = this.#snapshot.index + direction;
     if (target < 0 || target >= this.host.count) return;
-    const done = () => {
-      this.#set({ index: target, view: null, offset: 0, ease: null });
-      this.#pending.push(target);
-      this.host.request(target);
-    };
-    if (this.host.reducedMotion()) return done();
+    if (this.host.reducedMotion()) return this.#arrive(target);
     this.#set({
       offset: -direction * (this.#snapshot.stage.width + GAP),
       ease: 'strip',
     });
     this.#settle = {
       timer: setTimeout(() => this.finishStrip(), STRIP_MS),
-      done,
+      target,
+      src: this.host.src(target),
     };
   }
 

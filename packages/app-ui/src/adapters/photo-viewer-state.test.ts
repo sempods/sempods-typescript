@@ -1,22 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GAP, PhotoViewerState, STRIP_MS } from './photo-viewer-state.js';
+import {
+  GAP,
+  PhotoViewerState,
+  STRIP_MS,
+  type ViewerHost,
+} from './photo-viewer-state.js';
 
 const big = { width: 2400, height: 1600 };
+const three = ['photo-0', 'photo-1', 'photo-2'];
 
 // Three 2400 × 1600 photos on a 1200 × 600 stage: each fits at 0.375,
 // 900 × 600 at (150, 0).
 function viewer({ index = 0, reduced = false, sizes = [big, big, big] } = {}) {
   const requests: (number | null)[] = [];
-  const state = new PhotoViewerState(index, {
-    src: (at) => (at >= 0 && at < 3 ? `photo-${at}` : undefined),
-    count: 3,
+  const host = (srcs: readonly string[]): ViewerHost => ({
+    src: (at) => srcs[at],
+    count: srcs.length,
     request: (at) => requests.push(at),
     requestClose: () => requests.push(null),
     reducedMotion: () => reduced,
   });
+  const state = new PhotoViewerState(index, host(three));
   state.resize({ width: 1200, height: 600 });
   sizes.forEach((size, at) => state.loaded(`photo-${at}`, size));
-  return { state, requests };
+  /** A render of the app's: its index and its photos, by address. */
+  const app = (index: number, srcs: readonly string[] = three) => {
+    state.host = host(srcs);
+    state.sync(index);
+  };
+  return { state, requests, app };
 }
 
 const fit = { scale: 0.375, x: 150, y: 0 };
@@ -242,27 +254,29 @@ describe('keys', () => {
 
 describe('the app’s index', () => {
   it('answers the viewer’s own moves without a jump back', () => {
-    const { state, requests } = viewer({ reduced: true });
+    const { state, requests, app } = viewer({ reduced: true });
     state.go(1);
     state.go(1);
     expect(requests).toEqual([1, 2]);
-    state.follow(1);
+    // The answer to the first move, rendered twice.
+    app(1);
+    app(1);
     expect(state.getSnapshot().index).toBe(2);
-    state.follow(2);
+    app(2);
     expect(state.getSnapshot().index).toBe(2);
   });
 
   it('moves the viewer when the app changes it', () => {
-    const { state } = viewer();
+    const { state, app } = viewer();
     state.key('+');
-    state.follow(2);
+    app(2);
     expect(state.getSnapshot()).toMatchObject({ index: 2, view: null });
   });
 
   it('drops a move of the viewer’s still easing when the app moves', () => {
-    const { state, requests } = viewer();
+    const { state, requests, app } = viewer();
     state.go(1);
-    state.follow(2);
+    app(2);
     expect(state.getSnapshot()).toMatchObject({
       index: 2,
       offset: 0,
@@ -291,20 +305,88 @@ it('zooms the photo the strip arrives at by its own size', () => {
   expect(state.view()!.scale).toBe(0.75);
 });
 
-it('lets a zoomed view go when the app replaces the shown photo', () => {
-  const { state } = viewer();
-  state.key('+');
-  const zoomed = state.view();
-  // New photos with the same addresses keep the view.
-  state.host = { ...state.host };
-  state.photosChanged();
-  expect(state.view()).toEqual(zoomed);
-  state.host = {
-    ...state.host,
-    src: (at) => (at === 0 ? 'other' : `photo-${at}`),
-  };
-  state.photosChanged();
-  expect(state.getSnapshot().view).toBeNull();
+describe('the app’s photos changing', () => {
+  // The viewer on the middle one of three photos, at the app's index 1.
+  const changes = [
+    ['the same photos', three, 1],
+    ['the next one gone', ['photo-0', 'photo-1'], 1],
+    ['the shown one replaced', ['photo-0', 'new', 'photo-2'], 1],
+    ['one put before it', ['new', ...three], 2],
+    ['the shown one gone', ['photo-0', 'photo-2'], 1],
+  ] as const;
+  // What is under way, and for each change what the viewer shows then, by
+  // address; `*` keeps the zoom.
+  const cases: [string, (state: PhotoViewerState) => void, string[]][] = [
+    ['nothing', () => {}, ['photo-1', 'photo-1', 'new', 'photo-1', 'photo-2']],
+    [
+      'a zoom',
+      (state) => state.key('+'),
+      ['photo-1*', 'photo-1*', 'new', 'photo-1*', 'photo-2'],
+    ],
+    [
+      'the strip’s ease to the next photo',
+      (state) => state.go(1),
+      ['photo-2', 'photo-1', 'new', 'photo-1', 'photo-2'],
+    ],
+    [
+      'a move the app has not answered',
+      (state) => {
+        state.go(1);
+        state.finishStrip();
+      },
+      ['photo-2', 'photo-1', 'photo-2', 'photo-1', 'photo-2'],
+    ],
+    [
+      'a pinch',
+      (state) => {
+        state.pointerDown(1, 'touch', { x: 500, y: 300 }, at());
+        state.pointerDown(2, 'touch', { x: 700, y: 300 }, at());
+        state.pointerMove(2, { x: 800, y: 300 }, at());
+      },
+      ['photo-1*', 'photo-1*', 'new', 'photo-1*', 'photo-2'],
+    ],
+  ];
+  for (const [label, start, shows] of cases)
+    it(`keeps ${label} with its photo`, () => {
+      changes.forEach(([change, srcs, index], column) => {
+        const cell = `${label}, ${change}`;
+        const { state, requests, app } = viewer({ index: 1 });
+        state.loaded('new', big);
+        start(state);
+        const asked = requests.length;
+        app(index, srcs);
+        vi.advanceTimersByTime(STRIP_MS);
+        // A finger still down moves on: a pinch belongs to its photo.
+        state.pointerMove(2, { x: 900, y: 300 }, at());
+        const shown = state.getSnapshot();
+        expect(`${srcs[shown.index]}${shown.view ? '*' : ''}`, cell).toBe(
+          shows[column],
+        );
+        expect(shown.offset, cell).toBe(0);
+        // The viewer shows the app's photo or one it asked for, and asks
+        // for no other.
+        expect(
+          shown.index === index || requests.includes(shown.index),
+          cell,
+        ).toBe(true);
+        expect(
+          requests.slice(asked).every((at) => at === shown.index),
+          cell,
+        ).toBe(true);
+      });
+    });
+
+  it('takes the app’s index after a change, also its answer to an older move', () => {
+    const { state, requests, app } = viewer({ index: 1, reduced: true });
+    state.loaded('new', big);
+    state.go(1);
+    expect(requests).toEqual([2]);
+    app(1, ['photo-0', 'photo-1']);
+    expect(state.getSnapshot().index).toBe(1);
+    app(2, ['photo-0', 'photo-1', 'new']);
+    expect(state.getSnapshot().index).toBe(2);
+    expect(state.size()).toEqual(big);
+  });
 });
 
 it('keeps a zoomed photo at the centre when the stage changes size', () => {

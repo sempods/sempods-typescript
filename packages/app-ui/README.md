@@ -1036,11 +1036,11 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   control that opened it. `photos` lists `{ src, alt }` in reading order,
   `index` is the shown photo or `null` while closed, and `onIndexChange`
   asks for another photo or, with `null`, to close; the viewer moves at
-  once and follows `index` when it changes. The viewer reads each photo's
-  size once it has loaded, so the app passes none; it loads the neighbours
-  of the shown photo in advance. The photo fits the screen and is never
-  enlarged beyond its own pixels; it zooms up to four screen pixels per
-  photo pixel, and a zoomed photo's edges stay at the screen's.
+  once and follows `index` and `photos` when they change. The viewer reads
+  each photo's size once it has loaded, so the app passes none; it loads the
+  neighbours of the shown photo in advance. The photo fits the screen and is
+  never enlarged beyond its own pixels; it zooms up to four screen pixels
+  per photo pixel, and a zoomed photo's edges stay at the screen's.
 
   - Touch: two fingers pinch and pan, one finger pans a zoomed photo, a
     double-tap toggles zoom at that point, and a swipe moves to the

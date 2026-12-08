@@ -52,8 +52,8 @@ export interface PhotoViewerProps {
   readonly index: number | null;
   /**
    * Asks to show another photo, or with `null` to close. The viewer moves at
-   * once and follows `index` when it changes; keep the value on the history
-   * entry (`nav.state`), so Back closes the viewer.
+   * once and follows `index` and `photos` when they change; keep the value
+   * on the history entry (`nav.state`), so Back closes the viewer.
    */
   readonly onIndexChange: (index: number | null) => void;
   /** Controls in the toolbar before Close, such as the app's own actions. */
@@ -210,12 +210,13 @@ function Viewer({
     reducedMotion,
   };
   const [state] = useState(() => new PhotoViewerState(index, host));
+  // This render's photos and index, before the browser paints and before
+  // any input or the strip's timer reaches the viewer.
   useLayoutEffect(() => {
     state.host = host;
-    state.photosChanged();
+    state.sync(index);
   });
   const snapshot = useSyncExternalStore(state.subscribe, state.getSnapshot);
-  useEffect(() => state.follow(index), [state, index]);
   useEffect(() => () => state.dispose(), [state]);
 
   const stagePoint = (event: { clientX: number; clientY: number }): Point => {
