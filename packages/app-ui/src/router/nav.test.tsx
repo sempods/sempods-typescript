@@ -1303,6 +1303,51 @@ describe.each([
     ]);
   });
 
+  it('restores the shown address when an undo returns to the shown entry another script renamed', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }));
+    const task = entryOf();
+    // Another script renames the shown entry, keeping its state.
+    await act(async () => history.replaceState(history.state, '', '/other'));
+    asking = true;
+    navigate.mockClear();
+    await traverse(-1);
+    await decline();
+    expect([
+      address(),
+      shown(),
+      entryOf().key,
+      navigate.mock.calls.length,
+      ask,
+    ]).toEqual(['/task', 'task', task.key, 1, null]);
+  });
+
+  it.each([
+    ['a string', 'filters-open'],
+    ['an array', ['filters']],
+  ])(
+    'keeps another script’s %s on the shown entry when staying restores its address',
+    async (_, data) => {
+      render(<Frame />);
+      openList();
+      act(() => nav.go({ page: 'task' }));
+      // Another script renames the shown entry and writes its own state.
+      await act(async () => history.replaceState(data, '', '/other'));
+      asking = true;
+      navigate.mockClear();
+      await traverse(-1);
+      await decline();
+      expect([
+        address(),
+        shown(),
+        history.state,
+        navigate.mock.calls.length,
+        ask,
+      ]).toEqual(['/task', 'task', data, 1, null]);
+    },
+  );
+
   it.each([
     ['a string', 'filters-open'],
     ['an array', ['filters']],

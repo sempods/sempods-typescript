@@ -669,6 +669,13 @@ function show() {
  * address with an equal value, such as a fragment link's entry.
  */
 const showing = (s: Session) => here() === s.shown && same(appOf(), s.state);
+/**
+ * Whether the browser is on the shown entry at the shown address: nothing to
+ * decide or undo. The shown entry at another address, which another script
+ * renamed it to, is a move, and staying shows the shown address again in
+ * place (see `rewrite`).
+ */
+const onShown = (s: Session) => keyOf() === s.key && here() === s.shown;
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -723,14 +730,15 @@ function onPop() {
   const s = current();
   const { returning } = s;
   if (returning) {
-    // A declined move's undo arrived: on the shown entry, or on an entry the
-    // router cannot tell from it, which shows the shown entry again in
-    // place. Positions never put entries further apart than they are: an
-    // entry short of the shown one, on the way from where the undo started,
-    // goes on from there. Any other is a move like any other: the undo went
-    // elsewhere.
+    // A declined move's undo arrived: on the shown entry at the shown
+    // address, or on an entry that shows the shown entry again in place: the
+    // shown entry at another address, which has the shown position, or an
+    // entry the router cannot tell from it. Positions never put entries
+    // further apart than they are: an entry short of the shown one, on the
+    // way from where the undo started, goes on from there. Any other is a
+    // move like any other: the undo went elsewhere.
     s.returning = undefined;
-    if (keyOf() === s.key) return sync(s);
+    if (onShown(s)) return sync(s);
     const position = positionOf();
     if (position === undefined || position === s.position) return rewrite(s);
     const { from } = returning;
@@ -748,9 +756,7 @@ function onPop() {
   // The shown entry asks nothing whatever its value, so a copy the browser
   // hands out of a value that is not JSON-like counts too. An entry at the
   // shown address with another app value is a move.
-  // The shown entry at another address, which another script renamed, is a
-  // move too.
-  if ((keyOf() === s.key && here() === s.shown) || showing(s)) adopt(s);
+  if (onShown(s) || showing(s)) adopt(s);
   else void decide(s);
 }
 
@@ -788,8 +794,9 @@ async function decide(s: Session) {
  */
 function undo(s: Session) {
   // The browser came back to it while the SDK asked. At another address,
-  // which another script gave it, the shown address returns in place.
-  if (keyOf() === s.key && here() === s.shown) return;
+  // which another script gave it, the shown address returns in place: the
+  // browser takes no steps to it.
+  if (onShown(s)) return;
   const steps = stepsTo(s, s.key);
   const from = positionOf();
   if (steps) return toShown(s, steps, from);
@@ -813,15 +820,16 @@ function toShown(s: Session, steps: number, from: number | undefined) {
 
 /**
  * Shows the shown entry again in place, on the entry the browser is on: its
- * address, app value and opener. That entry keeps its own key and position,
- * so no two entries share a key and no position puts entries further apart
- * than they are; it loses its own history. Where it has no position, the
- * shown entry has none from now on.
+ * address and, where the entry holds nothing or a plain object (see `put`),
+ * app value and opener. That entry keeps its own key and position, so no two
+ * entries share a key and no position puts entries further apart than they
+ * are; it loses its own history. Where it has no position, the shown entry
+ * has none from now on.
  */
 function rewrite(s: Session) {
   s.position = positionOf();
   s.key = keyOf() ?? fresh();
-  history.replaceState(stamp(s, s.state), '', own(s.shown));
+  put(s, stamp(s, s.state), own(s.shown));
   settle(s);
 }
 

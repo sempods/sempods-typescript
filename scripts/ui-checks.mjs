@@ -2473,6 +2473,18 @@ const routingChecks = (page, origin) => {
           .map((e) => `${short(e.url)} ${e.key.slice(0, 4)}`),
       };
     });
+  /**
+   * Marks the current entry in its `history.state`, beside the router's
+   * fields, which the router keeps when it writes the entry again. The gate
+   * tells the entry apart by it also where the browser's entry key is not
+   * readable, as in Firefox once its entry list drops the current entry.
+   */
+  const markEntry = (mark) =>
+    page.evaluate(
+      (m) => history.replaceState({ ...history.state, gateEntry: m }, ''),
+      mark,
+    );
+  const markOf = () => page.evaluate(() => history.state?.gateEntry);
   const isTask = (p) =>
     p.startsWith('/tasks/') && !/^\/tasks\/(add|new)$/.test(p);
   /** What is shown matches the address: the task dialog exactly on tasks. */
@@ -2761,6 +2773,7 @@ const routingChecks = (page, origin) => {
       await plumberLink.click();
       await title.waitFor();
       await dirty();
+      await markEntry('task');
       const before = await historyNow();
       await page.evaluate(() => history.go(-2));
       const asked = await answer('keep');
@@ -2771,13 +2784,14 @@ const routingChecks = (page, origin) => {
       );
       const kept = await editKept(title);
       // Back on the task's own entry, not on one rewritten as the task.
-      const after = await historyNow();
+      const own = (await markOf()) === 'task';
       return {
-        pass: asked && stayed && kept && after.key === before.key,
+        pass: asked && stayed && kept && own,
         asked,
         draftKept: kept,
+        own,
         before,
-        after,
+        after: await historyNow(),
         url: page.url(),
       };
     },
@@ -2822,6 +2836,7 @@ const routingChecks = (page, origin) => {
       await dirty();
       const declined = [];
       for (const delta of [-1, -2]) {
+        await markEntry(`task ${delta}`);
         const before = await historyNow();
         await page.evaluate((by) => history.go(by), delta);
         const asked = await answer('keep');
@@ -2834,15 +2849,14 @@ const routingChecks = (page, origin) => {
           asked,
           stayed,
           kept: await editKept(title),
+          // Back on the task's own entry, not on one rewritten as the task.
+          own: (await markOf()) === `task ${delta}`,
           before,
           after: await historyNow(),
         });
       }
       return {
-        // Back on the task's own entry, not on one rewritten as the task.
-        pass: declined.every(
-          (d) => d.asked && d.stayed && d.kept && d.after.key === d.before.key,
-        ),
+        pass: declined.every((d) => d.asked && d.stayed && d.kept && d.own),
         declined,
         url: page.url(),
       };
