@@ -102,7 +102,8 @@ export function isMaxZoom(view: PhotoView, photo: Size, stage: Size): boolean {
 
 /**
  * Zooms to `scale` around `point`: the photo pixel under the point stays
- * there, unless the photo's edges would come inside the stage's.
+ * there, or moves to `to`, unless the photo's edges would come inside the
+ * stage's.
  */
 export function zoomAt(
   view: PhotoView,
@@ -110,13 +111,14 @@ export function zoomAt(
   point: Point,
   photo: Size,
   stage: Size,
+  to: Point = point,
 ): PhotoView {
   const levels = zoomLevels(photo, stage);
   const next = clamp(scale, levels.fit, levels.max);
   const u = (point.x - view.x) / view.scale;
   const v = (point.y - view.y) / view.scale;
   return clampView(
-    { scale: next, x: point.x - u * next, y: point.y - v * next },
+    { scale: next, x: to.x - u * next, y: to.y - v * next },
     photo,
     stage,
   );

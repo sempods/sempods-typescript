@@ -469,21 +469,18 @@ export class PhotoViewerState {
     const size = this.size();
     if (!size) return;
     const [a, b] = [...this.#pointers.values()] as [Point, Point];
-    const middle = middleOf(a, b);
-    const stage = this.#snapshot.stage;
-    const scaled = zoomAt(
+    // One move from the pinch's start: the photo pixel first under the
+    // fingers' middle follows it, and the edges are kept only after that.
+    const view = zoomAt(
       gesture.view,
       (gesture.view.scale * Math.hypot(a.x - b.x, a.y - b.y)) /
         gesture.distance,
       gesture.middle,
       size,
-      stage,
+      this.#snapshot.stage,
+      middleOf(a, b),
     );
-    const delta = {
-      x: middle.x - gesture.middle.x,
-      y: middle.y - gesture.middle.y,
-    };
-    this.#zoomTo(panBy(scaled, delta, size, stage).view, false);
+    this.#zoomTo(view, false);
   }
 
   /**

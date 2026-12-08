@@ -167,6 +167,20 @@ describe('touch', () => {
     expect(state.view()!.scale).toBeCloseTo(0.75);
   });
 
+  it('keeps the edges after a pinch zooms out and pans at once', () => {
+    const { state } = viewer();
+    tap(state, 'mouse', 150, 0);
+    drag(state, { x: 600, y: 300 }, { x: 600, y: -200 });
+    expect(state.view()).toEqual({ scale: 1, x: 0, y: -500 });
+    state.pointerDown(1, { x: 500, y: 300 }, at());
+    state.pointerDown(2, { x: 700, y: 300 }, at());
+    // Three quarters of the distance, the middle 100 px to the left.
+    state.pointerMove(1, { x: 425, y: 300 }, at());
+    state.pointerMove(2, { x: 575, y: 300 }, at());
+    // Photo pixel (600, 800) would come to (50, -300): the left edge stays.
+    expect(state.view()).toEqual({ scale: 0.75, x: 0, y: -300 });
+  });
+
   it('pans a zoomed photo and hands the rest past its edge to the strip', () => {
     const { state } = viewer();
     state.wheel(-10000, 0, false, { x: 600, y: 300 });
