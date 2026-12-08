@@ -384,9 +384,11 @@ function Viewer({
                   : fitView(known, stage)
                 : null;
             return (
+              // Each slide clips its photo: a zoomed one moving away must not
+              // cover the neighbour easing in.
               <div
                 key={at}
-                className="absolute inset-0"
+                className="absolute inset-0 overflow-hidden"
                 style={{
                   transform: `translateX(${place * (stage.width + GAP)}px)`,
                 }}

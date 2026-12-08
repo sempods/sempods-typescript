@@ -451,7 +451,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     pointer, a click toggles zoom at that point, a drag pans and a click
     beside the photo closes; synthetic touch pinches around the fingers'
     middle, double-taps, swipes to the next photo and back, and pans a
-    photo at 4× to its edge before the move goes on to the next. The arrows at fit and swipes replace the viewer's entry: Back
+    photo at 4× to its edge before the move goes on to the next; Previous on
+    a photo at 4× shows the previous one wherever it has come into view. The
+    arrows at fit and swipes replace the viewer's entry: Back
     closes it, also after a move, Forward opens it again, leaving the
     article removes the inert page and the scroll lock, and a reload opens
     it again while Escape still returns to the article's value. A photo that

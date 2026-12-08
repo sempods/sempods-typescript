@@ -13724,6 +13724,66 @@ async function photoViewer({ browser, origin, engine }) {
       );
 
     results.push(
+      // While the strip eases from a zoomed photo to the previous one, the
+      // previous one is what shows where it has come into view, although it
+      // comes first in the strip and paints below: each slide clips its
+      // photo. A loop in the page looks at every frame of the ease.
+      await attemptOn(errors, 'photo-strip-clips', async () => {
+        await open(market);
+        for (let i = 0; i < 5; i++) await page.keyboard.type('+');
+        const zoomed = await view();
+        await page.evaluate(() => {
+          const strip = document.querySelector(
+            '[data-slot=photo-viewer-strip]',
+          );
+          const stage = document.querySelector('[data-photo-viewer=stage]');
+          const previous = strip.querySelector('[data-slot=photo-viewer-photo]')
+            .parentElement.previousElementSibling;
+          window.stripHits = [];
+          const start = performance.now();
+          let eased = false;
+          const look = () => {
+            const easing = strip.style.transform !== 'translateX(0px)';
+            if ((eased && !easing) || performance.now() - start > 5000) return;
+            eased ||= easing;
+            const slide = previous.getBoundingClientRect();
+            const box = stage.getBoundingClientRect();
+            const left = Math.max(slide.left, box.left);
+            const right = Math.min(slide.right, box.right);
+            // Below Previous, which sits at the middle of the side.
+            if (easing && right - left > 20)
+              window.stripHits.push(
+                previous.contains(
+                  document.elementFromPoint(
+                    (left + right) / 2,
+                    box.top + box.height * 0.75,
+                  ),
+                ),
+              );
+            requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        });
+        await control('Previous photo').click();
+        const moved = await counted('1 of 4');
+        const hits = await page.evaluate(() => window.stripHits);
+        await page.keyboard.press('Escape');
+        const shut = await hidden(viewer);
+        return {
+          pass:
+            zoomed.scale === 4 &&
+            moved &&
+            hits.length > 0 &&
+            hits.every(Boolean) &&
+            shut,
+          zoomed,
+          frames: hits.length,
+          covered: hits.filter((hit) => !hit).length,
+        };
+      }),
+    );
+
+    results.push(
       await attemptOn(errors, 'photo-back-forward', async () => {
         const start = await read();
         await open();
