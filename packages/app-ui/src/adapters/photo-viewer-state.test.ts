@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GAP, PhotoViewerState, STRIP_MS } from './photo-viewer-state.js';
 
+const big = { width: 2400, height: 1600 };
+
 // Three 2400 × 1600 photos on a 1200 × 600 stage: each fits at 0.375,
 // 900 × 600 at (150, 0).
-function viewer({ index = 0, reduced = false } = {}) {
+function viewer({ index = 0, reduced = false, sizes = [big, big, big] } = {}) {
   const requests: (number | null)[] = [];
   const state = new PhotoViewerState(index, {
     src: (at) => (at >= 0 && at < 3 ? `photo-${at}` : undefined),
@@ -13,8 +15,7 @@ function viewer({ index = 0, reduced = false } = {}) {
     reducedMotion: () => reduced,
   });
   state.resize({ width: 1200, height: 600 });
-  for (const at of [0, 1, 2])
-    state.loaded(`photo-${at}`, { width: 2400, height: 1600 });
+  sizes.forEach((size, at) => state.loaded(`photo-${at}`, size));
   return { state, requests };
 }
 
@@ -179,6 +180,22 @@ describe('swipes', () => {
     expect(requests).toEqual([]);
   });
 
+  it('spring back from a short drag held still before the release', () => {
+    const { state, requests } = viewer();
+    state.pointerDown(1, 'touch', { x: 600, y: 300 }, at(0));
+    state.pointerMove(1, { x: 590, y: 300 }, at(10));
+    state.pointerMove(1, { x: 580, y: 300 }, at(10));
+    // 1 px/ms until the finger stops; it lifts two seconds later.
+    state.pointerEnd(1, 'touch', { x: 580, y: 300 }, at(2000), false);
+    expect(state.getSnapshot()).toMatchObject({
+      index: 0,
+      offset: 0,
+      ease: 'strip',
+    });
+    vi.advanceTimersByTime(STRIP_MS);
+    expect(requests).toEqual([]);
+  });
+
   it('finish at once when a new touch begins', () => {
     const { state, requests } = viewer();
     state.go(1);
@@ -241,6 +258,37 @@ describe('the app’s index', () => {
     state.follow(2);
     expect(state.getSnapshot()).toMatchObject({ index: 2, view: null });
   });
+
+  it('drops a move of the viewer’s still easing when the app moves', () => {
+    const { state, requests } = viewer();
+    state.go(1);
+    state.follow(2);
+    expect(state.getSnapshot()).toMatchObject({
+      index: 2,
+      offset: 0,
+      ease: null,
+    });
+    vi.advanceTimersByTime(STRIP_MS);
+    expect(state.getSnapshot().index).toBe(2);
+    expect(requests).toEqual([]);
+  });
+});
+
+it('zooms the photo the strip arrives at by its own size', () => {
+  // The next photo, 100 × 100, fits at 1: 100 × 100 at (550, 250).
+  const small = { width: 100, height: 100 };
+  const { state } = viewer({ sizes: [big, small, big] });
+  state.go(1);
+  state.wheel(-100, 0, false, { x: 600, y: 300 });
+  expect(state.getSnapshot().index).toBe(1);
+  const view = state.view()!;
+  expect(view.scale).toBeCloseTo(Math.exp(0.2));
+  expect((600 - view.x) / view.scale).toBeCloseTo(50);
+  expect((300 - view.y) / view.scale).toBeCloseTo(50);
+  state.go(-1);
+  state.key('+');
+  expect(state.getSnapshot().index).toBe(0);
+  expect(state.view()!.scale).toBe(0.75);
 });
 
 it('keeps a zoomed photo at the centre when the stage changes size', () => {

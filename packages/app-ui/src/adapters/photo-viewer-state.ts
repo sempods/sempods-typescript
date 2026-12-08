@@ -135,8 +135,7 @@ export class PhotoViewerState {
   }
 
   dispose() {
-    if (this.#settle) clearTimeout(this.#settle.timer);
-    this.#settle = null;
+    this.#cancelStrip();
   }
 
   /** The stage's size; a zoomed photo keeps its centre when it changes. */
@@ -168,17 +167,22 @@ export class PhotoViewerState {
     }
     this.#pending = [];
     if (index === this.#snapshot.index) return;
-    this.finishStrip();
+    // The app's move supersedes one of the viewer's that is still easing:
+    // that one is neither shown nor asked for.
+    this.#cancelStrip();
     this.#set({ index, view: null, offset: 0, ease: null });
+  }
+
+  #cancelStrip() {
+    const settle = this.#settle;
+    if (settle) clearTimeout(settle.timer);
+    this.#settle = null;
+    return settle;
   }
 
   /** Ends a running ease of the strip at once. */
   finishStrip() {
-    const settle = this.#settle;
-    if (!settle) return;
-    this.#settle = null;
-    clearTimeout(settle.timer);
-    settle.done();
+    this.#cancelStrip()?.done();
   }
 
   /** Shows the neighbour in `direction`, easing the strip there. */
@@ -208,6 +212,7 @@ export class PhotoViewerState {
 
   /** One zoom step around the stage's centre. */
   step(direction: 1 | -1) {
+    this.finishStrip();
     const size = this.size();
     const view = this.view();
     if (size && view)
@@ -215,6 +220,7 @@ export class PhotoViewerState {
   }
 
   fit() {
+    this.finishStrip();
     const size = this.size();
     if (size) this.#zoomTo(fitView(size, this.#snapshot.stage), true);
   }
@@ -237,6 +243,7 @@ export class PhotoViewerState {
       case 'ArrowRight':
       case 'ArrowUp':
       case 'ArrowDown': {
+        this.finishStrip();
         const size = this.size();
         const view = this.view();
         if (size && view && this.zoomed()) {
@@ -262,11 +269,12 @@ export class PhotoViewerState {
     }
   }
 
+  /** Zooms the photo the strip arrives at, with that photo's geometry. */
   #zoomAround(scale: (view: PhotoView) => number, point: Point) {
+    this.finishStrip();
     const size = this.size();
     const view = this.view();
     if (!size || !view) return;
-    this.finishStrip();
     this.#zoomTo(
       zoomAt(view, scale(view), point, size, this.#snapshot.stage),
       false,
@@ -289,6 +297,7 @@ export class PhotoViewerState {
    * them too, beside Pointer Events, which handle it.
    */
   gestureStart() {
+    this.finishStrip();
     this.#gestureScale = this.view()?.scale ?? 1;
   }
 
@@ -429,8 +438,13 @@ export class PhotoViewerState {
     if (!gesture.moved) return this.#tap(gesture.type, point, time);
     const offset = this.#snapshot.offset;
     if (offset === 0) return;
-    const first = gesture.samples[0]!;
-    const last = gesture.samples[gesture.samples.length - 1]!;
+    // The last 100 ms up to the release: a finger held still before it
+    // lifts is no flick.
+    const recent = [...gesture.samples, { time, x: point.x }].filter(
+      (sample) => time - sample.time < 100,
+    );
+    const first = recent[0]!;
+    const last = recent[recent.length - 1]!;
     const velocity =
       last.time > first.time
         ? (last.x - first.x) / (last.time - first.time)
