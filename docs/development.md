@@ -289,7 +289,18 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     and an unreadable source shows its error there too; after a fragment
     link's entry, staying after two entries back returns to the task screen
     and Close still returns to the opener, also after a replaced fragment;
-    and a path with two leading slashes shows the not-found page;
+    and a path with two leading slashes shows the not-found page. Two from
+    #468 put another script's `pushState` entry between the list and the
+    task: staying after Back onto it and past it returns to the task screen
+    with the draft, and Close returns to the list past it. Two more from its
+    reviews: after Back and Forward through the router's own entries, Close
+    from a fragment link's entry still returns to the opener, and after a
+    reload on another script's entry, staying after a declined Back never
+    writes over an entry before it. The foreign-entry checks and the reload
+    check run again with the Navigation API hidden, which every gate engine
+    has, so the router's own entry keys are checked too; without it, a
+    fragment link's entry has no position, so the fragment checks run with it
+    only;
   - views as links (#342, #343): `nav.link` marks the link to the shown view
     with `aria-current="page"` after a click and Back, a task's screen over a
     view marks neither view's link, and the current ghost link keeps the
