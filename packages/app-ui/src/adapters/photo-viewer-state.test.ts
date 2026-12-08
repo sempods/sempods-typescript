@@ -77,6 +77,21 @@ it('shows the whole photo once its size and the stage are known', () => {
   expect(new PhotoViewerState(0, host(['photo'])).view()).toBeNull();
 });
 
+it('shows a photo by its latest load, also one that failed before', () => {
+  const { state } = viewer({ sizes: [] });
+  state.loaded('photo-0', 'failed');
+  expect(state.view()).toBeNull();
+  // Moved away and back: the image loads again, and now it comes.
+  state.loaded('photo-0', big);
+  expect(state.view()).toEqual(fit);
+  // The same size again, from the image's other report, changes nothing.
+  const snapshot = state.getSnapshot();
+  state.loaded('photo-0', { ...big });
+  expect(state.getSnapshot()).toBe(snapshot);
+  state.loaded('photo-0', 'failed');
+  expect(state.view()).toBeNull();
+});
+
 describe('a mouse', () => {
   it('toggles zoom with a click on the photo, at the click', () => {
     const { state } = viewer();

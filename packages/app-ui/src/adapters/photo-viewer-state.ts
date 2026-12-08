@@ -240,8 +240,21 @@ export class PhotoViewerState {
     });
   }
 
+  /**
+   * What a photo's latest load found: its own size, or that it failed. An
+   * image mounted again, after a move away and back, loads it once more.
+   */
   loaded(src: string, size: Size | 'failed') {
-    if (this.#snapshot.sizes.get(src) !== undefined) return;
+    const was = this.#snapshot.sizes.get(src);
+    if (
+      was === size ||
+      (was &&
+        was !== 'failed' &&
+        size !== 'failed' &&
+        was.width === size.width &&
+        was.height === size.height)
+    )
+      return;
     this.#set({ sizes: new Map(this.#snapshot.sizes).set(src, size) });
   }
 
