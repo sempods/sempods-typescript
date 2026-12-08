@@ -26,7 +26,7 @@ async function drawn(width: number, height: number, hue: number) {
   for (let x = 0; x <= width; x += 200) g.strokeRect(x, 0, 0, height);
   for (let y = 0; y <= height; y += 200) g.strokeRect(0, y, width, 0);
   const blob = await new Promise<Blob>((done) =>
-    canvas.toBlob((b) => done(b!), 'image/png'),
+    canvas.toBlob((b) => done(b!), 'image/jpeg', 0.9),
   );
   return URL.createObjectURL(blob);
 }

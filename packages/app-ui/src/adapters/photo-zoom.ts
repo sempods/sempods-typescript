@@ -78,6 +78,18 @@ export function fitView(photo: Size, stage: Size): PhotoView {
   return clampView({ scale: 0, x: 0, y: 0 }, photo, stage);
 }
 
+/**
+ * Where a photo lies: at `view`, else whole; nowhere before its size and the
+ * stage's are known.
+ */
+export function placed(
+  photo: Size | null,
+  stage: Size,
+  view: PhotoView | null = null,
+): PhotoView | null {
+  return photo && known(stage) ? (view ?? fitView(photo, stage)) : null;
+}
+
 /** Whether the photo is larger than its fit level. */
 export function isZoomed(view: PhotoView, photo: Size, stage: Size): boolean {
   return view.scale > zoomLevels(photo, stage).fit * 1.001;
@@ -111,7 +123,7 @@ export function zoomAt(
 }
 
 /** The stage's centre. */
-export const centre = (stage: Size): Point => ({
+const centre = (stage: Size): Point => ({
   x: stage.width / 2,
   y: stage.height / 2,
 });

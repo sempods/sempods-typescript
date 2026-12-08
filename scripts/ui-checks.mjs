@@ -13258,10 +13258,11 @@ async function photoViewer({ browser, origin, engine }) {
   const bridge = 'Enlarge photo: An old stone bridge';
   const exactly = (text) =>
     new RegExp('^' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+  const PHOTO = '[data-slot=photo-viewer-photo]';
   /** The shown photo's scale and offset on the stage, once it is still. */
   const viewOf = async (page) => {
     await settle(page);
-    return page.locator('[data-slot=photo-viewer-photo]').evaluate((img) => {
+    return page.locator(PHOTO).evaluate((img) => {
       const transform = getComputedStyle(img).transform;
       const m = new window.DOMMatrix(
         transform === 'none' ? undefined : transform,
@@ -13286,6 +13287,12 @@ async function photoViewer({ browser, origin, engine }) {
     await press(page.getByRole('button', { name: 'Read the article' }));
     await page.getByRole('button', { name: lead, exact: true }).waitFor();
   };
+  /** Opens the viewer on a photo of the article, by pointer. */
+  const openOn = async (page, name = lead, press = (l) => l.click()) => {
+    await press(page.getByRole('button', { name, exact: true }));
+    await page.locator(PHOTO).waitFor();
+    await settle(page);
+  };
   // The first photo, 2400 × 1600, fits the 1280 × 800 stage at 0.5:
   // 1200 × 800 at (40, 0).
   const fit = { scale: 0.5, x: 40, y: 0 };
@@ -13295,7 +13302,6 @@ async function photoViewer({ browser, origin, engine }) {
   const stage = viewer.locator('[data-photo-viewer=stage]');
   const count = viewer.locator('[data-slot=photo-viewer-count]');
   const control = (name) => viewer.getByRole('button', { name, exact: true });
-  const opener = (name) => page.getByRole('button', { name, exact: true });
   const view = () => viewOf(page);
   const read = () =>
     page.evaluate(() => ({
@@ -13310,20 +13316,17 @@ async function photoViewer({ browser, origin, engine }) {
       page,
       async () => (await count.textContent({ timeout: 500 })) === text,
     );
-  /** Opens the viewer on a photo of the article by pointer. */
-  const open = async (name = lead) => {
-    await opener(name).click();
-    await viewer.locator('[data-slot=photo-viewer-photo]').waitFor();
-    await settle(page);
+  const open = (name) => openOn(page, name);
+  /** Escape, and whether the viewer closed. */
+  const escape = async () => {
+    await page.keyboard.press('Escape');
+    return hidden(viewer);
   };
-  /** Presses Tab until the named control has the focus (at most 12 times). */
+  /** Presses Tab until the page's button `name` has the focus (at most 12). */
   const tabTo = async (name) => {
     for (let i = 0; i < 12; i++) {
       await page.keyboard.press(tab);
-      const label = await page.evaluate(() =>
-        document.activeElement?.getAttribute('aria-label'),
-      );
-      if (label === name) return true;
+      if ((await focusInfo(page)) === `button"${name}"@page`) return true;
     }
     return false;
   };
@@ -13368,12 +13371,13 @@ async function photoViewer({ browser, origin, engine }) {
 
   try {
     await article(page);
-    for (const [id, name, alt, index] of [
-      ['photo-keyboard-lead', lead, 'A harbour at dawn', 0],
-      ['photo-keyboard-inline', market, 'The market square', 1],
+    for (const [id, alt, index] of [
+      ['photo-keyboard-lead', 'A harbour at dawn', 0],
+      ['photo-keyboard-inline', 'The market square', 1],
     ])
       results.push(
         await attemptOn(errors, id, async () => {
+          const name = `Enlarge photo: ${alt}`;
           const before = await read();
           const reached = await tabTo(name);
           await page.keyboard.press('Enter');
@@ -13381,8 +13385,7 @@ async function photoViewer({ browser, origin, engine }) {
           const inside = await focusUntil(page, /@dialog$/);
           const during = await read();
           const counter = await count.textContent();
-          await page.keyboard.press('Escape');
-          const shut = await hidden(viewer);
+          const shut = await escape();
           const back = await focusUntil(page, exactly(`button"${name}"@page`));
           // Escape went back to the article's own entry: the viewer had an
           // entry of its own. (history.length need not grow: the new entry
@@ -13430,8 +13433,7 @@ async function photoViewer({ browser, origin, engine }) {
           await page.waitForTimeout(50);
           trail.push(await focusInfo(page));
         }
-        await page.keyboard.press('Escape');
-        const shut = await hidden(viewer);
+        const shut = await escape();
         return {
           pass:
             m.modal === 'true' &&
@@ -13469,8 +13471,7 @@ async function photoViewer({ browser, origin, engine }) {
         const name = await stage.getAttribute('aria-label');
         await page.keyboard.press('ArrowLeft');
         const returned = await counted('1 of 4');
-        await page.keyboard.press('Escape');
-        const shut = await hidden(viewer);
+        const shut = await escape();
         return {
           pass:
             same(start, fit) &&
@@ -13532,8 +13533,7 @@ async function photoViewer({ browser, origin, engine }) {
         await control('Previous photo').click();
         const previous = await counted('1 of 4');
         const handedBack = await focusUntil(page, /^div/);
-        await page.keyboard.press('Escape');
-        const shut = await hidden(viewer);
+        const shut = await escape();
         return {
           pass:
             JSON.stringify(disabled) ===
@@ -13628,18 +13628,12 @@ async function photoViewer({ browser, origin, engine }) {
         ]);
         const pinched = await view();
         await touch([
-          ...tapAt({ x: 640, y: 400 }, 400),
+          ...tapAt({ x: 640, y: 400 }),
           ...tapAt({ x: 640, y: 400 }, 80),
         ]);
         const unpinched = await view();
         // A swipe of a third of the width, slowly, and back.
-        await touch(
-          stroke(
-            { x: 900, y: 400 },
-            { x: 500, y: 410 },
-            { ms: 30, after: 400 },
-          ),
-        );
+        await touch(stroke({ x: 900, y: 400 }, { x: 500, y: 410 }, { ms: 30 }));
         const swiped = await counted('2 of 4');
         const next = await read();
         await touch(stroke({ x: 300, y: 400 }, { x: 700, y: 400 }, { ms: 30 }));
@@ -13654,8 +13648,7 @@ async function photoViewer({ browser, origin, engine }) {
           stroke({ x: 1200, y: 400 }, { x: -4000, y: 400 }, { steps: 26 }),
         );
         const handed = await counted('2 of 4');
-        await page.keyboard.press('Escape');
-        const shut = await hidden(viewer);
+        const shut = await escape();
         return {
           pass:
             // The photo pixel under the fingers' middle, (1200, 800), stays.
@@ -13688,7 +13681,7 @@ async function photoViewer({ browser, origin, engine }) {
             await open();
             await page.keyboard.type('+');
             const zoom = await viewer
-              .locator('[data-slot=photo-viewer-photo]')
+              .locator(PHOTO)
               .evaluate((img) => getComputedStyle(img).transitionDuration);
             await page.keyboard.type('0');
             await settle(page);
@@ -13705,8 +13698,7 @@ async function photoViewer({ browser, origin, engine }) {
             await page.keyboard.press('ArrowRight');
             const moved = await counted('2 of 4');
             const strip = await page.evaluate(() => window.stripDurations);
-            await page.keyboard.press('Escape');
-            const shut = await hidden(viewer);
+            const shut = await escape();
             return {
               pass:
                 moved &&
@@ -13732,13 +13724,13 @@ async function photoViewer({ browser, origin, engine }) {
         await open(market);
         for (let i = 0; i < 5; i++) await page.keyboard.type('+');
         const zoomed = await view();
-        await page.evaluate(() => {
+        await page.evaluate((photo) => {
           const strip = document.querySelector(
             '[data-slot=photo-viewer-strip]',
           );
           const stage = document.querySelector('[data-photo-viewer=stage]');
-          const previous = strip.querySelector('[data-slot=photo-viewer-photo]')
-            .parentElement.previousElementSibling;
+          const previous =
+            strip.querySelector(photo).parentElement.previousElementSibling;
           window.stripHits = [];
           const start = performance.now();
           let eased = false;
@@ -13763,12 +13755,11 @@ async function photoViewer({ browser, origin, engine }) {
             requestAnimationFrame(look);
           };
           requestAnimationFrame(look);
-        });
+        }, PHOTO);
         await control('Previous photo').click();
         const moved = await counted('1 of 4');
         const hits = await page.evaluate(() => window.stripHits);
-        await page.keyboard.press('Escape');
-        const shut = await hidden(viewer);
+        const shut = await escape();
         return {
           pass:
             zoomed.scale === 4 &&
@@ -13849,8 +13840,7 @@ async function photoViewer({ browser, origin, engine }) {
         await page.getByRole('button', { name: 'Read the article' }).click();
         await open();
         const again = await focusInfo(page);
-        await page.keyboard.press('Escape');
-        const shut = await hidden(viewer);
+        const shut = await escape();
         return {
           pass:
             during.inert &&
@@ -13877,8 +13867,7 @@ async function photoViewer({ browser, origin, engine }) {
         const name = await stage.getAttribute('aria-label');
         const reloaded = await read();
         await focusUntil(page, /@dialog$/);
-        await page.keyboard.press('Escape');
-        const shut = await hidden(viewer);
+        const shut = await escape();
         const after = await read();
         return {
           pass:
@@ -13897,7 +13886,7 @@ async function photoViewer({ browser, origin, engine }) {
 
     results.push(
       await attemptOn(errors, 'photo-failed', async () => {
-        await opener(bridge).click();
+        await open(bridge);
         const third = await counted('3 of 4');
         await focusUntil(page, /@dialog$/);
         await page.keyboard.press('ArrowRight');
@@ -13909,8 +13898,7 @@ async function photoViewer({ browser, origin, engine }) {
         const name = await stage.getAttribute('aria-label');
         const zoomIn = await control('Zoom in').isDisabled();
         const next = await control('Next photo').isDisabled();
-        await page.keyboard.press('Escape');
-        const shut = await hidden(viewer);
+        const shut = await escape();
         return {
           pass:
             third &&
@@ -13931,13 +13919,18 @@ async function photoViewer({ browser, origin, engine }) {
     await context.close();
   }
 
-  for (const [width, height] of [
+  // Each layout check opens its own page, so they run side by side; the
+  // results keep their order.
+  const layouts = [
     [375, 812],
     [1280, 800],
-  ])
-    for (const colorScheme of ['light', 'dark'])
-      results.push(
-        await attempt(`photo-layout-${width}-${colorScheme}`, async () => {
+  ].flatMap(([width, height]) =>
+    ['light', 'dark'].map((colorScheme) => [width, height, colorScheme]),
+  );
+  results.push(
+    ...(await Promise.all(
+      layouts.map(([width, height, colorScheme]) =>
+        attempt(`photo-layout-${width}-${colorScheme}`, async () => {
           const own = await newPage(browser, {
             viewport: { width, height },
             colorScheme,
@@ -13945,11 +13938,9 @@ async function photoViewer({ browser, origin, engine }) {
           });
           try {
             await article(own.page);
-            await own.page.getByRole('button', { name: lead }).click();
-            await own.page.locator('[data-slot=photo-viewer-photo]').waitFor();
-            await settle(own.page);
+            await openOn(own.page);
             await own.page.addScriptTag({ content: contrastScript });
-            const m = await own.page.evaluate(() => {
+            const m = await own.page.evaluate((photo) => {
               const dialog = document.querySelector('[role=dialog]');
               const box = (el) => {
                 const r = el.getBoundingClientRect();
@@ -13959,9 +13950,7 @@ async function photoViewer({ browser, origin, engine }) {
               };
               return {
                 stage: box(dialog.querySelector('[data-photo-viewer=stage]')),
-                photo: box(
-                  dialog.querySelector('[data-slot=photo-viewer-photo]'),
-                ),
+                photo: box(dialog.querySelector(photo)),
                 buttons: [...dialog.querySelectorAll('button')].map((b) => ({
                   name: b.getAttribute('aria-label'),
                   box: box(b),
@@ -13969,7 +13958,7 @@ async function photoViewer({ browser, origin, engine }) {
                 })),
                 contrast: window.uiContrast(dialog),
               };
-            });
+            }, PHOTO);
             const [left, top, right, bottom] = m.photo;
             const centred =
               Math.abs(left + right - width) < 1 &&
@@ -14004,7 +13993,9 @@ async function photoViewer({ browser, origin, engine }) {
             await own.context.close();
           }
         }),
-      );
+      ),
+    )),
+  );
 
   results.push(
     await attempt('photo-real-pinch', async () => {
@@ -14017,8 +14008,7 @@ async function photoViewer({ browser, origin, engine }) {
       });
       try {
         await article(own.page, (l) => l.tap());
-        await own.page.getByRole('button', { name: lead }).tap();
-        await own.page.locator('[data-slot=photo-viewer-photo]').waitFor();
+        await openOn(own.page, lead, (l) => l.tap());
         const before = await viewOf(own.page);
         const cdp = await own.context.newCDPSession(own.page);
         // Two fingers on the photo, moved apart to twice their distance.

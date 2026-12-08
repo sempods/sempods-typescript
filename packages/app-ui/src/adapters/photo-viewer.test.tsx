@@ -13,7 +13,10 @@ import { createPortal } from 'react-dom';
 import { SdkLocaleProvider } from '@sempods/app-sdk/react';
 import { PhotoViewer, type ViewerPhoto } from './photo-viewer.js';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const photos: ViewerPhoto[] = [
   { src: 'harbour.jpg', alt: 'A harbour at dawn' },
@@ -104,22 +107,18 @@ it('asks once to close, however often Escape comes', async () => {
 
 it('asks again a second after the app kept it open', () => {
   let now = 1000;
-  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-  try {
-    const onIndexChange = vi.fn();
-    render(
-      <PhotoViewer photos={photos} index={0} onIndexChange={onIndexChange} />,
-    );
-    const close = screen.getByRole('button', { name: 'Close' });
-    fireEvent.click(close);
-    now = 1999;
-    fireEvent.click(close);
-    now = 2000;
-    fireEvent.click(close);
-    expect(onIndexChange.mock.calls).toEqual([[null], [null]]);
-  } finally {
-    clock.mockRestore();
-  }
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  const onIndexChange = vi.fn();
+  render(
+    <PhotoViewer photos={photos} index={0} onIndexChange={onIndexChange} />,
+  );
+  const close = screen.getByRole('button', { name: 'Close' });
+  fireEvent.click(close);
+  now = 1999;
+  fireEvent.click(close);
+  now = 2000;
+  fireEvent.click(close);
+  expect(onIndexChange.mock.calls).toEqual([[null], [null]]);
 });
 
 it('asks for the next photo and follows the app’s answer', async () => {
@@ -176,49 +175,41 @@ it('leaves the app’s own controls their keys, also in their popovers', () => {
 
 it('shows a photo the app puts at the shown position whole', () => {
   // A 1200 × 600 stage; the market photo is 2400 × 1600, the new one 100 × 100.
-  const box = vi
-    .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
-    .mockReturnValue(1200);
-  const height = vi
-    .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
-    .mockReturnValue(600);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
   const small = (img: HTMLImageElement) => img.src.endsWith('/new.jpg');
-  const width = vi
-    .spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get')
-    .mockImplementation(function (this: HTMLImageElement) {
-      return small(this) ? 100 : 2400;
-    });
-  const natural = vi
-    .spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get')
-    .mockImplementation(function (this: HTMLImageElement) {
-      return small(this) ? 100 : 1600;
-    });
-  try {
-    const { rerender } = render(
-      <PhotoViewer photos={photos} index={1} onIndexChange={() => {}} />,
-    );
-    const shown = () =>
-      document.querySelector<HTMLImageElement>(
-        '[data-slot=photo-viewer-photo]',
-      )!;
-    fireEvent.load(shown());
-    fireEvent.keyDown(screen.getByRole('img'), { key: '+' });
-    expect(shown().style.transform).toBe(
-      'translate(-300px, -300px) scale(0.75)',
-    );
-    const replaced = [
-      photos[0]!,
-      { src: 'new.jpg', alt: 'A new photo' },
-      photos[2]!,
-    ];
-    rerender(
-      <PhotoViewer photos={replaced} index={1} onIndexChange={() => {}} />,
-    );
-    fireEvent.load(shown());
-    expect(shown().style.transform).toBe('translate(550px, 250px) scale(1)');
-  } finally {
-    for (const spy of [box, height, width, natural]) spy.mockRestore();
-  }
+  vi.spyOn(
+    HTMLImageElement.prototype,
+    'naturalWidth',
+    'get',
+  ).mockImplementation(function (this: HTMLImageElement) {
+    return small(this) ? 100 : 2400;
+  });
+  vi.spyOn(
+    HTMLImageElement.prototype,
+    'naturalHeight',
+    'get',
+  ).mockImplementation(function (this: HTMLImageElement) {
+    return small(this) ? 100 : 1600;
+  });
+  const { rerender } = render(
+    <PhotoViewer photos={photos} index={1} onIndexChange={() => {}} />,
+  );
+  const shown = () =>
+    document.querySelector<HTMLImageElement>('[data-slot=photo-viewer-photo]')!;
+  fireEvent.load(shown());
+  fireEvent.keyDown(screen.getByRole('img'), { key: '+' });
+  expect(shown().style.transform).toBe('translate(-300px, -300px) scale(0.75)');
+  const replaced = [
+    photos[0]!,
+    { src: 'new.jpg', alt: 'A new photo' },
+    photos[2]!,
+  ];
+  rerender(
+    <PhotoViewer photos={replaced} index={1} onIndexChange={() => {}} />,
+  );
+  fireEvent.load(shown());
+  expect(shown().style.transform).toBe('translate(550px, 250px) scale(1)');
 });
 
 it('shows nothing while closed', () => {

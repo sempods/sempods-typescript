@@ -1,13 +1,16 @@
 import {
+  memo,
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import {
   ChevronLeftIcon,
@@ -28,11 +31,17 @@ import {
 } from 'react-aria-components';
 import { useSdkLocale } from '@sempods/app-sdk/react';
 import { cn } from 'cn';
-import { GAP, PhotoViewerState } from './photo-viewer-state.js';
 import {
-  fitView,
+  GAP,
+  PhotoViewerState,
+  STRIP_MS,
+  loadedSize,
+  type ViewerHost,
+} from './photo-viewer-state.js';
+import {
   isMaxZoom,
   isZoomed,
+  placed,
   zoomStep,
   type Point,
 } from './photo-zoom.js';
@@ -116,7 +125,14 @@ export function PhotoViewer({
         data-slot="photo-viewer"
         className="fixed inset-0 outline-none"
       >
-        <ViewerDialog label={label ?? t.photo}>
+        <DialogPrimitive
+          aria-label={label ?? t.photo}
+          className="relative h-dvh w-full text-white outline-none"
+          // React Aria leaves `aria-modal` out for a WebKit bug that focuses
+          // the first focusable element in an iframe; the photo comes first
+          // here, which is where the focus starts anyway (#445).
+          render={(props) => <section {...props} aria-modal="true" />}
+        >
           {shown !== null && (
             <Viewer
               photos={photos}
@@ -126,36 +142,9 @@ export function PhotoViewer({
               actions={actions}
             />
           )}
-        </ViewerDialog>
+        </DialogPrimitive>
       </ModalPrimitive>
     </ModalOverlayPrimitive>
-  );
-}
-
-/**
- * React Aria leaves `aria-modal` out for a WebKit bug that focuses the first
- * focusable element in an iframe; the photo comes first here, which is where
- * the focus starts anyway (#445).
- */
-function ViewerDialog({
-  label,
-  children,
-}: {
-  readonly label: string;
-  readonly children: ReactNode;
-}) {
-  const dialog = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    dialog.current?.setAttribute('aria-modal', 'true');
-  }, []);
-  return (
-    <DialogPrimitive
-      ref={dialog}
-      aria-label={label}
-      className="relative h-dvh w-full text-white outline-none"
-    >
-      {children}
-    </DialogPrimitive>
   );
 }
 
@@ -184,6 +173,15 @@ const reducedMotion = () =>
   typeof matchMedia === 'function' &&
   matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** A client point in an element's own coordinates. */
+function pointIn(
+  el: Element,
+  event: { readonly clientX: number; readonly clientY: number },
+): Point {
+  const rect = el.getBoundingClientRect();
+  return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+}
+
 function Viewer({
   photos,
   index,
@@ -198,12 +196,11 @@ function Viewer({
   readonly actions: ReactNode;
 }) {
   const t = useAdapterTexts();
-  const { messages } = useSdkLocale();
   const hint = useId();
   const stageRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const host = {
-    src: (at: number) => photos[at]?.src,
+  const host: ViewerHost = {
+    src: (at) => photos[at]?.src,
     count: photos.length,
     request,
     requestClose,
@@ -213,16 +210,13 @@ function Viewer({
   // This render's photos and index, before the browser paints and before
   // any input or the strip's timer reaches the viewer.
   useLayoutEffect(() => {
-    state.host = host;
-    state.sync(index);
+    state.sync(index, host);
   });
   const snapshot = useSyncExternalStore(state.subscribe, state.getSnapshot);
   useEffect(() => () => state.dispose(), [state]);
 
-  const stagePoint = (event: { clientX: number; clientY: number }): Point => {
-    const rect = stageRef.current!.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-  };
+  const stagePoint = (event: { clientX: number; clientY: number }) =>
+    pointIn(stageRef.current!, event);
 
   // The stage's size, and the focus on the photo, so the keys work at once
   // (React Aria remembered the opener before this runs and returns the
@@ -245,13 +239,14 @@ function Viewer({
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const point = (event: { clientX: number; clientY: number }) => {
-      const rect = stage.getBoundingClientRect();
-      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    };
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      state.wheel(event.deltaY, event.deltaMode, event.ctrlKey, point(event));
+      state.wheel(
+        event.deltaY,
+        event.deltaMode,
+        event.ctrlKey,
+        pointIn(stage, event),
+      );
     };
     const onGestureStart = (event: Event) => {
       event.preventDefault();
@@ -264,7 +259,7 @@ function Viewer({
         clientX: number;
         clientY: number;
       };
-      state.gestureChange(pinch.scale, point(pinch));
+      state.gestureChange(pinch.scale, pointIn(stage, pinch));
     };
     const prevent = (event: Event) => event.preventDefault();
     stage.addEventListener('wheel', onWheel, { passive: false });
@@ -284,14 +279,10 @@ function Viewer({
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
-      // A pointer that is gone already has nothing to capture.
+      // A pointer the browser does not know as active, such as a synthetic
+      // one, cannot be captured.
     }
-    state.pointerDown(
-      event.pointerId,
-      event.pointerType,
-      stagePoint(event),
-      event.timeStamp,
-    );
+    state.pointerDown(event.pointerId, stagePoint(event), event.timeStamp);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) =>
     state.pointerMove(event.pointerId, stagePoint(event), event.timeStamp);
@@ -317,22 +308,15 @@ function Viewer({
     if (state.key(event.key)) event.preventDefault();
   };
 
+  // From this render's photos: the state's host is still the last one's.
   const { stage, sizes } = snapshot;
-  const count = photos.length;
-  const status = sizes.get(photos[snapshot.index]?.src ?? '');
-  const size = status && status !== 'failed' ? status : null;
-  const view =
-    size && stage.width && stage.height
-      ? (snapshot.view ?? fitView(size, stage))
-      : null;
+  const src = photos[snapshot.index]?.src;
+  const status = sizes.get(src ?? '');
+  const size = loadedSize(sizes, src);
+  const view = placed(size, stage, snapshot.view);
   const zoomed = !!(size && view && isZoomed(view, size, stage));
-  const atMax = !!(size && view && isMaxZoom(view, size, stage));
-  // A control that its own press disables hands the focus to the photo
-  // first, so the focus stays in the viewer.
-  const press = (action: () => void, disablesItself: boolean) => () => {
-    if (disablesItself) stageRef.current?.focus({ preventScroll: true });
-    action();
-  };
+  const canZoomIn = !!(size && view && !isMaxZoom(view, size, stage));
+  // Whether a step ends at fit or at the most, so it disables its control.
   const outEndsAtFit = !!(
     size &&
     view &&
@@ -368,21 +352,26 @@ function Viewer({
           className={cn(
             'absolute inset-0',
             snapshot.ease === 'strip' &&
-              'motion-safe:transition-transform motion-safe:duration-[250ms] motion-safe:ease-out',
+              'motion-safe:transition-transform motion-safe:duration-(--strip-ms) motion-safe:ease-out',
           )}
-          style={{ transform: `translateX(${snapshot.offset}px)` }}
+          style={
+            {
+              transform: `translateX(${snapshot.offset}px)`,
+              '--strip-ms': `${STRIP_MS}ms`,
+            } as CSSProperties
+          }
         >
           {[-1, 0, 1].map((place) => {
             const at = snapshot.index + place;
             const photo = photos[at];
             if (!photo) return null;
-            const known = sizes.get(photo.src);
-            const placed =
-              known && known !== 'failed' && stage.width && stage.height
-                ? place === 0
-                  ? (snapshot.view ?? fitView(known, stage))
-                  : fitView(known, stage)
-                : null;
+            const known = loadedSize(sizes, photo.src);
+            const lies = place === 0 ? view : placed(known, stage);
+            const measure = (img: HTMLImageElement) =>
+              state.loaded(photo.src, {
+                width: img.naturalWidth,
+                height: img.naturalHeight,
+              });
             return (
               // Each slide clips its photo: a zoomed one moving away must not
               // cover the neighbour easing in.
@@ -397,22 +386,13 @@ function Viewer({
                   // A photo from the cache may have loaded before React
                   // listens.
                   ref={(img) => {
-                    if (img?.complete && img.naturalWidth)
-                      state.loaded(photo.src, {
-                        width: img.naturalWidth,
-                        height: img.naturalHeight,
-                      });
+                    if (img?.complete && img.naturalWidth) measure(img);
                   }}
                   src={photo.src}
                   alt=""
                   draggable={false}
                   data-slot={place === 0 ? 'photo-viewer-photo' : undefined}
-                  onLoad={(event) =>
-                    state.loaded(photo.src, {
-                      width: event.currentTarget.naturalWidth,
-                      height: event.currentTarget.naturalHeight,
-                    })
-                  }
+                  onLoad={(event) => measure(event.currentTarget)}
                   onError={() => state.loaded(photo.src, 'failed')}
                   className={cn(
                     'absolute top-0 left-0 max-w-none origin-top-left select-none',
@@ -421,11 +401,11 @@ function Viewer({
                       'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out',
                   )}
                   style={
-                    placed && known && known !== 'failed'
+                    lies && known
                       ? {
                           width: known.width,
                           height: known.height,
-                          transform: `translate(${placed.x}px, ${placed.y}px) scale(${placed.scale})`,
+                          transform: `translate(${lies.x}px, ${lies.y}px) scale(${lies.scale})`,
                         }
                       : { visibility: 'hidden' }
                   }
@@ -459,6 +439,62 @@ function Viewer({
           <p>{t.photoFailed}</p>
         </div>
       )}
+      <ViewerControls
+        state={state}
+        stageRef={stageRef}
+        actionsRef={actionsRef}
+        index={snapshot.index}
+        count={photos.length}
+        zoomed={zoomed}
+        canZoomIn={canZoomIn}
+        outEndsAtFit={outEndsAtFit}
+        inEndsAtMax={inEndsAtMax}
+        actions={actions}
+        requestClose={requestClose}
+      />
+    </div>
+  );
+}
+
+/**
+ * The toolbar and the moves. Apart from the photo, so a pan or a pinch, which
+ * changes neither, does not render them again.
+ */
+const ViewerControls = memo(function ViewerControls({
+  state,
+  stageRef,
+  actionsRef,
+  index,
+  count,
+  zoomed,
+  canZoomIn,
+  outEndsAtFit,
+  inEndsAtMax,
+  actions,
+  requestClose,
+}: {
+  readonly state: PhotoViewerState;
+  readonly stageRef: RefObject<HTMLDivElement | null>;
+  readonly actionsRef: RefObject<HTMLDivElement | null>;
+  readonly index: number;
+  readonly count: number;
+  readonly zoomed: boolean;
+  readonly canZoomIn: boolean;
+  readonly outEndsAtFit: boolean;
+  readonly inEndsAtMax: boolean;
+  readonly actions: ReactNode;
+  readonly requestClose: () => void;
+}) {
+  const t = useAdapterTexts();
+  const { messages } = useSdkLocale();
+  // A control that its own press disables hands the focus to the photo
+  // first, so the focus stays in the viewer.
+  const press = (action: () => void, disablesItself: boolean) => () => {
+    if (disablesItself) stageRef.current?.focus({ preventScroll: true });
+    action();
+  };
+  return (
+    <>
       <div
         data-slot="photo-viewer-toolbar"
         className="absolute inset-x-0 top-0 flex items-center gap-1 bg-black/60 pt-[max(0.25rem,env(safe-area-inset-top))] pr-[max(0.25rem,env(safe-area-inset-right))] pb-1 pl-[max(0.25rem,env(safe-area-inset-left))]"
@@ -471,7 +507,7 @@ function Viewer({
             className="px-3 text-sm tabular-nums"
           >
             {t.photoCount
-              .replace('{index}', String(snapshot.index + 1))
+              .replace('{index}', String(index + 1))
               .replace('{count}', String(count))}
           </span>
         )}
@@ -485,7 +521,7 @@ function Viewer({
           </ViewerButton>
           <ViewerButton
             aria-label={t.zoomIn}
-            isDisabled={!view || atMax}
+            isDisabled={!canZoomIn}
             onPress={press(() => state.step(1), inEndsAtMax)}
           >
             <ZoomInIcon />
@@ -515,21 +551,21 @@ function Viewer({
           <ViewerButton
             className="absolute top-[calc(50%-1.375rem)] left-[max(0.5rem,env(safe-area-inset-left))] bg-black/50"
             aria-label={t.previousPhoto}
-            isDisabled={snapshot.index === 0}
-            onPress={press(() => state.go(-1), snapshot.index === 1)}
+            isDisabled={index === 0}
+            onPress={press(() => state.go(-1), index === 1)}
           >
             <ChevronLeftIcon />
           </ViewerButton>
           <ViewerButton
             className="absolute top-[calc(50%-1.375rem)] right-[max(0.5rem,env(safe-area-inset-right))] bg-black/50"
             aria-label={t.nextPhoto}
-            isDisabled={snapshot.index === count - 1}
-            onPress={press(() => state.go(1), snapshot.index === count - 2)}
+            isDisabled={index === count - 1}
+            onPress={press(() => state.go(1), index === count - 2)}
           >
             <ChevronRightIcon />
           </ViewerButton>
         </>
       )}
-    </div>
+    </>
   );
-}
+});

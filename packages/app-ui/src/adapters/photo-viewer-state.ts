@@ -7,6 +7,7 @@ import {
   isZoomed,
   onPhoto,
   panBy,
+  placed,
   resizeView,
   swipeTarget,
   toggleZoom,
@@ -21,7 +22,7 @@ import {
 /** Space between neighbouring photos in the strip. */
 export const GAP = 24;
 /** How far an arrow key moves a zoomed photo, as PhotoSwipe does. */
-export const KEY_PAN = 80;
+const KEY_PAN = 80;
 /** The strip's ease to a neighbour. */
 export const STRIP_MS = 250;
 /** A pointer that moves further than this is no tap. */
@@ -41,7 +42,7 @@ export interface ViewerSnapshot {
   readonly sizes: ReadonlyMap<string, Size | 'failed'>;
 }
 
-/** What the viewer needs from its component; replaced on every render. */
+/** What the viewer needs from its component; new on every render. */
 export interface ViewerHost {
   /** The address of the photo at a position, if there is one. */
   src(index: number): string | undefined;
@@ -52,14 +53,15 @@ export interface ViewerHost {
   reducedMotion(): boolean;
 }
 
+type Sample = { readonly time: number; readonly x: number };
+
 type Gesture =
   | {
       readonly kind: 'drag';
-      readonly type: string;
       readonly start: Point;
       last: Point;
       moved: boolean;
-      samples: { readonly time: number; readonly x: number }[];
+      samples: Sample[];
     }
   | {
       readonly kind: 'pinch';
@@ -68,13 +70,37 @@ type Gesture =
       readonly view: PhotoView;
     };
 
+const dragFrom = (point: Point, time: number, moved: boolean): Gesture => ({
+  kind: 'drag',
+  start: point,
+  last: point,
+  moved,
+  samples: [{ time, x: point.x }],
+});
+
+/** The last 100 ms of a drag up to `time`. */
+const recent = (samples: readonly Sample[], time: number) =>
+  samples.filter((sample) => time - sample.time < 100);
+
 const middleOf = (a: Point, b: Point): Point => ({
   x: (a.x + b.x) / 2,
   y: (a.y + b.y) / 2,
 });
 
+const sameView = (a: PhotoView | null, b: PhotoView | null) =>
+  a === b || (!!a && !!b && a.scale === b.scale && a.x === b.x && a.y === b.y);
+
+/** A loaded photo's own size; one loading or failed has none. */
+export function loadedSize(
+  sizes: ViewerSnapshot['sizes'],
+  src: string | undefined,
+): Size | null {
+  const size = sizes.get(src ?? '');
+  return size && size !== 'failed' ? size : null;
+}
+
 export class PhotoViewerState {
-  host: ViewerHost;
+  #host: ViewerHost;
   #snapshot: ViewerSnapshot;
   readonly #listeners = new Set<() => void>();
   /** Moves the viewer asked for that the app has not answered yet. */
@@ -95,7 +121,7 @@ export class PhotoViewerState {
   #gestureScale = 1;
 
   constructor(index: number, host: ViewerHost) {
-    this.host = host;
+    this.#host = host;
     this.#appIndex = index;
     this.#shownSrc = host.src(index);
     this.#snapshot = {
@@ -115,9 +141,21 @@ export class PhotoViewerState {
 
   readonly getSnapshot = () => this.#snapshot;
 
+  /** Changes the snapshot; one that shows the same renders nothing. */
   #set(next: Partial<ViewerSnapshot>) {
-    this.#snapshot = { ...this.#snapshot, ...next };
-    if (next.index !== undefined) this.#shownSrc = this.host.src(next.index);
+    if (next.index !== undefined) this.#shownSrc = this.#host.src(next.index);
+    const was = this.#snapshot;
+    const now = { ...was, ...next };
+    if (
+      now.index === was.index &&
+      now.offset === was.offset &&
+      now.ease === was.ease &&
+      now.stage === was.stage &&
+      now.sizes === was.sizes &&
+      sameView(now.view, was.view)
+    )
+      return;
+    this.#snapshot = now;
     for (const listener of this.#listeners) listener();
   }
 
@@ -127,20 +165,21 @@ export class PhotoViewerState {
    * the view and a gesture to the shown one, the strip's ease to the
    * neighbour it moves to.
    */
-  sync(index: number) {
-    if (this.host.src(this.#snapshot.index) !== this.#shownSrc) {
+  sync(index: number, host: ViewerHost) {
+    this.#host = host;
+    if (host.src(this.#snapshot.index) !== this.#shownSrc) {
       // The app's photos changed under the shown one: the viewer shows what
       // the app's index names now. Its moves still unanswered named the old
       // positions.
       this.#pending = [];
       this.#appIndex = index;
-      return this.#show(index, this.host.src(index) === this.#shownSrc);
+      return this.#show(index, host.src(index) === this.#shownSrc);
     }
     const settle = this.#settle;
-    if (settle && this.host.src(settle.target) !== settle.src) {
+    if (settle && host.src(settle.target) !== settle.src) {
       // The neighbour the strip eases to moved or is gone.
       this.#cancelStrip();
-      this.#set({ offset: 0, ease: 'strip' });
+      this.#springBack();
     }
     if (index === this.#appIndex) return;
     this.#appIndex = index;
@@ -173,25 +212,16 @@ export class PhotoViewerState {
     });
   }
 
-  /** A photo's own size, once it has loaded. */
-  size(index = this.#snapshot.index): Size | null {
-    const size = this.#snapshot.sizes.get(this.host.src(index) ?? '');
-    return size && size !== 'failed' ? size : null;
+  /** The shown photo's own size, once it has loaded. */
+  size(): Size | null {
+    const { sizes, index } = this.#snapshot;
+    return loadedSize(sizes, this.#host.src(index));
   }
 
   /** The shown photo's view, once its size and the stage's are known. */
   view(): PhotoView | null {
-    const size = this.size();
     const { stage, view } = this.#snapshot;
-    if (!size || !stage.width || !stage.height) return null;
-    return view ?? fitView(size, stage);
-  }
-
-  /** Whether the shown photo is larger than its fit. */
-  zoomed(): boolean {
-    const size = this.size();
-    const view = this.view();
-    return !!(size && view && isZoomed(view, size, this.#snapshot.stage));
+    return placed(this.size(), stage, view);
   }
 
   dispose() {
@@ -231,15 +261,20 @@ export class PhotoViewerState {
   #arrive(target: number) {
     this.#set({ index: target, view: null, offset: 0, ease: null });
     this.#pending.push(target);
-    this.host.request(target);
+    this.#host.request(target);
+  }
+
+  /** The strip eases back to the shown photo. */
+  #springBack() {
+    if (this.#snapshot.offset !== 0) this.#set({ offset: 0, ease: 'strip' });
   }
 
   /** Shows the neighbour in `direction`, easing the strip there. */
   go(direction: -1 | 1) {
     this.finishStrip();
     const target = this.#snapshot.index + direction;
-    if (target < 0 || target >= this.host.count) return;
-    if (this.host.reducedMotion()) return this.#arrive(target);
+    if (target < 0 || target >= this.#host.count) return;
+    if (this.#host.reducedMotion()) return this.#arrive(target);
     this.#set({
       offset: -direction * (this.#snapshot.stage.width + GAP),
       ease: 'strip',
@@ -247,7 +282,7 @@ export class PhotoViewerState {
     this.#settle = {
       timer: setTimeout(() => this.finishStrip(), STRIP_MS),
       target,
-      src: this.host.src(target),
+      src: this.#host.src(target),
     };
   }
 
@@ -291,17 +326,15 @@ export class PhotoViewerState {
         this.finishStrip();
         const size = this.size();
         const view = this.view();
-        if (size && view && this.zoomed()) {
+        const stage = this.#snapshot.stage;
+        if (size && view && isZoomed(view, size, stage)) {
           const along = (minus: string, plus: string) =>
             key === minus ? KEY_PAN : key === plus ? -KEY_PAN : 0;
           const delta = {
             x: along('ArrowLeft', 'ArrowRight'),
             y: along('ArrowUp', 'ArrowDown'),
           };
-          this.#zoomTo(
-            panBy(view, delta, size, this.#snapshot.stage).view,
-            true,
-          );
+          this.#zoomTo(panBy(view, delta, size, stage).view, true);
           return true;
         }
         if (key === 'ArrowLeft') this.go(-1);
@@ -351,18 +384,11 @@ export class PhotoViewerState {
     this.#zoomAround(() => this.#gestureScale * scale, point);
   }
 
-  pointerDown(id: number, type: string, point: Point, time: number) {
+  pointerDown(id: number, point: Point, time: number) {
     this.finishStrip();
     this.#pointers.set(id, point);
     if (this.#pointers.size === 1) {
-      this.#gesture = {
-        kind: 'drag',
-        type,
-        start: point,
-        last: point,
-        moved: false,
-        samples: [{ time, x: point.x }],
-      };
+      this.#gesture = dragFrom(point, time, false);
     } else if (this.#pointers.size === 2) {
       const [a, b] = [...this.#pointers.values()] as [Point, Point];
       const view = this.view();
@@ -372,7 +398,7 @@ export class PhotoViewerState {
         middle: middleOf(a, b),
         view,
       };
-      if (this.#snapshot.offset !== 0) this.#set({ offset: 0, ease: 'strip' });
+      this.#springBack();
     }
   }
 
@@ -390,16 +416,13 @@ export class PhotoViewerState {
       delta = { x: point.x - from.x, y: point.y - from.y };
     }
     gesture.last = point;
-    gesture.samples = [
-      ...gesture.samples.filter((sample) => time - sample.time < 100),
-      { time, x: point.x },
-    ];
+    gesture.samples = [...recent(gesture.samples, time), { time, x: point.x }];
     this.#drag(delta);
   }
 
   #pinch(gesture: Extract<Gesture, { kind: 'pinch' }>) {
     const size = this.size();
-    if (!size || this.#pointers.size < 2) return;
+    if (!size) return;
     const [a, b] = [...this.#pointers.values()] as [Point, Point];
     const middle = middleOf(a, b);
     const stage = this.#snapshot.stage;
@@ -438,16 +461,15 @@ export class PhotoViewerState {
         dx = next;
       }
     }
-    const zoomed = !!(size && view && isZoomed(view, size, stage));
-    if (zoomed && size && view) {
+    if (size && view && isZoomed(view, size, stage)) {
       const panned = panBy(view, { x: dx, y: delta.y }, size, stage);
       view = panned.view;
       dx = panned.rest;
-    }
+    } else view = kept;
     offset += dx;
     if (offset > 0 && index === 0) offset = 0;
-    if (offset < 0 && index === this.host.count - 1) offset = 0;
-    this.#set({ view: zoomed ? view : kept, offset, ease: null });
+    if (offset < 0 && index === this.#host.count - 1) offset = 0;
+    this.#set({ view, offset, ease: null });
   }
 
   pointerEnd(
@@ -462,34 +484,20 @@ export class PhotoViewerState {
     if (!gesture || gesture.kind === 'pinch') {
       // The finger that stays pans on, and is never a tap.
       const [rest] = [...this.#pointers.values()];
-      this.#gesture = rest
-        ? {
-            kind: 'drag',
-            type,
-            start: rest,
-            last: rest,
-            moved: true,
-            samples: [{ time, x: rest.x }],
-          }
-        : null;
+      this.#gesture = rest ? dragFrom(rest, time, true) : null;
       return;
     }
     if (this.#pointers.size > 0) return;
     this.#gesture = null;
-    if (cancelled) {
-      if (this.#snapshot.offset !== 0) this.#set({ offset: 0, ease: 'strip' });
-      return;
-    }
-    if (!gesture.moved) return this.#tap(gesture.type, point, time);
+    if (cancelled) return this.#springBack();
+    // An unmoved drag has had this one pointer alone.
+    if (!gesture.moved) return this.#tap(type, point, time);
     const offset = this.#snapshot.offset;
     if (offset === 0) return;
-    // The last 100 ms up to the release: a finger held still before it
-    // lifts is no flick.
-    const recent = [...gesture.samples, { time, x: point.x }].filter(
-      (sample) => time - sample.time < 100,
-    );
-    const first = recent[0]!;
-    const last = recent[recent.length - 1]!;
+    // A finger held still before it lifts is no flick.
+    const samples = recent([...gesture.samples, { time, x: point.x }], time);
+    const first = samples[0]!;
+    const last = samples[samples.length - 1]!;
     const velocity =
       last.time > first.time
         ? (last.x - first.x) / (last.time - first.time)
@@ -500,10 +508,10 @@ export class PhotoViewerState {
       velocity,
       this.#snapshot.stage.width,
       index > 0,
-      index < this.host.count - 1,
+      index < this.#host.count - 1,
     );
     if (target !== 0) this.go(target);
-    else this.#set({ offset: 0, ease: 'strip' });
+    else this.#springBack();
   }
 
   /**
@@ -517,7 +525,7 @@ export class PhotoViewerState {
     if (type === 'mouse') {
       if (size && view && onPhoto(view, size, point))
         this.#zoomTo(toggleZoom(view, point, size, stage), true);
-      else this.host.requestClose();
+      else this.#host.requestClose();
       return;
     }
     if (isDoubleTap(this.#lastTap, time, point)) {

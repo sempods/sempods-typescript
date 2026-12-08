@@ -9,25 +9,29 @@ import {
 const big = { width: 2400, height: 1600 };
 const three = ['photo-0', 'photo-1', 'photo-2'];
 
+/** The app's photos, by address; its requests go to `requests`. */
+const host = (
+  srcs: readonly string[],
+  requests: (number | null)[] = [],
+  reduced = false,
+): ViewerHost => ({
+  src: (at) => srcs[at],
+  count: srcs.length,
+  request: (at) => requests.push(at),
+  requestClose: () => requests.push(null),
+  reducedMotion: () => reduced,
+});
+
 // Three 2400 × 1600 photos on a 1200 × 600 stage: each fits at 0.375,
 // 900 × 600 at (150, 0).
 function viewer({ index = 0, reduced = false, sizes = [big, big, big] } = {}) {
   const requests: (number | null)[] = [];
-  const host = (srcs: readonly string[]): ViewerHost => ({
-    src: (at) => srcs[at],
-    count: srcs.length,
-    request: (at) => requests.push(at),
-    requestClose: () => requests.push(null),
-    reducedMotion: () => reduced,
-  });
-  const state = new PhotoViewerState(index, host(three));
+  const state = new PhotoViewerState(index, host(three, requests, reduced));
   state.resize({ width: 1200, height: 600 });
   sizes.forEach((size, at) => state.loaded(`photo-${at}`, size));
   /** A render of the app's: its index and its photos, by address. */
-  const app = (index: number, srcs: readonly string[] = three) => {
-    state.host = host(srcs);
-    state.sync(index);
-  };
+  const app = (index: number, srcs: readonly string[] = three) =>
+    state.sync(index, host(srcs, requests, reduced));
   return { state, requests, app };
 }
 
@@ -43,7 +47,7 @@ afterEach(() => vi.useRealTimers());
 
 /** A press without movement. */
 function tap(state: PhotoViewerState, type: string, x: number, y: number) {
-  state.pointerDown(1, type, { x, y }, at());
+  state.pointerDown(1, { x, y }, at());
   state.pointerEnd(1, type, { x, y }, at(), false);
 }
 
@@ -54,7 +58,7 @@ function drag(
   to: { x: number; y: number },
   { steps = 10, ms = 16, lift = true } = {},
 ) {
-  state.pointerDown(1, 'touch', from, at());
+  state.pointerDown(1, from, at());
   for (let i = 1; i <= steps; i++)
     state.pointerMove(
       1,
@@ -70,15 +74,7 @@ function drag(
 it('shows the whole photo once its size and the stage are known', () => {
   const { state } = viewer();
   expect(state.view()).toEqual(fit);
-  expect(state.zoomed()).toBe(false);
-  const empty = new PhotoViewerState(0, {
-    src: () => 'photo',
-    count: 1,
-    request: () => {},
-    requestClose: () => {},
-    reducedMotion: () => false,
-  });
-  expect(empty.view()).toBeNull();
+  expect(new PhotoViewerState(0, host(['photo'])).view()).toBeNull();
 });
 
 describe('a mouse', () => {
@@ -113,19 +109,19 @@ describe('touch', () => {
   it('toggles zoom with a double-tap and ignores a single one', () => {
     const { state, requests } = viewer();
     tap(state, 'touch', 300, 300);
-    expect(state.zoomed()).toBe(false);
+    expect(state.view()).toEqual(fit);
     tap(state, 'touch', 305, 305);
     expect(state.view()!.scale).toBe(1);
     time += 1000;
     tap(state, 'touch', 600, 300);
-    expect(state.zoomed()).toBe(true);
+    expect(state.view()!.scale).toBe(1);
     expect(requests).toEqual([]);
   });
 
   it('pinches around the fingers and pans with them', () => {
     const { state } = viewer();
-    state.pointerDown(1, 'touch', { x: 500, y: 300 }, at());
-    state.pointerDown(2, 'touch', { x: 700, y: 300 }, at());
+    state.pointerDown(1, { x: 500, y: 300 }, at());
+    state.pointerDown(2, { x: 700, y: 300 }, at());
     // Twice the distance, the middle 50 px to the right.
     state.pointerMove(1, { x: 450, y: 300 }, at());
     state.pointerMove(2, { x: 850, y: 300 }, at());
@@ -194,7 +190,7 @@ describe('swipes', () => {
 
   it('spring back from a short drag held still before the release', () => {
     const { state, requests } = viewer();
-    state.pointerDown(1, 'touch', { x: 600, y: 300 }, at(0));
+    state.pointerDown(1, { x: 600, y: 300 }, at(0));
     state.pointerMove(1, { x: 590, y: 300 }, at(10));
     state.pointerMove(1, { x: 580, y: 300 }, at(10));
     // 1 px/ms until the finger stops; it lifts two seconds later.
@@ -212,7 +208,7 @@ describe('swipes', () => {
     const { state, requests } = viewer();
     state.go(1);
     expect(state.getSnapshot().index).toBe(0);
-    state.pointerDown(1, 'touch', { x: 10, y: 10 }, at());
+    state.pointerDown(1, { x: 10, y: 10 }, at());
     expect(state.getSnapshot()).toMatchObject({ index: 1, offset: 0 });
     expect(requests).toEqual([1]);
   });
@@ -339,8 +335,8 @@ describe('the app’s photos changing', () => {
     [
       'a pinch',
       (state) => {
-        state.pointerDown(1, 'touch', { x: 500, y: 300 }, at());
-        state.pointerDown(2, 'touch', { x: 700, y: 300 }, at());
+        state.pointerDown(1, { x: 500, y: 300 }, at());
+        state.pointerDown(2, { x: 700, y: 300 }, at());
         state.pointerMove(2, { x: 800, y: 300 }, at());
       },
       ['photo-1*', 'photo-1*', 'new', 'photo-1*', 'photo-2'],
@@ -403,7 +399,7 @@ it('leaves a pinch with fingers to Pointer Events in Safari', () => {
   state.gestureStart();
   state.gestureChange(2, { x: 600, y: 300 });
   expect(state.view()!.scale).toBe(0.75);
-  state.pointerDown(1, 'touch', { x: 500, y: 300 }, at());
+  state.pointerDown(1, { x: 500, y: 300 }, at());
   state.gestureChange(4, { x: 600, y: 300 });
   expect(state.view()!.scale).toBe(0.75);
 });
