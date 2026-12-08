@@ -88,6 +88,8 @@ export class PhotoViewerState {
   #gesture: Gesture | null = null;
   #lastTap: { readonly time: number; readonly point: Point } | null = null;
   #gestureScale = 1;
+  /** The photo the view belongs to, by its address. */
+  #viewSrc: string | undefined;
 
   constructor(index: number, host: ViewerHost) {
     this.host = host;
@@ -110,7 +112,18 @@ export class PhotoViewerState {
 
   #set(next: Partial<ViewerSnapshot>) {
     this.#snapshot = { ...this.#snapshot, ...next };
+    if (next.view) this.#viewSrc = this.host.src(this.#snapshot.index);
     for (const listener of this.#listeners) listener();
+  }
+
+  /**
+   * The app's photos may have changed: a view kept for another photo at the
+   * shown position goes, so the new one shows whole.
+   */
+  photosChanged() {
+    const { view, index } = this.#snapshot;
+    if (view && this.host.src(index) !== this.#viewSrc)
+      this.#set({ view: null, ease: null });
   }
 
   /** A photo's own size, once it has loaded. */

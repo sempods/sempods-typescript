@@ -291,6 +291,22 @@ it('zooms the photo the strip arrives at by its own size', () => {
   expect(state.view()!.scale).toBe(0.75);
 });
 
+it('lets a zoomed view go when the app replaces the shown photo', () => {
+  const { state } = viewer();
+  state.key('+');
+  const zoomed = state.view();
+  // New photos with the same addresses keep the view.
+  state.host = { ...state.host };
+  state.photosChanged();
+  expect(state.view()).toEqual(zoomed);
+  state.host = {
+    ...state.host,
+    src: (at) => (at === 0 ? 'other' : `photo-${at}`),
+  };
+  state.photosChanged();
+  expect(state.getSnapshot().view).toBeNull();
+});
+
 it('keeps a zoomed photo at the centre when the stage changes size', () => {
   const { state } = viewer();
   state.key('+');

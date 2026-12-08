@@ -174,6 +174,53 @@ it('leaves the app’s own controls their keys, also in their popovers', () => {
   ).toBe(false);
 });
 
+it('shows a photo the app puts at the shown position whole', () => {
+  // A 1200 × 600 stage; the market photo is 2400 × 1600, the new one 100 × 100.
+  const box = vi
+    .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+    .mockReturnValue(1200);
+  const height = vi
+    .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+    .mockReturnValue(600);
+  const small = (img: HTMLImageElement) => img.src.endsWith('/new.jpg');
+  const width = vi
+    .spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get')
+    .mockImplementation(function (this: HTMLImageElement) {
+      return small(this) ? 100 : 2400;
+    });
+  const natural = vi
+    .spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get')
+    .mockImplementation(function (this: HTMLImageElement) {
+      return small(this) ? 100 : 1600;
+    });
+  try {
+    const { rerender } = render(
+      <PhotoViewer photos={photos} index={1} onIndexChange={() => {}} />,
+    );
+    const shown = () =>
+      document.querySelector<HTMLImageElement>(
+        '[data-slot=photo-viewer-photo]',
+      )!;
+    fireEvent.load(shown());
+    fireEvent.keyDown(screen.getByRole('img'), { key: '+' });
+    expect(shown().style.transform).toBe(
+      'translate(-300px, -300px) scale(0.75)',
+    );
+    const replaced = [
+      photos[0]!,
+      { src: 'new.jpg', alt: 'A new photo' },
+      photos[2]!,
+    ];
+    rerender(
+      <PhotoViewer photos={replaced} index={1} onIndexChange={() => {}} />,
+    );
+    fireEvent.load(shown());
+    expect(shown().style.transform).toBe('translate(550px, 250px) scale(1)');
+  } finally {
+    for (const spy of [box, height, width, natural]) spy.mockRestore();
+  }
+});
+
 it('shows nothing while closed', () => {
   render(<PhotoViewer photos={photos} index={null} onIndexChange={() => {}} />);
   expect(screen.queryByRole('dialog')).toBeNull();

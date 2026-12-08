@@ -212,6 +212,7 @@ function Viewer({
   const [state] = useState(() => new PhotoViewerState(index, host));
   useLayoutEffect(() => {
     state.host = host;
+    state.photosChanged();
   });
   const snapshot = useSyncExternalStore(state.subscribe, state.getSnapshot);
   useEffect(() => state.follow(index), [state, index]);
