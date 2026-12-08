@@ -94,14 +94,41 @@ const current = () =>
   );
 let useNav: typeof import('./nav.js').useNav;
 let replaceUrl: typeof import('./nav.js').replaceUrl;
+/**
+ * How the document came to the entry it loaded on, as the browser's
+ * navigation timing tells: each test's document began there, and `reload`
+ * loads it again.
+ */
+let loaded: 'navigate' | 'reload' = 'navigate';
+/**
+ * Announces a move to the stand-in for the Navigation API, where a test has
+ * one: browsers fire its `navigate` event before they make the move.
+ */
+const announce = (navigationType: string, hashChange: boolean) =>
+  (
+    globalThis as { navigation?: Partial<EventTarget> }
+  ).navigation?.dispatchEvent?.(
+    Object.assign(new Event('navigate'), {
+      navigationType,
+      hashChange,
+      destination: { sameDocument: true },
+    }),
+  );
 beforeAll(async () => {
+  Object.defineProperty(performance, 'getEntriesByType', {
+    configurable: true,
+    value: (type: string) => (type === 'navigation' ? [{ type: loaded }] : []),
+  });
   // Browsers keep a copy of an entry's state, which throws for a value they
   // cannot copy, and hand out a new copy after each move to the entry; jsdom
-  // keeps and hands out the object it was given.
+  // keeps and hands out the object it was given. They announce the write as
+  // a push or replace that changes no fragment.
   for (const name of ['pushState', 'replaceState'] as const) {
     const write = History.prototype[name];
     History.prototype[name] = function (this: History, data, ...rest) {
-      write.call(this, structuredClone(data), ...rest);
+      const copy: unknown = structuredClone(data);
+      announce(name === 'pushState' ? 'push' : 'replace', false);
+      write.call(this, copy, ...rest);
     };
   }
   const { get } = Object.getOwnPropertyDescriptor(History.prototype, 'state')!;
@@ -144,14 +171,19 @@ const unlisten = () => {
     if (type === 'popstate' && options === undefined)
       removeEventListener(type, listener);
 };
-/** Loads the document again on the entry the browser is on. */
-async function reload() {
+/**
+ * Loads the document again on the entry the browser is on: by a reload, or,
+ * with `navigate`, as a document that began there.
+ */
+async function reload(type: typeof loaded = 'reload') {
+  loaded = type;
   cleanup();
   unlisten();
   vi.resetModules();
   ({ useNav, replaceUrl } = await import('./nav.js'));
 }
 beforeEach(async () => {
+  loaded = 'navigate';
   startKnown();
   listening = vi.spyOn(window, 'addEventListener');
   vi.resetModules();
@@ -187,6 +219,15 @@ const traverse = (delta: number) => after('popstate', () => history.go(delta));
 const decline = () =>
   act(async () => {
     ask!(false);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+/**
+ * Closes the screen and lets the move arrive: Back to the opener, or the
+ * fallback in place without one.
+ */
+const closing = (fallback: Place) =>
+  act(async () => {
+    nav.close(fallback);
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
 const shown = () => screen.getByTestId('link').textContent;
@@ -314,40 +355,6 @@ it('keeps unknown addresses and shows the address again on a foreign entry', asy
   ]);
 });
 
-it('counts a fragment entry, so a declined Back returns to the shown entry', async () => {
-  render(<Frame />);
-  openList();
-  const list = state().position!;
-  // A fragment link: a new entry at the same address, without a position.
-  await after('hashchange', () => (location.hash = 'section'));
-  expect(state().position).toBe(list + 1);
-  act(() => nav.go({ page: 'task' }));
-  expect(state().position).toBe(list + 2);
-  asking = true;
-  await traverse(-2);
-  await after('popstate', () => ask!(false));
-  expect([address(), shown(), state().position]).toEqual([
-    '/task',
-    'task',
-    list + 2,
-  ]);
-});
-
-it('closes to the opener past a fragment entry of the screen', async () => {
-  render(<Frame />);
-  act(() => nav.go({ page: 'list' }));
-  act(() => nav.go({ page: 'task' }));
-  const task = state();
-  await after('hashchange', () => (location.hash = 'notes'));
-  expect(state()).toEqual({ ...task, position: task.position! + 1 });
-  await after('popstate', () => nav.close({ page: '' }));
-  expect([address(), shown(), state().position]).toEqual([
-    '/list',
-    'list',
-    task.position! - 1,
-  ]);
-});
-
 it('follows moves made while no frame was mounted', () => {
   render(<Frame />);
   cleanup();
@@ -453,19 +460,15 @@ it("keeps the app's value with its entry, opener and fragment entries", async ()
   // Replacing a legacy address by its canonical form keeps the value.
   act(() => replaceUrl('/?old=other'));
   expect([address(), app()]).toEqual(['/other', { edition: 1 }]);
-  // A fragment link's entry gets it, and moving back to its entry asks nothing.
+  // A fragment link's entry gets it, and moving back to its entry asks
+  // nothing. Without the Navigation API, the router cannot tell that entry
+  // from another script's, so it has no known position.
   await after('hashchange', () => (location.hash = 'notes'));
-  expect(state()).toEqual({
-    ...task,
-    position: task.position! + 1,
-    app: { edition: 1 },
-  });
+  expect(state()).toEqual({ ...task, position: null, app: { edition: 1 } });
   navigate.mockClear();
   await traverse(-1);
   expect(navigate).not.toHaveBeenCalled();
-  await traverse(1);
-  // Close still returns to the opener.
-  await after('popstate', () => nav.close({ page: '' }));
+  await traverse(-1);
   expect([address(), nav.state]).toEqual(['/list', undefined]);
   await traverse(1);
   expect([address(), nav.state]).toEqual(['/other', { edition: 1 }]);
@@ -729,9 +732,16 @@ it.each([
  * one before it.
  */
 interface Slots {
-  readonly _entries: object[];
+  readonly _entries: Slot[];
   readonly _currentIndex: number;
-  traverseHistory(slot: object, flags?: { replacement?: boolean }): void;
+  traverseHistory(
+    slot: Slot,
+    flags?: { replacement?: boolean; nonBlockingEvents?: boolean },
+  ): void;
+}
+/** An entry of jsdom's session history. */
+interface Slot {
+  readonly url: { readonly fragment: string | null };
 }
 const slots = () =>
   (globalThis as unknown as { jsdom: { window: { _sessionHistory: Slots } } })
@@ -745,7 +755,7 @@ const slotKey = (slot: object) => {
   return key;
 };
 /** How the stand-in's list of entries is off, as engines' lists are. */
-type Quirk = 'none' | 'twice' | 'phantom' | 'repeated' | 'misplaced';
+type Quirk = 'none' | 'twice' | 'phantom' | 'repeated' | 'misplaced' | 'absent';
 /**
  * A stand-in for the Navigation API: every entry has a key, which a replace
  * keeps, also a replaced fragment's, and an added entry gets anew. The
@@ -754,10 +764,12 @@ type Quirk = 'none' | 'twice' | 'phantom' | 'repeated' | 'misplaced';
  * address. `phantom` lists one entry more, as Firefox keeps listing the
  * entry such a load replaced, and, once the browser is not on the last
  * entry, drops the one after it: the list then has as many entries as the
- * history, but not the right ones. `repeated` names the first entry like the
- * one before the last, and `misplaced` gives the current entry the index
- * after its own: lists no engine was seen to hand out, which the router
- * checks for all the same.
+ * history, but not the right ones. `absent` names no current entry, as
+ * Firefox does once its list dropped the entry the browser is on. `repeated`
+ * names the first entry like the one before the last, and `misplaced` gives
+ * the current entry the index after its own: lists no engine was seen to
+ * hand out, which the router checks for all the same. It announces each
+ * move by a `navigate` event (see `announce`).
  */
 const navigationOver = (quirk: Quirk) => {
   const entries = () => {
@@ -771,26 +783,31 @@ const navigationOver = (quirk: Quirk) => {
     }
     return keys.map((key, index) => ({ key, index }));
   };
+  const events = new EventTarget();
   return {
     get currentEntry() {
+      if (quirk === 'absent') return null;
       const { _entries, _currentIndex } = slots();
       const key = slotKey(_entries[_currentIndex]!);
       const index = entries().findIndex((e) => e.key === key);
       return { key, index: quirk === 'misplaced' ? index + 1 : index };
     },
     entries,
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    dispatchEvent: events.dispatchEvent.bind(events),
   };
 };
 const stubbedNavigation = navigationOver('none');
 /**
- * The current entry: its key, the browser's or else the router's, and its
- * `history.state`.
+ * The current entry: its key, the browser's where it names the current
+ * entry, else the router's, and its `history.state`.
  */
 const entryOf = () => ({
-  key:
-    'navigation' in globalThis
-      ? stubbedNavigation.currentEntry.key
-      : (raw().key as string),
+  key: (globalThis as { navigation?: { currentEntry: unknown } }).navigation
+    ?.currentEntry
+    ? stubbedNavigation.currentEntry!.key
+    : (raw().key as string),
   state: raw(),
 });
 
@@ -809,14 +826,26 @@ describe.each([
   // The router goes by positions there, checking keys.
   ['with WebKit’s list naming an entry twice', true, 'twice'],
   ['with Firefox’s list keeping a replaced entry', true, 'phantom'],
+  // The router keeps keys of its own and goes by positions there.
+  ['with Firefox naming no current entry', true, 'absent'],
 ] as const)('%s', (_, api, quirk) => {
   /** Whether the router can go by the browser's list. */
   const listed = api && quirk === 'none';
+  /** Whether the browser names the entries' keys. */
+  const keyed = api && quirk !== 'absent';
   beforeAll(() => {
     const history = slots();
     const traverse = history.traverseHistory.bind(history);
+    // jsdom adds or replaces a fragment's entry before it traverses to it,
+    // flagging its events as not blocking; a Back or Forward traverses only.
     // A replaced fragment keeps the replaced entry's key.
     history.traverseHistory = (slot, flags) => {
+      const fragment = Boolean(flags?.nonBlockingEvents);
+      announce(
+        fragment ? (flags!.replacement ? 'replace' : 'push') : 'traverse',
+        slot.url.fragment !==
+          history._entries[history._currentIndex]!.url.fragment,
+      );
       const at = history._entries.indexOf(slot);
       if (flags?.replacement && at > 0)
         slotKeys.set(slot, slotKey(history._entries[at - 1]!));
@@ -910,19 +939,69 @@ describe.each([
     );
   });
 
+  it('counts a fragment link’s entry, so a declined Back returns to the shown entry', async () => {
+    render(<Frame />);
+    openList();
+    const list = entryOf();
+    // A fragment link: a new entry at the same address, without router
+    // state. Without the Navigation API, which announces it, the router
+    // cannot tell it from another script's entry: it has no position.
+    await after('hashchange', () => (location.hash = 'section'));
+    expect(state().position).toBe(
+      api ? (list.state.position as number) + 1 : null,
+    );
+    act(() => nav.go({ page: 'task' }));
+    const task = entryOf();
+    asking = true;
+    await traverse(-2);
+    await decline();
+    // Without a position, staying shows the task again in place on the
+    // list's entry.
+    expect([address(), shown(), entryOf().key]).toEqual([
+      '/task',
+      'task',
+      api ? task.key : list.key,
+    ]);
+  });
+
+  it('closes to the opener past a fragment link’s entry of the screen', async () => {
+    render(<Frame />);
+    openList();
+    const list = entryOf();
+    act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+    const task = state();
+    await after('hashchange', () => (location.hash = 'notes'));
+    expect(state()).toEqual({
+      ...task,
+      position: api ? task.position! + 1 : null,
+    });
+    // Without a position, `close` shows the fallback in place.
+    await closing({ page: '' });
+    expect([address(), shown()]).toEqual(api ? ['/list', 'list'] : ['/', '']);
+    if (api) expect(entryOf()).toEqual(list);
+  });
+
   it('counts a replaced fragment between two entries', async () => {
     render(<Frame />);
     openList();
+    const list = entryOf();
     await after('hashchange', () => (location.hash = 'top'));
     await after('hashchange', () => location.replace('#bottom'));
     const fragment = entryOf();
     act(() => nav.go({ page: 'task' }));
     const task = entryOf();
-    // A declined Back past the fragment to the list: back on the task.
+    // A declined Back past the fragment to the list: back on the task;
+    // without the Navigation API, which announces fragments, the task again
+    // in place on the list's entry.
     asking = true;
     await traverse(-2);
-    await after('popstate', () => ask!(false));
-    expect([address(), shown(), entryOf()]).toEqual(['/task', 'task', task]);
+    await decline();
+    expect([address(), shown(), entryOf().key]).toEqual([
+      '/task',
+      'task',
+      api ? task.key : list.key,
+    ]);
+    if (!api) return;
     // Close goes to the opener: the list at its fragment.
     asking = false;
     await after('popstate', () => nav.close({ page: '' }));
@@ -948,13 +1027,13 @@ describe.each([
     const list = entryOf();
     act(() => nav.go({ page: 'task' }));
     await after('hashchange', () => location.replace('#notes'));
-    await after('popstate', () => nav.close({ page: '' }));
-    expect([address(), location.hash, shown(), entryOf()]).toEqual([
-      '/list',
-      '',
-      'list',
-      list,
-    ]);
+    // Without the Navigation API, the replaced fragment has no position, so
+    // `close` shows the fallback in place.
+    await closing({ page: '' });
+    expect([address(), location.hash, shown()]).toEqual(
+      api ? ['/list', '', 'list'] : ['/', '', ''],
+    );
+    if (api) expect(entryOf()).toEqual(list);
   });
 
   it('renames the entry a pending decision is about, keeping its state', async () => {
@@ -1414,19 +1493,163 @@ describe.each([
     },
   );
 
-  it('keeps a fragment link after Back and Forward to the last entry counted', async () => {
+  it('counts a fragment link after Backs and Forwards over the router’s own entries', async () => {
     render(<Frame />);
     openList();
-    const list = entryOf();
+    act(() => nav.go({ page: 'other' }));
+    const other = entryOf();
     act(() => nav.go({ page: 'task' }));
-    await traverse(-1);
-    await traverse(1);
+    for (const delta of [-1, -1, 1, 1]) await traverse(delta);
+    // The browser announces the fragment link, so `close` returns to the
+    // opener. Without the Navigation API, the entry has no position, and
+    // `close` shows the fallback in place.
     await after('hashchange', () => (location.hash = 'notes'));
-    await after('popstate', () => nav.close({ page: '' }));
-    expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
+    await closing({ page: '' });
+    expect([address(), shown()]).toEqual(api ? ['/other', 'other'] : ['/', '']);
+    if (api) expect(entryOf()).toEqual(other);
   });
 
-  it('keeps an unknown position unknown across a reload', async () => {
+  it('counts a fragment link from the shown entry another script emptied', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }));
+    const task = state().position!;
+    await act(async () => history.replaceState(null, '', '/task'));
+    // The browser keeps the entry's key, so the router knows its position;
+    // where the router keeps the key itself, it is gone with the state.
+    await after('hashchange', () => (location.hash = 'notes'));
+    expect(state().position).toBe(keyed ? task + 1 : null);
+  });
+
+  it('closes past two entries another script added, by the history’s growth', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }));
+    const task = entryOf();
+    await act(async () => {
+      history.pushState(null, '', '/list');
+      history.pushState(null, '', '/list');
+    });
+    act(() => nav.go({ page: 'other' }));
+    await closing({ page: '' });
+    expect([address(), shown(), entryOf()]).toEqual(['/task', 'task', task]);
+  });
+
+  it('counts a fragment link on the entry the document began on', async () => {
+    history.pushState(null, '', '/list');
+    await reload('navigate');
+    render(<Frame />);
+    expect(state().position).toBe(0);
+    await after('hashchange', () => (location.hash = 'section'));
+    expect(state().position).toBe(api ? 1 : null);
+    act(() => nav.go({ page: 'task' }));
+    // Without a position, `close` shows the fallback in place.
+    await closing({ page: '' });
+    expect([address() + location.hash, shown()]).toEqual(
+      api ? ['/list#section', 'list'] : ['/', ''],
+    );
+  });
+
+  it.each([
+    ['nothing', null],
+    ['a string', 'filters-open'],
+  ])(
+    'never undoes towards the start after a reload on an entry where another script wrote %s',
+    async (_, data) => {
+      render(<Frame />);
+      openList();
+      const list = entryOf();
+      act(() => nav.go({ page: 'other' }));
+      const other = entryOf();
+      act(() => nav.go({ page: 'task' }));
+      await act(async () => history.pushState(data, '', '/task'));
+      // The entries before that entry are the reloaded document's too: its
+      // position stays unknown.
+      await reload();
+      render(<Frame />);
+      expect(raw().position ?? null).toBeNull();
+      const foreign = entryOf();
+      asking = true;
+      navigate.mockClear();
+      await traverse(-2);
+      await decline();
+      // By the list back on that entry; by positions, which do not lead back,
+      // the task again in place on the entry the Back reached.
+      expect([address(), shown(), entryOf().key, ask]).toEqual([
+        '/task',
+        'task',
+        listed ? foreign.key : other.key,
+        null,
+      ]);
+      // The list keeps its entry.
+      asking = false;
+      await traverse(listed ? -3 : -1);
+      expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
+    },
+  );
+
+  it.each([
+    ['leaving', true],
+    ['staying', false],
+  ])(
+    'asks about an entry at the shown address that cannot hold the shown value: %s',
+    async (_, left) => {
+      render(<Frame />);
+      openList();
+      act(() => nav.go({ page: 'task' }, { state: { edition: 7 } }));
+      const task = entryOf();
+      await act(async () => history.pushState('filters-open', '', '/task'));
+      await traverse(-1);
+      asking = true;
+      navigate.mockClear();
+      await traverse(1);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      if (left) await act(async () => ask!(true));
+      else await decline();
+      // Leaving shows that entry as a reload there would: without an app
+      // value. Staying keeps the screen, back on its entry by the list.
+      expect([address(), shown(), nav.state, ask]).toEqual([
+        '/task',
+        'task',
+        left ? undefined : { edition: 7 },
+        null,
+      ]);
+      if (left) expect(history.state).toBe('filters-open');
+      else if (listed) expect(entryOf()).toEqual(task);
+    },
+  );
+
+  it.each([
+    ['leaving', true],
+    ['staying', false],
+  ])(
+    'asks about the shown entry with a value another script wrote there: %s',
+    async (_, left) => {
+      render(<Frame />);
+      openList();
+      act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+      await act(async () => {
+        history.replaceState({ ...raw(), app: { edition: 2 } }, '', '/task');
+        history.pushState(null, '', '/overlay');
+      });
+      asking = true;
+      navigate.mockClear();
+      await traverse(-1);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      if (left) await act(async () => ask!(true));
+      else await decline();
+      // Leaving shows the written value; staying writes the shown one back.
+      const shownValue = { edition: left ? 2 : 1 };
+      expect([address(), nav.state, app(), ask]).toEqual([
+        '/task',
+        shownValue,
+        shownValue,
+        null,
+      ]);
+    },
+  );
+
+  it('keeps a fragment link’s position, known or not, across a reload', async () => {
     render(<Frame />);
     openList();
     const list = entryOf();
@@ -1435,20 +1658,19 @@ describe.each([
     act(() => nav.go({ page: 'task' }));
     act(() => nav.go({ page: 'list?sort=due' }));
     await traverse(-1);
-    // A fragment link from an entry that is not the last: by the browser's
-    // list, the entry after the task; else of no known position.
+    // A fragment link from an entry that is not the last: the entry after
+    // the task, where the browser announces it; else of no known position.
     await after('hashchange', () => (location.hash = 'notes'));
     const notes = entryOf();
     expect(notes.state.position).toBe(
-      listed ? (list.state.position as number) + 3 : null,
+      api ? (list.state.position as number) + 3 : null,
     );
     // Reload: the entry keeps its state.
     await reload();
     render(<Frame />);
     expect(entryOf()).toEqual(notes);
-    // Back onto the entry before the task, and staying: by the list back on
-    // the fragment's entry; else the task again in place, as no position
-    // leads back.
+    // Back onto the entry before the task, and staying: back on the
+    // fragment's entry; without a position, the task again in place.
     asking = true;
     navigate.mockClear();
     await traverse(-2);
@@ -1460,15 +1682,15 @@ describe.each([
       navigate.mock.calls.length,
       ask,
     ]).toEqual([
-      listed ? '/task#notes' : '/task',
+      api ? '/task#notes' : '/task',
       'task',
-      listed ? notes.key : other,
+      api ? notes.key : other,
       1,
       null,
     ]);
     // The list keeps its entry.
     asking = false;
-    await traverse(listed ? -3 : -1);
+    await traverse(api ? -3 : -1);
     expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
   });
 
@@ -1494,7 +1716,7 @@ describe.each([
     expect([navigate.mock.calls.length, ask]).toEqual([1, null]);
   });
 
-  it('counts entries of a fragment again once a push drops another script’s entries', async () => {
+  it('counts a fragment link the browser announces after a Back past another script’s entry', async () => {
     render(<Frame />);
     openList();
     act(() => nav.go({ page: 'task' }));
@@ -1506,7 +1728,10 @@ describe.each([
     act(() => nav.go({ page: 'other' }));
     const other = state();
     await after('hashchange', () => (location.hash = 'notes'));
-    expect(state()).toEqual({ ...other, position: other.position! + 1 });
+    expect(state()).toEqual({
+      ...other,
+      position: api ? other.position! + 1 : null,
+    });
   });
 
   it('shows and closes an entry an earlier version wrote', async () => {
@@ -1529,9 +1754,62 @@ describe.each([
       { position: position! + 1, from: position, app: undefined },
     ]);
     // Without the Navigation API, it gets a key once shown.
-    expect(raw().key).toEqual(api ? undefined : expect.any(String));
+    expect(raw().key).toEqual(keyed ? undefined : expect.any(String));
     await after('popstate', () => nav.close({ page: '' }));
     expect([address(), shown(), entryOf()]).toEqual(['/list', 'list', list]);
+  });
+
+  it('counts a fragment link after another script’s entry followed while no frame was mounted', async () => {
+    render(<Frame />);
+    act(() => nav.go({ page: 'task' }));
+    const task = state().position!;
+    cleanup();
+    history.pushState(null, '', '/other');
+    render(<Frame />);
+    expect([shown(), state().position]).toEqual(['other', task + 1]);
+    await after('hashchange', () => (location.hash = 'notes'));
+    expect(state().position).toBe(api ? task + 2 : null);
+  });
+
+  it('counts a fragment link after the shown entry another script emptied and the app renamed', async () => {
+    render(<Frame />);
+    act(() => nav.go({ page: 'task' }));
+    const task = state().position!;
+    await act(async () => history.replaceState(null, '', '/task'));
+    act(() => replaceUrl('/task?tab=2'));
+    expect(state().position).toBe(task);
+    await after('hashchange', () => (location.hash = 'notes'));
+    expect(state().position).toBe(api ? task + 1 : null);
+  });
+
+  it('gives a fragment entry followed while no frame was mounted the shown value', async () => {
+    render(<Frame />);
+    act(() => nav.go({ page: 'task' }, { state: { edition: 3 } }));
+    const task = state();
+    cleanup();
+    await after('hashchange', () => (location.hash = '#section'));
+    render(<Frame />);
+    expect([nav.state, state()]).toEqual([
+      { edition: 3 },
+      { ...task, position: api ? task.position! + 1 : null },
+    ]);
+  });
+
+  it('gives a fragment entry the value of the entry it was followed from while no frame was mounted', async () => {
+    render(<Frame />);
+    act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+    const first = state();
+    act(() => nav.go({ page: 'task' }, { state: { edition: 2 } }));
+    cleanup();
+    await traverse(-1);
+    await after('hashchange', () => (location.hash = '#section'));
+    render(<Frame />);
+    // The fragment link dropped the one entry ahead: the entry after the
+    // first, where the browser announces it.
+    expect([nav.state, state()]).toEqual([
+      { edition: 1 },
+      { ...first, position: api ? first.position! + 1 : null },
+    ]);
   });
 });
 
@@ -1637,65 +1915,12 @@ it.each([
       page,
       'filters-open',
     ]);
-    // The router cannot tell a fragment link from a Back to that entry now.
+    // Without the Navigation API, the router cannot tell a fragment link
+    // from a Back to another script's entry.
     await after('hashchange', () => (location.hash = 'notes'));
     expect(state().position).toBeNull();
   },
 );
-
-it('counts a fragment link after another script’s entry followed while no frame was mounted', async () => {
-  render(<Frame />);
-  act(() => nav.go({ page: 'task' }));
-  const task = state().position!;
-  cleanup();
-  history.pushState(null, '', '/other');
-  render(<Frame />);
-  expect([shown(), state().position]).toEqual(['other', task + 1]);
-  await after('hashchange', () => (location.hash = 'notes'));
-  expect(state().position).toBe(task + 2);
-});
-
-it('counts a fragment link after the shown entry another script emptied and the app renamed', async () => {
-  render(<Frame />);
-  act(() => nav.go({ page: 'task' }));
-  const task = state().position!;
-  await act(async () => history.replaceState(null, '', '/task'));
-  act(() => replaceUrl('/task?tab=2'));
-  expect(state().position).toBe(task);
-  await after('hashchange', () => (location.hash = 'notes'));
-  expect(state().position).toBe(task + 1);
-});
-
-it('gives a fragment entry followed while no frame was mounted the shown value', async () => {
-  render(<Frame />);
-  act(() => nav.go({ page: 'task' }, { state: { edition: 3 } }));
-  const task = state();
-  cleanup();
-  await after('hashchange', () => (location.hash = '#section'));
-  render(<Frame />);
-  expect([nav.state, state()]).toEqual([
-    { edition: 3 },
-    { ...task, position: task.position! + 1 },
-  ]);
-});
-
-it('gives a fragment entry the value of the entry it was followed from while no frame was mounted', async () => {
-  render(<Frame />);
-  act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
-  const first = state();
-  act(() => nav.go({ page: 'task' }, { state: { edition: 2 } }));
-  cleanup();
-  await traverse(-1);
-  await after('hashchange', () => (location.hash = '#section'));
-  render(<Frame />);
-  // The fragment link dropped the one entry ahead and kept the history's
-  // length: without the Navigation API, the router cannot tell it from a
-  // replaced fragment, so the entry gets no position (#468).
-  expect([nav.state, state()]).toEqual([
-    { edition: 1 },
-    { ...first, position: null },
-  ]);
-});
 
 it('moves from a stored array with holes to an empty one', () => {
   render(<Frame />);
@@ -1749,10 +1974,50 @@ it('copies an array by its indices, not by its iterator', () => {
   expect(app()).toEqual({ days: [1, 2] });
 });
 
+it.each([
+  ['without a value: the screen’s own, back to the opener', undefined, '/list'],
+  ['with a value: another one, the fallback', { edition: 7 }, '/'],
+])(
+  'closes from another script’s string entry at the shown address added while no frame was mounted %s',
+  async (_, value, at) => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }, { state: value }));
+    cleanup();
+    history.pushState('filters-open', '', '/task');
+    render(<Frame />);
+    expect([shown(), nav.state]).toEqual(['task', undefined]);
+    await closing({ page: '' });
+    expect(address()).toBe(at);
+  },
+);
+
+it.each([
+  ['the first position in a history of one entry', 1, 0],
+  ['no known position in a longer history', undefined, null],
+])(
+  'gives the entry a reload starts on without router state %s',
+  async (_, length, position) => {
+    history.pushState(null, '', '/task');
+    const one =
+      length === undefined
+        ? undefined
+        : vi.spyOn(history, 'length', 'get').mockReturnValue(length);
+    try {
+      await reload();
+      render(<Frame />);
+    } finally {
+      one?.mockRestore();
+    }
+    expect([shown(), state().position ?? null]).toEqual(['task', position]);
+  },
+);
+
 it('reads the value again after a reload, and none on a direct entry', async () => {
-  // A direct entry: a document at an address without history state.
+  // A direct entry: a document that began at an address without history
+  // state.
   history.pushState(null, '', '/task');
-  await reload();
+  await reload('navigate');
   render(<Frame />);
   expect([shown(), nav.state, state()]).toEqual([
     'task',

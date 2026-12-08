@@ -2842,21 +2842,31 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   also when the router starts, the router goes by positions until the
   document loads again. Where Firefox then names no current entry, the router
   keeps a key of its own in that entry's `history.state`, so staying after
-  Back may show the shown entry again in place under a new key. It writes a position only where it knows one: on its
-  own entries, and on a fragment link or another script's entry added after
-  the last entry. Another script's entry that Back or Forward reaches, or one
-  added after entries the router never saw, gets none, and so do the entries
-  the app opens from it; a position stays unknown when the document loads
-  again. An entry whose `history.state` another script set to a string or an
-  array keeps it, also when the document loads on it: the router writes
-  nothing there unless the app replaces that entry (`go` with `replace`, and
-  `close` showing its fallback), and from then on gives a fragment link a
-  position only by the browser's entry list, until the document loads again.
-  Such an entry holds no app value either: once the router shows it again,
-  also after `replaceUrl`, `nav.state` is `undefined`. Without the Navigation API, the router reads an
+  Back may show the shown entry again in place under a new key. It writes a
+  position only where it knows one: on its own entries; on a fragment link's
+  entry, which the browser announces by the Navigation API's `navigate`
+  event, also where Firefox names no current entry; and, no further on than
+  it is, on another script's entry added after the shown entry. The entries
+  the app opens from an entry without a position get none either. Without the
+  Navigation API, the router cannot tell a fragment link's entry from another
+  script's entry at the shown address that Back or Forward reaches, so it
+  gives neither a position: `close` from there shows its fallback, and staying
+  after Back past it shows the shown entry again in place. Another script's
+  entry that Back or Forward reaches gets no position, and an entry without
+  the router's state that the document loads on gets the first one only where
+  the document began there: after a reload or a return to it, the entries
+  before it are the document's too. An entry whose `history.state` another
+  script set to a string or an array keeps it, also when the document loads
+  on it: the router writes nothing there unless the app replaces that entry
+  (`go` with `replace`, and `close` showing its fallback). Such an entry holds
+  no app value either: Back or Forward to it at the shown address asks like a
+  move to another value, and once the router shows it, also after
+  `replaceUrl`, `nav.state` is `undefined`; where staying shows the shown
+  entry again in place on it, `nav.state` keeps the shown value until the
+  document loads again. Without the Navigation API, the router reads an
   entry that keeps the history's length as taking the shown entry's place,
-  also a fragment link or another script's entry that dropped exactly one
-  entry ahead, and counts an entry another script copies with the router's
+  also another script's entry that dropped exactly one entry ahead, and
+  counts an entry another script copies with the router's
   state as the same entry; a script that empties the router's state on an
   entry the app has left can still mislead that count. Where staying after
   Back or Forward lands short of the shown entry, the router goes on to it;

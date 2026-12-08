@@ -2821,6 +2821,67 @@ const routingChecks = (page, origin) => {
       );
       return { pass: back && (await plumberLink.isVisible()), url: page.url() };
     },
+    // A fragment link after Back and Forward through the router's own
+    // entries (Codex, #468): the browser announces it by the Navigation
+    // API's `navigate` event, so Close returns to the opener instead of
+    // showing its fallback, the overview.
+    async 'fragment-after-traversal-close'() {
+      await toListInApp();
+      await openFromList();
+      for (const [delta, arrived] of [
+        [-1, showing('/list', false)],
+        [-1, showing('/', false)],
+        [1, showing('/list', false)],
+        [1, onTask],
+      ]) {
+        await page.evaluate((d) => history.go(d), delta);
+        if (!(await until(page, arrived)))
+          return { pass: false, stuck: delta, history: await historyNow() };
+      }
+      await page.evaluate(() => (location.hash = 'notes'));
+      await until(page, async () => url().hash === '#notes');
+      await closeButton.click();
+      const back = await until(
+        page,
+        async () => (await showing('/list', false)()) && url().hash === '',
+      );
+      return {
+        pass: back && (await plumberLink.isVisible()),
+        url: page.url(),
+        history: await historyNow(),
+      };
+    },
+    // A reload on another script's entry after the router's own (Codex,
+    // #468): Back still reaches the entries before it in the same document,
+    // and its position stays unknown, so staying after a declined Back never
+    // undoes towards the start and writes over the overview's entry.
+    async 'reload-foreign-entry-back-keep'() {
+      await overview();
+      await markEntry('overview');
+      await toList();
+      await openFromList();
+      await page.evaluate((a) => history.pushState(null, '', a), at);
+      await page.reload();
+      await title.waitFor();
+      await dirty();
+      await page.evaluate(() => history.go(-2));
+      const asked = await answer('keep');
+      const stayed = await until(
+        page,
+        async () => pathname() === at && (await consistent()),
+      );
+      const kept = await editKept(title);
+      const after = await historyNow();
+      const overviewKept = after.state?.gateEntry !== 'overview';
+      return {
+        pass: asked && stayed && kept && overviewKept,
+        asked,
+        draftKept: kept,
+        overviewKept,
+        after,
+        url: page.url(),
+      };
+    },
     // Another script's entry between the list and the task (#468): a
     // declined Back onto it and past it returns to the task with the draft,
     // as the router finds the task's entry by its key.
@@ -3101,11 +3162,13 @@ async function withoutNavigationApi({ browser, origin }) {
     const hidden = await page.evaluate(() => window.navigation === undefined);
     results.push({ id: 'navigation-api-hidden', pass: hidden });
     const checks = routingChecks(page, origin);
+    // Without it, the router cannot tell a fragment link's entry from
+    // another script's at the shown address, so it gives that entry no
+    // position (see the unit tests); the fragment checks run with it only.
     for (const id of [
       'foreign-entry-back-keep',
       'foreign-entry-close',
-      'fragment-entry-back-keep',
-      'fragment-replace-close',
+      'reload-foreign-entry-back-keep',
     ]) {
       await loaded(page).catch(() => {});
       await fetch(origin + '/__reset');
