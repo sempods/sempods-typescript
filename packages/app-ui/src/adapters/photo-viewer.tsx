@@ -38,13 +38,7 @@ import {
   loadedSize,
   type ViewerHost,
 } from './photo-viewer-state.js';
-import {
-  isMaxZoom,
-  isZoomed,
-  placed,
-  zoomStep,
-  type Point,
-} from './photo-zoom.js';
+import { isMaxZoom, isZoomed, placed, type Point } from './photo-zoom.js';
 import { useAdapterTexts } from './texts.js';
 
 /** A photo in the viewer. */
@@ -62,7 +56,9 @@ export interface PhotoViewerProps {
   /**
    * Asks to show another photo, or with `null` to close. The viewer moves at
    * once and follows `index` and `photos` when they change; keep the value
-   * on the history entry (`nav.state`), so Back closes the viewer.
+   * on the history entry (`nav.state`), so Back closes the viewer. It counts
+   * on the app to take each move: one the app does not take, such as one a
+   * leave policy refuses, leaves the viewer on the photo it moved to.
    */
   readonly onIndexChange: (index: number | null) => void;
   /** Controls in the toolbar before Close, such as the app's own actions. */
@@ -90,9 +86,9 @@ export function PhotoViewer({
 }: PhotoViewerProps) {
   const t = useAdapterTexts();
   const shown =
-    index === null || photos.length === 0
+    index === null || !Number.isFinite(index) || photos.length === 0
       ? null
-      : Math.min(Math.max(0, index), photos.length - 1);
+      : Math.min(Math.max(0, Math.trunc(index)), photos.length - 1);
   // One close request per opening: Escape held down, or Escape and then
   // Close, must not ask the router to go back twice while the first move
   // is under way. A request the app declines frees the next after a second.
@@ -197,6 +193,7 @@ function Viewer({
 }) {
   const t = useAdapterTexts();
   const hint = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const host: ViewerHost = {
@@ -234,12 +231,21 @@ function Viewer({
     return () => observer.disconnect();
   }, [state]);
 
-  // Native listeners, so the page never zooms or scrolls instead: the wheel
-  // and a trackpad pinch (Ctrl+wheel; gesture events in Safari).
+  // Native listeners on the whole viewer, the toolbar too, so the page never
+  // zooms or scrolls instead: the wheel and a trackpad pinch (Ctrl+wheel;
+  // gesture events in Safari). Over the app's own controls they zoom
+  // nothing, and only a pinch is held back.
   useEffect(() => {
+    const root = rootRef.current;
     const stage = stageRef.current;
-    if (!stage) return;
+    if (!root || !stage) return;
+    const own = (event: Event) =>
+      !actionsRef.current?.contains(event.target as Node);
     const onWheel = (event: WheelEvent) => {
+      if (!own(event)) {
+        if (event.ctrlKey) event.preventDefault();
+        return;
+      }
       event.preventDefault();
       state.wheel(
         event.deltaY,
@@ -250,7 +256,7 @@ function Viewer({
     };
     const onGestureStart = (event: Event) => {
       event.preventDefault();
-      state.gestureStart();
+      if (own(event)) state.gestureStart();
     };
     const onGestureChange = (event: Event) => {
       event.preventDefault();
@@ -259,18 +265,18 @@ function Viewer({
         clientX: number;
         clientY: number;
       };
-      state.gestureChange(pinch.scale, pointIn(stage, pinch));
+      if (own(event)) state.gestureChange(pinch.scale, pointIn(stage, pinch));
     };
     const prevent = (event: Event) => event.preventDefault();
-    stage.addEventListener('wheel', onWheel, { passive: false });
-    stage.addEventListener('gesturestart', onGestureStart);
-    stage.addEventListener('gesturechange', onGestureChange);
-    stage.addEventListener('gestureend', prevent);
+    root.addEventListener('wheel', onWheel, { passive: false });
+    root.addEventListener('gesturestart', onGestureStart);
+    root.addEventListener('gesturechange', onGestureChange);
+    root.addEventListener('gestureend', prevent);
     return () => {
-      stage.removeEventListener('wheel', onWheel);
-      stage.removeEventListener('gesturestart', onGestureStart);
-      stage.removeEventListener('gesturechange', onGestureChange);
-      stage.removeEventListener('gestureend', prevent);
+      root.removeEventListener('wheel', onWheel);
+      root.removeEventListener('gesturestart', onGestureStart);
+      root.removeEventListener('gesturechange', onGestureChange);
+      root.removeEventListener('gestureend', prevent);
     };
   }, [state]);
 
@@ -316,19 +322,14 @@ function Viewer({
   const view = placed(size, stage, snapshot.view);
   const zoomed = !!(size && view && isZoomed(view, size, stage));
   const canZoomIn = !!(size && view && !isMaxZoom(view, size, stage));
-  // Whether a step ends at fit or at the most, so it disables its control.
-  const outEndsAtFit = !!(
-    size &&
-    view &&
-    !isZoomed(zoomStep(view, -1, size, stage), size, stage)
-  );
-  const inEndsAtMax = !!(
-    size &&
-    view &&
-    isMaxZoom(zoomStep(view, 1, size, stage), size, stage)
-  );
+  // One image per address, so a photo keeps its image when the app's list
+  // changes around it; a repeated address by its place.
+  const slides = [-1, 0, 1].flatMap((place) => {
+    const photo = photos[snapshot.index + place];
+    return photo ? [{ place, photo }] : [];
+  });
   return (
-    <div className="absolute inset-0" onKeyDown={onKeyDown}>
+    <div ref={rootRef} className="absolute inset-0" onKeyDown={onKeyDown}>
       {/* The photo comes first, for the focus and for aria-modal. Its area
           keeps clear of the safe-area insets. */}
       <div
@@ -349,6 +350,10 @@ function Viewer({
       >
         <div
           data-slot="photo-viewer-strip"
+          // The move counts once the ease has ended, however long it ran.
+          onTransitionEnd={(event) => {
+            if (event.target === event.currentTarget) state.finishStrip();
+          }}
           className={cn(
             'absolute inset-0',
             snapshot.ease === 'strip' &&
@@ -361,22 +366,26 @@ function Viewer({
             } as CSSProperties
           }
         >
-          {[-1, 0, 1].map((place) => {
-            const at = snapshot.index + place;
-            const photo = photos[at];
-            if (!photo) return null;
+          {slides.map(({ place, photo }, i) => {
             const known = loadedSize(sizes, photo.src);
             const lies = place === 0 ? view : placed(known, stage);
+            // A picture without a size of its own, such as an SVG with only
+            // a viewBox, cannot be placed: it shows as one that failed.
             const measure = (img: HTMLImageElement) =>
-              state.loaded(photo.src, {
-                width: img.naturalWidth,
-                height: img.naturalHeight,
-              });
+              state.loaded(
+                photo.src,
+                img.naturalWidth && img.naturalHeight
+                  ? { width: img.naturalWidth, height: img.naturalHeight }
+                  : 'failed',
+              );
+            const repeated = slides
+              .slice(0, i)
+              .some((slide) => slide.photo.src === photo.src);
             return (
               // Each slide clips its photo: a zoomed one moving away must not
               // cover the neighbour easing in.
               <div
-                key={at}
+                key={repeated ? `${photo.src} ${place}` : photo.src}
                 className="absolute inset-0 overflow-hidden"
                 style={{
                   transform: `translateX(${place * (stage.width + GAP)}px)`,
@@ -447,8 +456,6 @@ function Viewer({
         count={photos.length}
         zoomed={zoomed}
         canZoomIn={canZoomIn}
-        outEndsAtFit={outEndsAtFit}
-        inEndsAtMax={inEndsAtMax}
         actions={actions}
         requestClose={requestClose}
       />
@@ -468,8 +475,6 @@ const ViewerControls = memo(function ViewerControls({
   count,
   zoomed,
   canZoomIn,
-  outEndsAtFit,
-  inEndsAtMax,
   actions,
   requestClose,
 }: {
@@ -480,18 +485,17 @@ const ViewerControls = memo(function ViewerControls({
   readonly count: number;
   readonly zoomed: boolean;
   readonly canZoomIn: boolean;
-  readonly outEndsAtFit: boolean;
-  readonly inEndsAtMax: boolean;
   readonly actions: ReactNode;
   readonly requestClose: () => void;
 }) {
   const t = useAdapterTexts();
   const { messages } = useSdkLocale();
-  // A control that its own press disables hands the focus to the photo
-  // first, so the focus stays in the viewer.
-  const press = (action: () => void, disablesItself: boolean) => () => {
-    if (disablesItself) stageRef.current?.focus({ preventScroll: true });
+  // A control that its own press disables hands the focus to the photo,
+  // before the render that disables it, so the focus stays in the viewer.
+  // It asks the state after the move: a move first ends the strip's ease.
+  const press = (action: () => void, disablesItself: () => boolean) => () => {
     action();
+    if (disablesItself()) stageRef.current?.focus({ preventScroll: true });
   };
   return (
     <>
@@ -515,21 +519,30 @@ const ViewerControls = memo(function ViewerControls({
           <ViewerButton
             aria-label={t.zoomOut}
             isDisabled={!zoomed}
-            onPress={press(() => state.step(-1), outEndsAtFit)}
+            onPress={press(
+              () => state.step(-1),
+              () => !state.zoom().zoomed,
+            )}
           >
             <ZoomOutIcon />
           </ViewerButton>
           <ViewerButton
             aria-label={t.zoomIn}
             isDisabled={!canZoomIn}
-            onPress={press(() => state.step(1), inEndsAtMax)}
+            onPress={press(
+              () => state.step(1),
+              () => state.zoom().atMax,
+            )}
           >
             <ZoomInIcon />
           </ViewerButton>
           <ViewerButton
             aria-label={t.zoomFit}
             isDisabled={!zoomed}
-            onPress={press(() => state.fit(), true)}
+            onPress={press(
+              () => state.fit(),
+              () => true,
+            )}
           >
             <ScanIcon />
           </ViewerButton>
@@ -552,7 +565,10 @@ const ViewerControls = memo(function ViewerControls({
             className="absolute top-[calc(50%-1.375rem)] left-[max(0.5rem,env(safe-area-inset-left))] bg-black/50"
             aria-label={t.previousPhoto}
             isDisabled={index === 0}
-            onPress={press(() => state.go(-1), index === 1)}
+            onPress={press(
+              () => state.go(-1),
+              () => state.target() === 0,
+            )}
           >
             <ChevronLeftIcon />
           </ViewerButton>
@@ -560,7 +576,10 @@ const ViewerControls = memo(function ViewerControls({
             className="absolute top-[calc(50%-1.375rem)] right-[max(0.5rem,env(safe-area-inset-right))] bg-black/50"
             aria-label={t.nextPhoto}
             isDisabled={index === count - 1}
-            onPress={press(() => state.go(1), index === count - 2)}
+            onPress={press(
+              () => state.go(1),
+              () => state.target() === count - 1,
+            )}
           >
             <ChevronRightIcon />
           </ViewerButton>

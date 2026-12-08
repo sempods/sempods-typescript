@@ -36,7 +36,9 @@ it('is a named modal dialog that starts on the shown photo', () => {
   expect(
     document.getElementById(photo.getAttribute('aria-describedby')!)
       ?.textContent,
-  ).toMatch(/^Plus and minus zoom/);
+  ).toMatch(
+    /^Plus and minus zoom, and 0 shows the whole photo\. .* Escape closes\.$/,
+  );
   // The neighbours load beside it, unnamed.
   expect(
     [...dialog.querySelectorAll('img')].map((img) => img.getAttribute('src')),
@@ -121,16 +123,18 @@ it('asks again a second after the app kept it open', () => {
   expect(onIndexChange.mock.calls).toEqual([[null], [null]]);
 });
 
+/** The viewer on an app that takes each move. */
+function Gallery() {
+  const [index, setIndex] = useState<number | null>(0);
+  return (
+    <>
+      <p data-testid="index">{String(index)}</p>
+      <PhotoViewer photos={photos} index={index} onIndexChange={setIndex} />
+    </>
+  );
+}
+
 it('asks for the next photo and follows the app’s answer', async () => {
-  function Gallery() {
-    const [index, setIndex] = useState<number | null>(0);
-    return (
-      <>
-        <p data-testid="index">{String(index)}</p>
-        <PhotoViewer photos={photos} index={index} onIndexChange={setIndex} />
-      </>
-    );
-  }
   render(<Gallery />);
   fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
   await waitFor(() =>
@@ -215,4 +219,79 @@ it('shows a photo the app puts at the shown position whole', () => {
 it('shows nothing while closed', () => {
   render(<PhotoViewer photos={photos} index={null} onIndexChange={() => {}} />);
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('moves at the end of the strip’s ease, not at a photo’s', () => {
+  render(<Gallery />);
+  fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
+  const strip = document.querySelector('[data-slot=photo-viewer-strip]')!;
+  fireEvent.transitionEnd(
+    document.querySelector('[data-slot=photo-viewer-photo]')!,
+  );
+  screen.getByText('1 of 3');
+  fireEvent.transitionEnd(strip);
+  screen.getByText('2 of 3');
+  expect(screen.getByTestId('index').textContent).toBe('1');
+});
+
+it('keeps the focus in the viewer when a quick second press ends at the last photo', () => {
+  render(<Gallery />);
+  const next = screen.getByRole('button', { name: 'Next photo' });
+  next.focus();
+  // The second press comes while the strip still eases to the second photo.
+  fireEvent.click(next);
+  fireEvent.click(next);
+  expect(document.activeElement).toBe(screen.getByRole('img'));
+});
+
+it('holds a pinch back over its toolbar and leaves the app’s controls the wheel', () => {
+  render(
+    <PhotoViewer
+      photos={photos}
+      index={0}
+      onIndexChange={() => {}}
+      actions={<button type="button">Read aloud</button>}
+    />,
+  );
+  const close = screen.getByRole('button', { name: 'Close' });
+  const own = screen.getByRole('button', { name: 'Read aloud' });
+  expect(fireEvent.wheel(close, { ctrlKey: true, deltaY: -10 })).toBe(false);
+  expect(fireEvent.wheel(own, { ctrlKey: true, deltaY: -10 })).toBe(false);
+  expect(fireEvent.wheel(own, { deltaY: 10 })).toBe(true);
+});
+
+it('shows a picture without a size of its own as one that failed', () => {
+  render(<PhotoViewer photos={photos} index={0} onIndexChange={() => {}} />);
+  // jsdom gives every image a natural size of 0 × 0.
+  fireEvent.load(document.querySelector('[data-slot=photo-viewer-photo]')!);
+  expect(screen.getByRole('alert').textContent).toBe(
+    'The photo could not be loaded.',
+  );
+});
+
+it('shows the photo at a whole index, and nothing at no number', () => {
+  const { rerender } = render(
+    <PhotoViewer photos={photos} index={1.5} onIndexChange={() => {}} />,
+  );
+  screen.getByRole('img', { name: 'The market square' });
+  screen.getByText('2 of 3');
+  rerender(
+    <PhotoViewer photos={photos} index={Number.NaN} onIndexChange={() => {}} />,
+  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('keeps a photo’s image when the app puts another before it', () => {
+  const { rerender } = render(
+    <PhotoViewer photos={photos} index={1} onIndexChange={() => {}} />,
+  );
+  const market = document.querySelector('img[src="market.jpg"]');
+  rerender(
+    <PhotoViewer
+      photos={[{ src: 'new.jpg', alt: 'A new photo' }, ...photos]}
+      index={2}
+      onIndexChange={() => {}}
+    />,
+  );
+  expect(document.querySelector('img[src="market.jpg"]')).toBe(market);
 });

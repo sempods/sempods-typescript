@@ -1036,9 +1036,10 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   control that opened it. `photos` lists `{ src, alt }` in reading order,
   `index` is the shown photo or `null` while closed, and `onIndexChange`
   asks for another photo or, with `null`, to close; the viewer moves at
-  once and follows `index` and `photos` when they change. The viewer reads
-  each photo's size once it has loaded, so the app passes none; it loads the
-  neighbours of the shown photo in advance. The photo fits the screen and is
+  once and follows `index` and `photos` when they change, so the app takes
+  each move it asks for. The viewer reads each photo's size once it has
+  loaded, so the app passes none; it loads the neighbours of the shown photo
+  in advance. The photo fits the screen and is
   never enlarged beyond its own pixels; it zooms up to four screen pixels
   per photo pixel, and a zoomed photo's edges stay at the screen's.
 
@@ -2984,7 +2985,10 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   every engine and with one pinch that Chromium synthesizes, not on an
   iPhone, an Android phone or a trackpad. Photos run left to right, also in
   a right-to-left app: a swipe to the left and the right arrow key move to
-  the next photo.
+  the next photo. A move the app does not take, such as one a leave policy
+  refuses, leaves the viewer on the photo it moved to. A picture without a
+  size of its own, such as an SVG with only a `viewBox`, shows as one that
+  could not be loaded.
 - The UI layer adds about 97 KB of gzipped JavaScript to an app (measured in
   the spike with the same components).
 

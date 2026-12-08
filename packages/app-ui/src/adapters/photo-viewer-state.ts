@@ -4,6 +4,7 @@
 import {
   fitView,
   isDoubleTap,
+  isMaxZoom,
   isZoomed,
   onPhoto,
   panBy,
@@ -25,6 +26,11 @@ export const GAP = 24;
 const KEY_PAN = 80;
 /** The strip's ease to a neighbour. */
 export const STRIP_MS = 250;
+/**
+ * When the strip's move counts at the latest: it counts at the end of its
+ * ease, and this ends a move whose ease never ends, as in a hidden page.
+ */
+export const STRIP_LATEST_MS = 2 * STRIP_MS;
 /** A pointer that moves further than this is no tap. */
 const TAP_SLOP = 6;
 
@@ -224,14 +230,36 @@ export class PhotoViewerState {
     return placed(this.size(), stage, view);
   }
 
+  /** Whether the shown photo is larger than its fit, and at its largest. */
+  zoom(): { readonly zoomed: boolean; readonly atMax: boolean } {
+    const size = this.size();
+    const view = this.view();
+    const stage = this.#snapshot.stage;
+    return size && view
+      ? {
+          zoomed: isZoomed(view, size, stage),
+          atMax: isMaxZoom(view, size, stage),
+        }
+      : { zoomed: false, atMax: false };
+  }
+
+  /** The photo the viewer shows once the strip's ease ends. */
+  target(): number {
+    return this.#settle?.target ?? this.#snapshot.index;
+  }
+
   dispose() {
     this.#cancelStrip();
   }
 
-  /** The stage's size; a zoomed photo keeps its centre when it changes. */
+  /**
+   * The stage's size; a zoomed photo keeps its centre when it changes. A
+   * move under way ends first: its ease ran for the old width.
+   */
   resize(stage: Size) {
     const before = this.#snapshot.stage;
     if (stage.width === before.width && stage.height === before.height) return;
+    this.finishStrip();
     const size = this.size();
     const view = this.#snapshot.view;
     this.#set({
@@ -242,7 +270,8 @@ export class PhotoViewerState {
 
   /**
    * What a photo's latest load found: its own size, or that it failed. An
-   * image mounted again, after a move away and back, loads it once more.
+   * image mounted again, after a move away and back, loads it once more;
+   * the shown photo then shows whole, as its view was for its old size.
    */
   loaded(src: string, size: Size | 'failed') {
     const was = this.#snapshot.sizes.get(src);
@@ -255,7 +284,10 @@ export class PhotoViewerState {
         was.height === size.height)
     )
       return;
-    this.#set({ sizes: new Map(this.#snapshot.sizes).set(src, size) });
+    this.#set({
+      sizes: new Map(this.#snapshot.sizes).set(src, size),
+      ...(src === this.#shownSrc ? { view: null } : {}),
+    });
   }
 
   #cancelStrip() {
@@ -265,7 +297,7 @@ export class PhotoViewerState {
     return settle;
   }
 
-  /** Ends a running ease of the strip at once. */
+  /** Ends a running ease of the strip: at its end, or at once. */
   finishStrip() {
     const settle = this.#cancelStrip();
     if (settle) this.#arrive(settle.target);
@@ -293,7 +325,7 @@ export class PhotoViewerState {
       ease: 'strip',
     });
     this.#settle = {
-      timer: setTimeout(() => this.finishStrip(), STRIP_MS),
+      timer: setTimeout(() => this.finishStrip(), STRIP_LATEST_MS),
       target,
       src: this.#host.src(target),
     };
@@ -528,17 +560,19 @@ export class PhotoViewerState {
   }
 
   /**
-   * A mouse click on the photo toggles zoom and beside it closes; a touch
-   * or a pen toggles zoom with a double-tap.
+   * A mouse click on the photo toggles zoom and beside it closes; while the
+   * photo loads, it is neither. A touch or a pen toggles zoom with a
+   * double-tap.
    */
   #tap(type: string, point: Point, time: number) {
     const size = this.size();
     const view = this.view();
-    const stage = this.#snapshot.stage;
+    const { stage, sizes, index } = this.#snapshot;
     if (type === 'mouse') {
       if (size && view && onPhoto(view, size, point))
         this.#zoomTo(toggleZoom(view, point, size, stage), true);
-      else this.#host.requestClose();
+      else if (sizes.has(this.#host.src(index) ?? ''))
+        this.#host.requestClose();
       return;
     }
     if (isDoubleTap(this.#lastTap, time, point)) {

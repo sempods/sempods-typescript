@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   GAP,
   PhotoViewerState,
+  STRIP_LATEST_MS,
   STRIP_MS,
   type ViewerHost,
 } from './photo-viewer-state.js';
@@ -90,6 +91,11 @@ it('shows a photo by its latest load, also one that failed before', () => {
   expect(state.getSnapshot()).toBe(snapshot);
   state.loaded('photo-0', 'failed');
   expect(state.view()).toBeNull();
+  // Another size: a zoom for the old one shows the new one whole.
+  state.loaded('photo-0', big);
+  state.key('+');
+  state.loaded('photo-0', { width: 1200, height: 800 });
+  expect(state.view()).toEqual({ scale: 0.75, x: 150, y: 0 });
 });
 
 describe('a mouse', () => {
@@ -106,6 +112,15 @@ describe('a mouse', () => {
   it('closes the viewer with a click beside the photo', () => {
     const { state, requests } = viewer();
     tap(state, 'mouse', 100, 300);
+    expect(requests).toEqual([null]);
+  });
+
+  it('neither zooms nor closes while the photo loads, and closes once it failed', () => {
+    const { state, requests } = viewer({ sizes: [] });
+    tap(state, 'mouse', 600, 300);
+    expect(requests).toEqual([]);
+    state.loaded('photo-0', 'failed');
+    tap(state, 'mouse', 600, 300);
     expect(requests).toEqual([null]);
   });
 
@@ -177,7 +192,11 @@ describe('swipes', () => {
       offset: -(1200 + GAP),
       ease: 'strip',
     });
+    expect(state.target()).toBe(1);
+    // The ease may run late: its end counts, or the timer at the latest.
     vi.advanceTimersByTime(STRIP_MS);
+    expect(state.getSnapshot().index).toBe(0);
+    vi.advanceTimersByTime(STRIP_LATEST_MS - STRIP_MS);
     expect(state.getSnapshot()).toMatchObject({
       index: 1,
       view: null,
@@ -215,7 +234,7 @@ describe('swipes', () => {
       offset: 0,
       ease: 'strip',
     });
-    vi.advanceTimersByTime(STRIP_MS);
+    vi.advanceTimersByTime(STRIP_LATEST_MS);
     expect(requests).toEqual([]);
   });
 
@@ -293,7 +312,7 @@ describe('the app’s index', () => {
       offset: 0,
       ease: null,
     });
-    vi.advanceTimersByTime(STRIP_MS);
+    vi.advanceTimersByTime(STRIP_LATEST_MS);
     expect(state.getSnapshot().index).toBe(2);
     expect(requests).toEqual([]);
   });
@@ -366,7 +385,7 @@ describe('the app’s photos changing', () => {
         start(state);
         const asked = requests.length;
         app(index, srcs);
-        vi.advanceTimersByTime(STRIP_MS);
+        vi.advanceTimersByTime(STRIP_LATEST_MS);
         // A finger still down moves on: a pinch belongs to its photo.
         state.pointerMove(2, { x: 900, y: 300 }, at());
         const shown = state.getSnapshot();
@@ -398,6 +417,14 @@ describe('the app’s photos changing', () => {
     expect(state.getSnapshot().index).toBe(2);
     expect(state.size()).toEqual(big);
   });
+});
+
+it('ends a move under way when the stage changes size', () => {
+  const { state, requests } = viewer();
+  state.go(1);
+  state.resize({ width: 600, height: 600 });
+  expect(state.getSnapshot()).toMatchObject({ index: 1, offset: 0 });
+  expect(requests).toEqual([1]);
 });
 
 it('keeps a zoomed photo at the centre when the stage changes size', () => {
