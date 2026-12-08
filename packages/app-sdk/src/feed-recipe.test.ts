@@ -172,7 +172,7 @@ describe('queries', () => {
     expect(
       query.match(new RegExp(`LIMIT ${MAX_DETAIL_ROWS + 1}`, 'g')),
     ).toHaveLength(2);
-    expect(query).toContain('IF(LCASE(LANG(?value)) = "de-ch", 0');
+    expect(query).toContain('IF(?tag="de-ch",0,IF(STRSTARTS(?tag,"de-ch-"),1,');
   });
 
   it('expands languages in RFC 4647 lookup order', () => {
@@ -362,6 +362,51 @@ describe('details on Oxigraph', () => {
     expect((await title(['de-AT', 'en']))?.value).toBe('Hallo');
     expect((await title(['en-GB']))?.value).toBe('Hello');
     expect((await title(['it']))?.value).toBe('Plain');
+  });
+
+  it('lets a range match longer tags right after the tag itself', async () => {
+    const title = async (titles: readonly string[], languages: string[]) =>
+      (await engine(titled(titles)).step({ languages })).items[0]!.title?.value;
+    // A longer tag of the range comes before text without a language…
+    expect(await title([text('Plain'), text('Howdy', 'en-US')], ['en'])).toBe(
+      'Howdy',
+    );
+    // …and before the next range, also through a shorter form of a range.
+    expect(
+      await title(
+        [text('Hello', 'en'), text('Hallo', 'de-DE')],
+        ['de-CH', 'en'],
+      ),
+    ).toBe('Hallo');
+    expect(
+      await title([text('Hallo', 'de'), text('Howdy', 'en-US')], ['en', 'de']),
+    ).toBe('Howdy');
+    // The tag itself comes first, then a longer tag of the same range.
+    expect(
+      await title(
+        [text('Hallo', 'de-DE'), text('Grüezi', 'de-CH'), text('Moin', 'de')],
+        ['de'],
+      ),
+    ).toBe('Moin');
+    expect(
+      await title(
+        [text('Hallo', 'de'), text('Servus', 'de-AT-1996')],
+        ['de-AT'],
+      ),
+    ).toBe('Servus');
+    // A range never matches a tag that only starts with the same letters.
+    expect(await title([text('Plain'), text('Deutsch?', 'del')], ['de'])).toBe(
+      'Plain',
+    );
+    // Names of linked nodes are chosen the same way.
+    const e = engine([
+      ...article(art(1), '2026-01-01'),
+      quad(art(1), `${S}author`, `<https://people.example/ada>`),
+      quad('https://people.example/ada', `${S}name`, text('Ada')),
+      quad('https://people.example/ada', `${S}name`, text('Ada L.', 'en-GB')),
+    ]);
+    const { items } = await e.step({ languages: ['en'] });
+    expect(items[0]!.authors[0]!.name?.value).toBe('Ada L.');
   });
 
   it('falls back to any language deterministically, and the preferred predicate within one', async () => {

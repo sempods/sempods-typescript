@@ -225,12 +225,17 @@ const FIELDS = [
 ] as const;
 type Field = (typeof FIELDS)[number];
 
-/** The language rank of `?value`: lookup ranges first, untagged, then any. */
+/**
+ * Binds `?rank`, the language rank of `?value`: for each lookup range the
+ * tag itself, then longer tags that start with it and `-` (`de-DE` for
+ * `de`); then text without a language, then any language.
+ */
 function rank(ranges: readonly string[]) {
-  let expression = `IF(LANG(?value) = "", ${ranges.length}, ${ranges.length + 1})`;
-  for (let i = ranges.length - 1; i >= 0; i--)
-    expression = `IF(LCASE(LANG(?value)) = "${ranges[i]}", ${i}, ${expression})`;
-  return expression;
+  const n = ranges.length;
+  let expression = `IF(?tag="",${2 * n},${2 * n + 1})`;
+  for (let i = n - 1; i >= 0; i--)
+    expression = `IF(?tag="${ranges[i]}",${2 * i},IF(STRSTARTS(?tag,"${ranges[i]}-"),${2 * i + 1},${expression}))`;
+  return `BIND(LCASE(LANG(?value)) AS ?tag) BIND(${expression} AS ?rank)`;
 }
 
 /**
@@ -280,10 +285,10 @@ export function detailsQuery(
       .map((p) => `(${name(p)} ${field(kind) + offset})`)
       .join(' ');
   const title = `VALUES (?p ?pref) {${rows(vocabulary.title)}} GRAPH ?g {?item ?p ?value}
-FILTER(isLiteral(?value)) BIND(${field('title')} AS ?field) BIND(${ranks} AS ?rank)`;
+FILTER(isLiteral(?value)) BIND(${field('title')} AS ?field) ${ranks}`;
   // The names of linked nodes, ranked by language.
   const names = `{VALUES (?link ?field) {${links('author', 1)} ${links('channel', 1)}} VALUES (?p ?pref) {${rows(vocabulary.name)}} GRAPH ?origin {?item ?link ?node} GRAPH ?g {?node ?p ?value}
-FILTER(isLiteral(?value)) BIND(${ranks} AS ?rank)}`;
+FILTER(isLiteral(?value)) ${ranks}}`;
   // Values that are no text: the date, links and image addresses.
   const other = `{{GRAPH ?g {?item ${name(vocabulary.date)} ?value} FILTER(isLiteral(?value)) BIND(${field('date')} AS ?field) BIND(0 AS ?pref)}
 UNION {VALUES (?link ?field ?pref) {${rows(vocabulary.author, `${field('author')} `)} ${rows(vocabulary.channel, `${field('channel')} `)}} GRAPH ?g {?item ?link ?node}}

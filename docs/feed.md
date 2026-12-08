@@ -96,12 +96,14 @@ picture: a direct address, or a linked image node's `thumbnailUrl` or
   the authors, the channel, then the pictures. So a long gallery is cut first,
   and the article has `truncated` set. The articles next to it are complete,
   and no number of values removes an article's title.
-- **Text in the reader's language**: titles and names are chosen by
-  [RFC 4647](https://www.rfc-editor.org/rfc/rfc4647#section-3.4) lookup. For
-  `['de-CH', 'en']` that is `de-CH`, then `de`, then `en`, then text without
-  a language, then any language. The chosen literal is shown as it is, with
-  its own `language`. Within a field, names in the reader's language come
-  first.
+- **Text in the reader's language**: titles and names are chosen by the
+  ranges of an [RFC 4647](https://www.rfc-editor.org/rfc/rfc4647#section-3.4)
+  lookup, and each range also matches longer tags right after the tag
+  itself. For `['de-CH', 'en']` that is `de-CH`, then tags such as
+  `de-CH-1996`, then `de`, then `de-DE` or `de-AT`, then `en`, then `en-US`
+  or `en-GB`, then text without a language, then any language. The chosen
+  literal is shown as it is, with its own `language`. Within a field, names
+  in the reader's language come first.
 - **Where each value comes from**: every value keeps the Context of its
   statement. A link and the name of what it links to keep their own, so an
   author linked in one Context can have a name from another.
@@ -163,8 +165,9 @@ add a scroll trigger that calls the same `feed.more()`.
 - One Pod per feed. Merging the feeds of several Pods is the app's own code.
 - Each page read sorts all eligible articles of the Pod, with the
   eligibility check on each: its cost grows with the Pod, not with the page.
-- The details query has two sub-selects per article: about 1.5 KB of query
-  text per article, 20 articles per read.
+- The details query has two sub-selects per article: about 1.7 KB of query
+  text per article for `['de-CH', 'en']`, 20 articles per read. Each further
+  language range adds about 100 bytes per article.
 - A blank-node article has no IRI for the cursor and is not listed.
 - At most `MAX_LINKS` authors and channels per article, and one picture.
 - Evidence comes from the SDK's tests: the real SELECTs evaluated by the
