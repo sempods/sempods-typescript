@@ -1,0 +1,263 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GAP, PhotoViewerState, STRIP_MS } from './photo-viewer-state.js';
+
+// Three 2400 × 1600 photos on a 1200 × 600 stage: each fits at 0.375,
+// 900 × 600 at (150, 0).
+function viewer({ index = 0, reduced = false } = {}) {
+  const requests: (number | null)[] = [];
+  const state = new PhotoViewerState(index, {
+    src: (at) => (at >= 0 && at < 3 ? `photo-${at}` : undefined),
+    count: 3,
+    request: (at) => requests.push(at),
+    requestClose: () => requests.push(null),
+    reducedMotion: () => reduced,
+  });
+  state.resize({ width: 1200, height: 600 });
+  for (const at of [0, 1, 2])
+    state.loaded(`photo-${at}`, { width: 2400, height: 1600 });
+  return { state, requests };
+}
+
+const fit = { scale: 0.375, x: 150, y: 0 };
+let time = 0;
+const at = (ms = 16) => (time += ms);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  time = 1000;
+});
+afterEach(() => vi.useRealTimers());
+
+/** A press without movement. */
+function tap(state: PhotoViewerState, type: string, x: number, y: number) {
+  state.pointerDown(1, type, { x, y }, at());
+  state.pointerEnd(1, type, { x, y }, at(), false);
+}
+
+/** One pointer from `from`, moved in `steps` to `to`, then lifted. */
+function drag(
+  state: PhotoViewerState,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  { steps = 10, ms = 16, lift = true } = {},
+) {
+  state.pointerDown(1, 'touch', from, at());
+  for (let i = 1; i <= steps; i++)
+    state.pointerMove(
+      1,
+      {
+        x: from.x + ((to.x - from.x) * i) / steps,
+        y: from.y + ((to.y - from.y) * i) / steps,
+      },
+      at(ms),
+    );
+  if (lift) state.pointerEnd(1, 'touch', to, at(ms), false);
+}
+
+it('shows the whole photo once its size and the stage are known', () => {
+  const { state } = viewer();
+  expect(state.view()).toEqual(fit);
+  expect(state.zoomed()).toBe(false);
+  const empty = new PhotoViewerState(0, {
+    src: () => 'photo',
+    count: 1,
+    request: () => {},
+    requestClose: () => {},
+    reducedMotion: () => false,
+  });
+  expect(empty.view()).toBeNull();
+});
+
+describe('a mouse', () => {
+  it('toggles zoom with a click on the photo, at the click', () => {
+    const { state } = viewer();
+    tap(state, 'mouse', 300, 300);
+    // The photo pixel under the click, (400, 800), stays there at 1:1.
+    expect(state.view()).toEqual({ scale: 1, x: -100, y: -500 });
+    expect(state.getSnapshot().ease).toBe('zoom');
+    tap(state, 'mouse', 300, 300);
+    expect(state.view()).toEqual(fit);
+  });
+
+  it('closes the viewer with a click beside the photo', () => {
+    const { state, requests } = viewer();
+    tap(state, 'mouse', 100, 300);
+    expect(requests).toEqual([null]);
+  });
+
+  it('zooms with the wheel around the pointer', () => {
+    const { state } = viewer();
+    state.wheel(-500, 0, false, { x: 300, y: 300 });
+    const view = state.view()!;
+    expect(view.scale).toBeCloseTo(0.375 * Math.exp(1));
+    expect((300 - view.x) / view.scale).toBeCloseTo(400);
+    expect((300 - view.y) / view.scale).toBeCloseTo(800);
+    expect(state.getSnapshot().ease).toBeNull();
+  });
+});
+
+describe('touch', () => {
+  it('toggles zoom with a double-tap and ignores a single one', () => {
+    const { state, requests } = viewer();
+    tap(state, 'touch', 300, 300);
+    expect(state.zoomed()).toBe(false);
+    tap(state, 'touch', 305, 305);
+    expect(state.view()!.scale).toBe(1);
+    time += 1000;
+    tap(state, 'touch', 600, 300);
+    expect(state.zoomed()).toBe(true);
+    expect(requests).toEqual([]);
+  });
+
+  it('pinches around the fingers and pans with them', () => {
+    const { state } = viewer();
+    state.pointerDown(1, 'touch', { x: 500, y: 300 }, at());
+    state.pointerDown(2, 'touch', { x: 700, y: 300 }, at());
+    // Twice the distance, the middle 50 px to the right.
+    state.pointerMove(1, { x: 450, y: 300 }, at());
+    state.pointerMove(2, { x: 850, y: 300 }, at());
+    const view = state.view()!;
+    expect(view.scale).toBeCloseTo(0.75);
+    // The photo pixel first under the middle, (1200, 800), follows it.
+    expect((650 - view.x) / view.scale).toBeCloseTo(1200);
+    // A finger lifted: the other one pans on, and lifting it is no tap.
+    state.pointerEnd(2, 'touch', { x: 850, y: 300 }, at(), false);
+    state.pointerMove(1, { x: 350, y: 300 }, at());
+    expect(state.view()!.x).toBeCloseTo(view.x - 100);
+    state.pointerEnd(1, 'touch', { x: 350, y: 300 }, at(), false);
+    expect(state.view()!.scale).toBeCloseTo(0.75);
+  });
+
+  it('pans a zoomed photo and hands the rest past its edge to the strip', () => {
+    const { state } = viewer();
+    state.wheel(-10000, 0, false, { x: 600, y: 300 });
+    expect(state.view()!.scale).toBe(4);
+    const x = state.view()!.x;
+    drag(state, { x: 600, y: 300 }, { x: 500, y: 250 }, { lift: false });
+    expect(state.view()!.x).toBe(x - 100);
+    expect(state.getSnapshot().offset).toBe(0);
+    state.pointerEnd(1, 'touch', { x: 500, y: 250 }, at(), false);
+    // At the right edge, the move goes on to the next photo.
+    drag(state, { x: 600, y: 300 }, { x: -9000, y: 300 }, { lift: false });
+    expect(state.view()!.x).toBe(1200 - 2400 * 4);
+    expect(state.getSnapshot().offset).toBeLessThan(0);
+  });
+});
+
+describe('swipes', () => {
+  it('move to the next photo past a fifth of the width', () => {
+    const { state, requests } = viewer();
+    drag(state, { x: 900, y: 300 }, { x: 600, y: 320 }, { ms: 50 });
+    expect(state.getSnapshot()).toMatchObject({
+      index: 0,
+      offset: -(1200 + GAP),
+      ease: 'strip',
+    });
+    vi.advanceTimersByTime(STRIP_MS);
+    expect(state.getSnapshot()).toMatchObject({
+      index: 1,
+      view: null,
+      offset: 0,
+      ease: null,
+    });
+    expect(requests).toEqual([1]);
+  });
+
+  it('move with a flick, and at once under reduced motion', () => {
+    const { state, requests } = viewer({ index: 1, reduced: true });
+    drag(state, { x: 300, y: 300 }, { x: 340, y: 300 }, { steps: 4, ms: 10 });
+    expect(state.getSnapshot()).toMatchObject({ index: 0, offset: 0 });
+    expect(requests).toEqual([0]);
+  });
+
+  it('spring back when short, and stop at the first photo', () => {
+    const { state, requests } = viewer();
+    drag(state, { x: 600, y: 300 }, { x: 500, y: 300 }, { ms: 50 });
+    expect(state.getSnapshot()).toMatchObject({ offset: 0, ease: 'strip' });
+    drag(state, { x: 300, y: 300 }, { x: 900, y: 300 }, { lift: false });
+    expect(state.getSnapshot().offset).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it('finish at once when a new touch begins', () => {
+    const { state, requests } = viewer();
+    state.go(1);
+    expect(state.getSnapshot().index).toBe(0);
+    state.pointerDown(1, 'touch', { x: 10, y: 10 }, at());
+    expect(state.getSnapshot()).toMatchObject({ index: 1, offset: 0 });
+    expect(requests).toEqual([1]);
+  });
+});
+
+describe('keys', () => {
+  it('zoom in steps and back to fit', () => {
+    const { state } = viewer();
+    expect(state.key('+')).toBe(true);
+    expect(state.view()!.scale).toBe(0.75);
+    expect(state.key('=')).toBe(true);
+    expect(state.view()!.scale).toBe(1.5);
+    expect(state.key('-')).toBe(true);
+    expect(state.view()!.scale).toBe(0.75);
+    expect(state.key('0')).toBe(true);
+    expect(state.view()).toEqual(fit);
+  });
+
+  it('pan a zoomed photo with the arrows', () => {
+    const { state, requests } = viewer({ index: 1 });
+    state.key('+');
+    const { x, y } = state.view()!;
+    state.key('ArrowRight');
+    state.key('ArrowDown');
+    expect(state.view()).toMatchObject({ x: x - 80, y: y - 80 });
+    expect(requests).toEqual([]);
+  });
+
+  it('move between photos at fit', () => {
+    const { state, requests } = viewer({ index: 1, reduced: true });
+    expect(state.key('ArrowLeft')).toBe(true);
+    expect(state.key('ArrowLeft')).toBe(true);
+    expect(state.getSnapshot().index).toBe(0);
+    expect(state.key('ArrowUp')).toBe(false);
+    expect(state.key('a')).toBe(false);
+    expect(requests).toEqual([0]);
+  });
+});
+
+describe('the app’s index', () => {
+  it('answers the viewer’s own moves without a jump back', () => {
+    const { state, requests } = viewer({ reduced: true });
+    state.go(1);
+    state.go(1);
+    expect(requests).toEqual([1, 2]);
+    state.follow(1);
+    expect(state.getSnapshot().index).toBe(2);
+    state.follow(2);
+    expect(state.getSnapshot().index).toBe(2);
+  });
+
+  it('moves the viewer when the app changes it', () => {
+    const { state } = viewer();
+    state.key('+');
+    state.follow(2);
+    expect(state.getSnapshot()).toMatchObject({ index: 2, view: null });
+  });
+});
+
+it('keeps a zoomed photo at the centre when the stage changes size', () => {
+  const { state } = viewer();
+  state.key('+');
+  state.resize({ width: 600, height: 600 });
+  const view = state.view()!;
+  expect(view.scale).toBe(0.75);
+  expect((300 - view.x) / view.scale).toBeCloseTo(1200);
+});
+
+it('leaves a pinch with fingers to Pointer Events in Safari', () => {
+  const { state } = viewer();
+  state.gestureStart();
+  state.gestureChange(2, { x: 600, y: 300 });
+  expect(state.view()!.scale).toBe(0.75);
+  state.pointerDown(1, 'touch', { x: 500, y: 300 }, at());
+  state.gestureChange(4, { x: 600, y: 300 });
+  expect(state.view()!.scale).toBe(0.75);
+});
