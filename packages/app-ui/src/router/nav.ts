@@ -607,23 +607,10 @@ function current(): Session {
     // The document's entry keeps the router's state, also a position the
     // router did not know; one without gets the first position: no other
     // entry of this document lies before it. Without the Navigation API, it
-    // gets a key too.
+    // gets a key too, where the router can write it (see `put`).
     const known = ours();
     const position = known ? positionOf() : 0;
     const key = keyOf() ?? fresh();
-    if (!known || keyOf() === undefined) {
-      const other: Record<string, unknown> = { ...entry() };
-      // Without the router's state, its opener's tells nothing.
-      if (!known) delete other.from;
-      history.replaceState(
-        {
-          ...other,
-          position: position ?? null,
-          ...(browser() ? {} : { key }),
-        },
-        '',
-      );
-    }
     const shown = here();
     const state = appOf();
     session = {
@@ -632,13 +619,23 @@ function current(): Session {
       view: { address: shown, state },
       key,
       position,
-      from: fromOf(),
+      // Without the router's state, its opener's tells nothing.
+      from: known ? fromOf() : undefined,
       opener: openerOf(),
       settled: history.length,
       listed: true,
       deciding: false,
       frames: [],
     };
+    if (!known || keyOf() === undefined) {
+      const other: Record<string, unknown> = { ...entry() };
+      if (!known) delete other.from;
+      put(session, {
+        ...other,
+        position: position ?? null,
+        ...(browser() ? {} : { key }),
+      });
+    }
     // A list that does not match the history from the start is never used.
     listOf(session);
     // From its first use on, the router hears every Back, Forward and
@@ -672,8 +669,8 @@ const showing = (s: Session) => here() === s.shown && same(appOf(), s.state);
 /**
  * Whether the browser is on the shown entry at the shown address: nothing to
  * decide or undo. The shown entry at another address, which another script
- * renamed it to, is a move, and staying shows the shown address again in
- * place (see `rewrite`).
+ * renamed it to, is a move; staying finds it at the shown position and shows
+ * the shown address again in place (see `rewrite`).
  */
 const onShown = (s: Session) => keyOf() === s.key && here() === s.shown;
 
@@ -684,17 +681,18 @@ function subscribe(listener: () => void) {
 
 /**
  * Replaces the address in place, keeping the entry's router state and the
- * app's value.
+ * app's value, where the entry can hold them (see `put`).
  * Pass it to `createBrowserRuntime({ replaceUrl })`, so the address the
  * runtime returns to after sign-in is the one the app shows.
  */
 export function replaceUrl(url: string): void {
   const s = current();
   const elsewhere = keyOf() !== s.key;
-  // The browser is on another entry than the shown one: one the SDK decides
-  // about, or one a declined move is undone from, keeps its state; the
-  // decision shows it, or the undo leaves it.
-  if (elsewhere && (s.deciding || s.returning)) {
+  // The browser is on another entry than the shown one, or on the shown one
+  // at another address (see `onShown`): one the SDK decides about, or one a
+  // declined move is undone from, keeps its state; the decision shows it, or
+  // the undo leaves it.
+  if (!onShown(s) && (s.deciding || s.returning)) {
     history.replaceState(history.state, '', url);
     return;
   }
@@ -730,13 +728,12 @@ function onPop() {
   const s = current();
   const { returning } = s;
   if (returning) {
-    // A declined move's undo arrived: on the shown entry at the shown
-    // address, or on an entry that shows the shown entry again in place: the
-    // shown entry at another address, which has the shown position, or an
-    // entry the router cannot tell from it. Positions never put entries
-    // further apart than they are: an entry short of the shown one, on the
-    // way from where the undo started, goes on from there. Any other is a
-    // move like any other: the undo went elsewhere.
+    // A declined move's undo arrived: on the shown entry (see `onShown`), or
+    // on an entry the router cannot tell from it, which shows the shown entry
+    // again in place. Positions never put entries further apart than they
+    // are: an entry short of the shown one, on the way from where the undo
+    // started, goes on from there. Any other is a move like any other: the
+    // undo went elsewhere.
     s.returning = undefined;
     if (onShown(s)) return sync(s);
     const position = positionOf();
@@ -793,9 +790,7 @@ async function decide(s: Session) {
  * find from here shows the shown entry again in place.
  */
 function undo(s: Session) {
-  // The browser came back to it while the SDK asked. At another address,
-  // which another script gave it, the shown address returns in place: the
-  // browser takes no steps to it.
+  // The browser came back to it while the SDK asked (see `onShown`).
   if (onShown(s)) return;
   const steps = stepsTo(s, s.key);
   const from = positionOf();

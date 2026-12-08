@@ -2840,15 +2840,20 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   document loads again at its own address, WebKit names a key twice and
   Firefox keeps listing the replaced entry; from the first mismatch, checked
   also when the router starts, the router goes by positions until the
-  document loads again. It writes a position only where it knows one: on its
+  document loads again. Where Firefox then names no current entry, the router
+  keeps a key of its own in that entry's `history.state`, so staying after
+  Back may show the shown entry again in place under a new key. It writes a position only where it knows one: on its
   own entries, and on a fragment link or another script's entry added after
   the last entry. Another script's entry that Back or Forward reaches, or one
   added after entries the router never saw, gets none, and so do the entries
   the app opens from it; a position stays unknown when the document loads
   again. An entry whose `history.state` another script set to a string or an
-  array keeps it: the router writes nothing there, and from then on gives a
-  fragment link a position only by the browser's entry list, until the
-  document loads again. Without the Navigation API, the router reads an
+  array keeps it, also when the document loads on it: the router writes
+  nothing there unless the app replaces that entry (`go` with `replace`, and
+  `close` showing its fallback), and from then on gives a fragment link a
+  position only by the browser's entry list, until the document loads again.
+  Such an entry holds no app value either: once the router shows it again,
+  also after `replaceUrl`, `nav.state` is `undefined`. Without the Navigation API, the router reads an
   entry that keeps the history's length as taking the shown entry's place,
   also a fragment link or another script's entry that dropped exactly one
   entry ahead, and counts an entry another script copies with the router's

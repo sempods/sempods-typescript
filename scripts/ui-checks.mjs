@@ -2464,8 +2464,6 @@ const routingChecks = (page, origin) => {
       return {
         length: history.length,
         at: short(location.href),
-        // The entry's key: the browser's, else the one the router keeps.
-        key: api?.currentEntry?.key ?? history.state?.key,
         state: history.state,
         index: api?.currentEntry?.index,
         entries: api
@@ -2484,7 +2482,6 @@ const routingChecks = (page, origin) => {
       (m) => history.replaceState({ ...history.state, gateEntry: m }, ''),
       mark,
     );
-  const markOf = () => page.evaluate(() => history.state?.gateEntry);
   const isTask = (p) =>
     p.startsWith('/tasks/') && !/^\/tasks\/(add|new)$/.test(p);
   /** What is shown matches the address: the task dialog exactly on tasks. */
@@ -2783,15 +2780,16 @@ const routingChecks = (page, origin) => {
           pathname() === at && url().hash === '' && (await consistent()),
       );
       const kept = await editKept(title);
+      const after = await historyNow();
       // Back on the task's own entry, not on one rewritten as the task.
-      const own = (await markOf()) === 'task';
+      const own = after.state?.gateEntry === 'task';
       return {
         pass: asked && stayed && kept && own,
         asked,
         draftKept: kept,
         own,
         before,
-        after: await historyNow(),
+        after,
         url: page.url(),
       };
     },
@@ -2844,15 +2842,17 @@ const routingChecks = (page, origin) => {
           page,
           async () => pathname() === at && (await consistent()),
         );
+        const kept = await editKept(title);
+        const after = await historyNow();
         declined.push({
           delta,
           asked,
           stayed,
-          kept: await editKept(title),
+          kept,
           // Back on the task's own entry, not on one rewritten as the task.
-          own: (await markOf()) === `task ${delta}`,
+          own: after.state?.gateEntry === `task ${delta}`,
           before,
-          after: await historyNow(),
+          after,
         });
       }
       return {

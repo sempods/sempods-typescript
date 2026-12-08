@@ -124,13 +124,33 @@ let listening: MockInstance<typeof addEventListener>;
 // loads it anew, as a reload of the document on the entry the test before it
 // left the browser on, and stops the one before it.
 /**
- * An entry of unknown position keeps it across a reload: a test the one
- * before left on such an entry starts on a direct entry instead.
+ * An entry of unknown position keeps it across a reload, and so does another
+ * script's string or array state: a test the one before left on such an
+ * entry starts on a direct entry instead.
  */
 const startKnown = () => {
-  if ((history.state as { position?: unknown } | null)?.position === null)
+  const state: unknown = history.state;
+  if (
+    state !== null &&
+    (typeof state !== 'object' ||
+      Array.isArray(state) ||
+      (state as { position?: unknown }).position === null)
+  )
     history.pushState(null, '', location.href);
 };
+/** Stops the routers loaded so far, as their documents are gone. */
+const unlisten = () => {
+  for (const [type, listener, options] of listening.mock.calls)
+    if (type === 'popstate' && options === undefined)
+      removeEventListener(type, listener);
+};
+/** Loads the document again on the entry the browser is on. */
+async function reload() {
+  cleanup();
+  unlisten();
+  vi.resetModules();
+  ({ useNav, replaceUrl } = await import('./nav.js'));
+}
 beforeEach(async () => {
   startKnown();
   listening = vi.spyOn(window, 'addEventListener');
@@ -139,9 +159,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
-  for (const [type, listener, options] of listening.mock.calls)
-    if (type === 'popstate' && options === undefined)
-      removeEventListener(type, listener);
+  unlisten();
   listening.mockRestore();
   asking = false;
   skipping = false;
@@ -1303,37 +1321,43 @@ describe.each([
     ]);
   });
 
-  it('restores the shown address when an undo returns to the shown entry another script renamed', async () => {
+  it('keeps the shown screen when replaceUrl runs while the SDK asks about the shown entry another script renamed', async () => {
     render(<Frame />);
     openList();
     act(() => nav.go({ page: 'task' }));
-    const task = entryOf();
-    // Another script renames the shown entry, keeping its state.
-    await act(async () => history.replaceState(history.state, '', '/other'));
+    await act(async () => {
+      history.replaceState(history.state, '', '/other');
+      history.pushState(null, '', '/overlay');
+    });
     asking = true;
     navigate.mockClear();
     await traverse(-1);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    // The runtime replaces the address while the SDK asks.
+    act(() => replaceUrl('/other?tab=2'));
+    expect([address(), shown()]).toEqual(['/other?tab=2', 'task']);
     await decline();
-    expect([
-      address(),
-      shown(),
-      entryOf().key,
-      navigate.mock.calls.length,
-      ask,
-    ]).toEqual(['/task', 'task', task.key, 1, null]);
+    expect([address(), shown(), ask]).toEqual(['/task', 'task', null]);
   });
 
-  it.each([
+  // Another script's state that is not a plain object.
+  const foreign: [string, unknown][] = [
     ['a string', 'filters-open'],
     ['an array', ['filters']],
-  ])(
-    'keeps another script’s %s on the shown entry when staying restores its address',
+  ];
+
+  it.each([['its state', undefined], ...foreign])(
+    'restores the shown address when an undo returns to the shown entry another script renamed, keeping %s',
     async (_, data) => {
       render(<Frame />);
       openList();
       act(() => nav.go({ page: 'task' }));
-      // Another script renames the shown entry and writes its own state.
-      await act(async () => history.replaceState(data, '', '/other'));
+      const task = entryOf();
+      // Another script renames the shown entry, keeping its state or
+      // writing its own.
+      await act(async () =>
+        history.replaceState(data ?? history.state, '', '/other'),
+      );
       asking = true;
       navigate.mockClear();
       await traverse(-1);
@@ -1344,31 +1368,51 @@ describe.each([
         history.state,
         navigate.mock.calls.length,
         ask,
-      ]).toEqual(['/task', 'task', data, 1, null]);
+      ]).toEqual(['/task', 'task', data ?? task.state, 1, null]);
     },
   );
 
-  it.each([
-    ['a string', 'filters-open'],
-    ['an array', ['filters']],
-  ])('keeps another script’s %s on its entry', async (_, data) => {
-    render(<Frame />);
-    openList();
-    const list = state().position!;
-    await act(async () => history.pushState(data, '', '/other'));
-    act(() => nav.go({ page: 'task' }));
-    await traverse(-1);
-    expect([address(), history.state]).toEqual(['/other', data]);
-    act(() => replaceUrl('/other?tab=2'));
-    expect([address(), history.state]).toEqual(['/other?tab=2', data]);
-    // An entry opened from it: by the browser's list, the one after it;
-    // else of no known position, as the router cannot tell where the
-    // foreign entry lies.
-    act(() => nav.go({ page: 'task' }));
-    expect(state().position).toBe(listed ? list + 2 : null);
-    await traverse(-1);
-    expect([address(), history.state]).toEqual(['/other?tab=2', data]);
-  });
+  it.each(foreign)(
+    'keeps another script’s %s on the entry the router starts on',
+    async (_, data) => {
+      history.pushState(data, '', '/other');
+      render(<Frame />);
+      expect([address(), shown(), history.state]).toEqual([
+        '/other',
+        'other',
+        data,
+      ]);
+      act(() => nav.go({ page: 'task' }));
+      await traverse(-1);
+      expect([address(), shown(), history.state]).toEqual([
+        '/other',
+        'other',
+        data,
+      ]);
+    },
+  );
+
+  it.each(foreign)(
+    'keeps another script’s %s on its entry',
+    async (_, data) => {
+      render(<Frame />);
+      openList();
+      const list = state().position!;
+      await act(async () => history.pushState(data, '', '/other'));
+      act(() => nav.go({ page: 'task' }));
+      await traverse(-1);
+      expect([address(), history.state]).toEqual(['/other', data]);
+      act(() => replaceUrl('/other?tab=2'));
+      expect([address(), history.state]).toEqual(['/other?tab=2', data]);
+      // An entry opened from it: by the browser's list, the one after it;
+      // else of no known position, as the router cannot tell where the
+      // foreign entry lies.
+      act(() => nav.go({ page: 'task' }));
+      expect(state().position).toBe(listed ? list + 2 : null);
+      await traverse(-1);
+      expect([address(), history.state]).toEqual(['/other?tab=2', data]);
+    },
+  );
 
   it('keeps a fragment link after Back and Forward to the last entry counted', async () => {
     render(<Frame />);
@@ -1399,9 +1443,7 @@ describe.each([
       listed ? (list.state.position as number) + 3 : null,
     );
     // Reload: the entry keeps its state.
-    cleanup();
-    vi.resetModules();
-    ({ useNav, replaceUrl } = await import('./nav.js'));
+    await reload();
     render(<Frame />);
     expect(entryOf()).toEqual(notes);
     // Back onto the entry before the task, and staying: by the list back on
@@ -1710,8 +1752,7 @@ it('copies an array by its indices, not by its iterator', () => {
 it('reads the value again after a reload, and none on a direct entry', async () => {
   // A direct entry: a document at an address without history state.
   history.pushState(null, '', '/task');
-  vi.resetModules();
-  ({ useNav, replaceUrl } = await import('./nav.js'));
+  await reload();
   render(<Frame />);
   expect([shown(), nav.state, state()]).toEqual([
     'task',
@@ -1721,9 +1762,7 @@ it('reads the value again after a reload, and none on a direct entry', async () 
   act(() => nav.go({ page: 'task' }, { replace: true, state: { edition: 2 } }));
   expect(state()).toEqual({ position: 0, app: { edition: 2 } });
   // Reload: a new document on the same entry.
-  cleanup();
-  vi.resetModules();
-  ({ useNav, replaceUrl } = await import('./nav.js'));
+  await reload();
   render(<Frame />);
   expect([shown(), nav.state, state()]).toEqual([
     'task',
