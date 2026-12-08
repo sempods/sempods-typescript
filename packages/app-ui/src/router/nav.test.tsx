@@ -1649,6 +1649,28 @@ describe.each([
     },
   );
 
+  it('writes the shown value back where an undo returns to the shown entry another script wrote', async () => {
+    render(<Frame />);
+    openList();
+    act(() => nav.go({ page: 'task' }, { state: { edition: 1 } }));
+    const task = entryOf();
+    await act(async () =>
+      history.replaceState({ ...raw(), app: { edition: 2 } }, '', '/task'),
+    );
+    asking = true;
+    navigate.mockClear();
+    await traverse(-1);
+    await decline();
+    expect([address(), nav.state, app(), ask]).toEqual([
+      '/task',
+      { edition: 1 },
+      { edition: 1 },
+      null,
+    ]);
+    expect(navigate).toHaveBeenCalledTimes(1);
+    if (keyed) expect(entryOf().key).toBe(task.key);
+  });
+
   it('keeps a fragment link’s position, known or not, across a reload', async () => {
     render(<Frame />);
     openList();

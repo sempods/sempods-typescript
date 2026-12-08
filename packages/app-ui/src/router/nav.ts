@@ -692,7 +692,7 @@ function onPop() {
     // started, goes on from there. Any other is a move like any other: the
     // undo went elsewhere.
     s.returning = undefined;
-    if (onShown(s)) return sync(s);
+    if (onShown(s)) return stay(s);
     const position = positionOf();
     if (position === undefined || position === s.position) return rewrite(s);
     const { from } = returning;
@@ -750,10 +750,7 @@ function undo(s: Session) {
   // The browser came back to it while the SDK asked (see `onShown`), or is
   // on it with a value another script wrote there: staying writes the shown
   // value back.
-  if (onShown(s)) {
-    if (!showing(s)) put(stamp(s, s.state));
-    return;
-  }
+  if (onShown(s)) return stay(s);
   const steps = stepsTo(s, s.key);
   const from = positionOf();
   if (steps) return toShown(s, steps, from);
@@ -765,6 +762,14 @@ function undo(s: Session) {
   )
     return toShown(s, s.position - from, from);
   rewrite(s);
+}
+/**
+ * Staying on the shown entry (see `onShown`): an app value another script
+ * wrote there gives way to the shown one, which the screen still shows.
+ */
+function stay(s: Session) {
+  if (!showing(s)) put(stamp(s, s.state));
+  sync(s);
 }
 /**
  * Goes `steps` to the shown entry from the entry at position `from`;
