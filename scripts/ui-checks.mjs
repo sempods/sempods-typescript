@@ -2464,6 +2464,8 @@ const routingChecks = (page, origin) => {
       return {
         length: history.length,
         at: short(location.href),
+        // The entry's key: the browser's, else the one the router keeps.
+        key: api?.currentEntry?.key ?? history.state?.key,
         state: history.state,
         index: api?.currentEntry?.index,
         entries: api
@@ -2759,6 +2761,7 @@ const routingChecks = (page, origin) => {
       await plumberLink.click();
       await title.waitFor();
       await dirty();
+      const before = await historyNow();
       await page.evaluate(() => history.go(-2));
       const asked = await answer('keep');
       const stayed = await until(
@@ -2767,10 +2770,14 @@ const routingChecks = (page, origin) => {
           pathname() === at && url().hash === '' && (await consistent()),
       );
       const kept = await editKept(title);
+      // Back on the task's own entry, not on one rewritten as the task.
+      const after = await historyNow();
       return {
-        pass: asked && stayed && kept,
+        pass: asked && stayed && kept && after.key === before.key,
         asked,
         draftKept: kept,
+        before,
+        after,
         url: page.url(),
       };
     },
@@ -2832,7 +2839,10 @@ const routingChecks = (page, origin) => {
         });
       }
       return {
-        pass: declined.every((d) => d.asked && d.stayed && d.kept),
+        // Back on the task's own entry, not on one rewritten as the task.
+        pass: declined.every(
+          (d) => d.asked && d.stayed && d.kept && d.after.key === d.before.key,
+        ),
         declined,
         url: page.url(),
       };

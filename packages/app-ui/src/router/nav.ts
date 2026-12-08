@@ -128,15 +128,22 @@ interface Session {
    * many entries ahead of the shown one.
    */
   settled: number;
-  /** Whether no entry lies ahead of the shown entry, as after a push. */
-  last: boolean;
+  /**
+   * The last entry, where the router knows it: its key, and `history.length`
+   * when it was the last. While the history keeps that length, no entry lies
+   * after it: an entry added after it lengthens the history, and one added
+   * before it drops it. Back and Forward keep it, so the shown entry is the
+   * last again on arriving there.
+   */
+  end?: { readonly key: string; readonly length: number };
   /**
    * Where entries without the router's state may lie, such as another
    * script's that the router never saw: after this entry. While there may be
    * any, an entry of a fragment gets no position, as the browser may have
    * gone back to one of them instead. A push from this entry or one before it
    * drops them; `key` is empty where the router cannot tell which entry lies
-   * first.
+   * first, such as for an entry the router cannot write (see `put`), and the
+   * mark then stays for the document.
    */
   strays?: { readonly key: string; readonly position?: number };
   /**
@@ -297,14 +304,34 @@ const stamp = (s: Session, app: unknown) => {
   };
 };
 /**
- * Writes `position` and, without the Navigation API, the router's `key` into
- * the current entry, over what else it holds.
+ * Writes `data`, the router's state for the current entry, where that entry
+ * holds nothing or a plain object, and moves it to `url` if given. Another
+ * script's string or array stays as it is: that entry has no position, and
+ * without the Navigation API no key either, so from then on the router
+ * cannot tell an entry of a fragment from a Back or Forward to it (see
+ * `Session.strays`).
  */
-const mark = (position: number | undefined, key = keyOf() ?? fresh()) =>
-  history.replaceState(
-    { ...entry(), ...(browser() ? {} : { key }), position: position ?? null },
-    '',
-  );
+function put(s: Session, data: object, url?: string) {
+  const other: unknown = history.state;
+  const writable = other == null || (plain(other) && !Array.isArray(other));
+  if (!writable) s.strays = { key: '' };
+  if (writable || url !== undefined)
+    history.replaceState(writable ? data : other, '', url);
+}
+/**
+ * Writes `position` and, without the Navigation API, the router's `key` into
+ * the current entry, beside what else it holds (see `put`).
+ */
+const mark = (
+  s: Session,
+  position: number | undefined,
+  key = keyOf() ?? fresh(),
+) =>
+  put(s, {
+    ...entry(),
+    ...(browser() ? {} : { key }),
+    position: position ?? null,
+  });
 /**
  * Whether two values of the app are the same data: JSON-like values by
  * content (copies the browser keeps compare equal), anything else, which only
@@ -378,6 +405,15 @@ function settle(s: Session) {
   s.settled = history.length;
 }
 /**
+ * Whether no entry lay after the shown entry when the router last settled
+ * on it (see `Session.end`).
+ */
+const last = (s: Session) => s.end?.key === s.key && s.end.length === s.settled;
+/** Notes that the current entry, with `key`, is the last one. */
+function ends(s: Session, key: string) {
+  s.end = { key, length: history.length };
+}
+/**
  * Notes that entries without the router's state may lie after the shown
  * entry (see `Session.strays`), keeping the mark of the entry that lies
  * first.
@@ -416,45 +452,46 @@ function drop(s: Session, key: string | undefined, position?: number) {
  * fragment keeps the entry in place; only while the shown entry is the last
  * and no entry without the router's state may lie elsewhere can the router
  * tell them from a Back or Forward to another script's entry. Notes where
- * such entries may lie, and whether the entry is the last one.
+ * such entries may lie, and an entry of a fragment as the last one; `key` is
+ * the arrival's.
  */
-function reach(s: Session): number | undefined {
+function reach(s: Session, key: string): number | undefined {
   const grown = history.length - s.settled;
-  if (keyOf() === s.key) {
-    // The shown entry, also with its state emptied by a replaced fragment.
-    // Entries another script added after it lie ahead of the browser now;
-    // an arrival there marks them (below).
-    if (grown !== 0) s.last = false;
-    return positionOf() ?? s.position;
-  }
+  // The shown entry, also with its state emptied by a replaced fragment.
+  // Entries another script added after it lie ahead of the browser now, and
+  // it is no longer the last; an arrival there marks them (below).
+  if (keyOf() === s.key) return positionOf() ?? s.position;
   const steps = stepsTo(s, s.key);
   let position =
     positionOf() ??
     (typeof steps === 'number' && s.position !== undefined
       ? s.position - steps
       : undefined);
+  const end = last(s);
   const fragment =
     position === undefined &&
     !ours() &&
-    s.last &&
+    end &&
     !s.strays &&
     s.position !== undefined &&
     (grown === 0 || grown === 1);
-  if (fragment) position = s.position! + grown;
+  if (fragment) {
+    position = s.position! + grown;
+    ends(s, key);
+  }
   // Entries another script added after the shown entry, or, where entries
   // lay ahead of it, as many as it dropped, keeping the history's length,
   // unless the browser went on to an entry ahead of the shown one.
   else if (
     grown !== 0 ||
     !(
-      s.last ||
+      end ||
       (position !== undefined &&
         s.position !== undefined &&
         position > s.position)
     )
   )
     stray(s);
-  s.last = fragment;
   return position;
 }
 /**
@@ -476,10 +513,11 @@ function count(s: Session): number | undefined {
         : s.position + Math.max(grown, 1));
   // Their first push dropped every entry after the shown one.
   drop(s, s.key, s.position);
-  if (typeof steps === 'number' ? steps < -1 : !(s.last && grown === 1))
+  if (typeof steps === 'number' ? steps < -1 : !(last(s) && grown === 1))
     stray(s);
-  s.last = true;
-  if (!ours() || keyOf() === undefined) mark(position);
+  const key = keyOf() ?? fresh();
+  if (!ours() || keyOf() === undefined) mark(s, position, key);
+  ends(s, key);
   settle(s);
   return position;
 }
@@ -501,19 +539,21 @@ const inPlace = (s: Session) => {
  * position puts it no further on than it is.
  */
 function kept(s: Session) {
-  if (!browser() && !s.last) stray(s);
+  if (!browser() && !last(s)) stray(s);
   return s.position;
 }
 /**
  * Gives an entry in the shown entry's place (see `inPlace`) the shown
- * entry's router state and app value. Without the Navigation API, that
- * entry gets a new key: where the history's length misread an added entry,
- * the shown entry keeps its own, and no two entries share one.
+ * entry's router state and app value (see `put`). Without the Navigation
+ * API, that entry gets a new key: where the history's length misread an
+ * added entry, the shown entry keeps its own, and no two entries share one.
  */
 function retake(s: Session) {
+  const end = last(s);
   s.position = kept(s);
   if (!browser()) s.key = fresh();
-  history.replaceState(stamp(s, s.state), '');
+  if (end) ends(s, s.key);
+  put(s, stamp(s, s.state));
   settle(s);
 }
 /**
@@ -522,19 +562,20 @@ function retake(s: Session) {
  * the router's key, such as one an earlier version wrote, gets a key too.
  */
 function sync(s: Session) {
-  const key = keyOf();
+  const stored = keyOf();
+  const key = stored ?? fresh();
   const known = positionOf();
-  const position = reach(s);
+  const position = reach(s, key);
   s.position = position;
   s.from = fromOf();
   s.opener = openerOf();
-  s.key = key ?? fresh();
+  s.key = key;
   if (
-    key === undefined ||
+    stored === undefined ||
     !ours() ||
     (known === undefined && position !== undefined)
   )
-    mark(position, s.key);
+    mark(s, position, key);
   settle(s);
 }
 /**
@@ -549,10 +590,10 @@ function follow(s: Session) {
     s.position = inPlace(s) ? (positionOf() ?? kept(s)) : count(s);
     if (adopted) {
       s.key = keyOf() ?? fresh();
-      history.replaceState(stamp(s, s.state), '');
+      put(s, stamp(s, s.state));
     } else {
-      if (!ours() || keyOf() === undefined) mark(s.position);
-      s.key = keyOf()!;
+      if (!ours() || keyOf() === undefined) mark(s, s.position);
+      s.key = keyOf() ?? fresh();
       s.from = fromOf();
       s.opener = openerOf();
     }
@@ -563,17 +604,23 @@ function follow(s: Session) {
 
 function current(): Session {
   if (!session) {
-    // The document's entry keeps its position; one without, or with one the
-    // router did not know, gets the first: no other entry of this document
-    // lies before it. Without the Navigation API, it gets a key too.
-    const known = positionOf();
+    // The document's entry keeps the router's state, also a position the
+    // router did not know; one without gets the first position: no other
+    // entry of this document lies before it. Without the Navigation API, it
+    // gets a key too.
+    const known = ours();
+    const position = known ? positionOf() : 0;
     const key = keyOf() ?? fresh();
-    if (known === undefined || keyOf() === undefined) {
+    if (!known || keyOf() === undefined) {
       const other: Record<string, unknown> = { ...entry() };
-      // Without a position, its opener's tells nothing.
-      if (known === undefined) delete other.from;
+      // Without the router's state, its opener's tells nothing.
+      if (!known) delete other.from;
       history.replaceState(
-        { ...other, position: known ?? 0, ...(browser() ? {} : { key }) },
+        {
+          ...other,
+          position: position ?? null,
+          ...(browser() ? {} : { key }),
+        },
         '',
       );
     }
@@ -584,11 +631,10 @@ function current(): Session {
       state,
       view: { address: shown, state },
       key,
-      position: known ?? 0,
+      position,
       from: fromOf(),
       opener: openerOf(),
       settled: history.length,
-      last: false,
       listed: true,
       deciding: false,
       frames: [],
@@ -650,7 +696,7 @@ export function replaceUrl(url: string): void {
   // entry's place is the shown entry.
   if (s.frames.length === 0 || (elsewhere && !inPlace(s))) follow(s);
   else if (elsewhere) retake(s);
-  history.replaceState(stamp(s, s.state), '', url);
+  put(s, stamp(s, s.state), url);
   settle(s);
   show();
 }
@@ -665,9 +711,10 @@ export function replaceUrl(url: string): void {
  */
 function adopt(s: Session) {
   if (ours()) return sync(s);
-  s.position = reach(s);
-  s.key = keyOf() ?? fresh();
-  history.replaceState(stamp(s, s.state), '');
+  const key = keyOf() ?? fresh();
+  s.position = reach(s, key);
+  s.key = key;
+  put(s, stamp(s, s.state));
   settle(s);
 }
 
@@ -701,7 +748,9 @@ function onPop() {
   // The shown entry asks nothing whatever its value, so a copy the browser
   // hands out of a value that is not JSON-like counts too. An entry at the
   // shown address with another app value is a move.
-  if (keyOf() === s.key || showing(s)) adopt(s);
+  // The shown entry at another address, which another script renamed, is a
+  // move too.
+  if ((keyOf() === s.key && here() === s.shown) || showing(s)) adopt(s);
   else void decide(s);
 }
 
@@ -738,8 +787,9 @@ async function decide(s: Session) {
  * find from here shows the shown entry again in place.
  */
 function undo(s: Session) {
-  // The browser came back to it while the SDK asked.
-  if (keyOf() === s.key) return;
+  // The browser came back to it while the SDK asked. At another address,
+  // which another script gave it, the shown address returns in place.
+  if (keyOf() === s.key && here() === s.shown) return;
   const steps = stepsTo(s, s.key);
   const from = positionOf();
   if (steps) return toShown(s, steps, from);
@@ -771,7 +821,6 @@ function toShown(s: Session, steps: number, from: number | undefined) {
 function rewrite(s: Session) {
   s.position = positionOf();
   s.key = keyOf() ?? fresh();
-  s.last = false;
   history.replaceState(stamp(s, s.state), '', own(s.shown));
   settle(s);
 }
@@ -874,7 +923,7 @@ export function useNav<P>(model: AddressModel<P>): Nav<P> {
           s.position = next;
           s.from = from;
           s.opener = opener;
-          s.last = true;
+          ends(s, s.key);
         }
         settle(s);
         show();

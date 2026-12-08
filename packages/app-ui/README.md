@@ -2344,8 +2344,9 @@ const edition = editionOf(nav.state) ?? latestEdition(id);
 ```
 
 - The router keeps the value in the entry's `history.state` under its own
-  `app` key, beside the entry's position, key and opener; apps do not write
-  `history.state` themselves. A replace keeps the opener, so `close` still
+  `app` key, beside the entry's position and opener, and, without the
+  Navigation API, the entry's key; apps do not write `history.state`
+  themselves. A replace keeps the opener, so `close` still
   returns to it; replacing a legacy address by its canonical form keeps the
   value, and a fragment link's entry takes the shown entry's.
 - `go` to the shown address does nothing when the value is the same, compared
@@ -2843,7 +2844,11 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   own entries, and on a fragment link or another script's entry added after
   the last entry. Another script's entry that Back or Forward reaches, or one
   added after entries the router never saw, gets none, and so do the entries
-  the app opens from it. Without the Navigation API, the router reads an
+  the app opens from it; a position stays unknown when the document loads
+  again. An entry whose `history.state` another script set to a string or an
+  array keeps it: the router writes nothing there, and from then on gives a
+  fragment link a position only by the browser's entry list, until the
+  document loads again. Without the Navigation API, the router reads an
   entry that keeps the history's length as taking the shown entry's place,
   also a fragment link or another script's entry that dropped exactly one
   entry ahead, and counts an entry another script copies with the router's
