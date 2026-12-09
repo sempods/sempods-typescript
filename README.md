@@ -66,18 +66,18 @@ Automated checks cover installed packages and browser fixtures. Live-Pod,
 installed-device and independent app-author validation are separate evidence;
 see [development checks](docs/development.md).
 
-For 0.9.0, see the [release notes](docs/releases/0.9.0.md) and
-[upgrade instructions](docs/migration.md#from-080-to-090).
+For 0.10.0, see the [release notes](docs/releases/0.10.0.md) and
+[upgrade instructions](docs/migration.md#from-090-to-0100).
 
 ## Supported environments
 
-| Environment                  | Status in 0.9                                                                                                                                                                      |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Node                         | 24.15 or newer (Node 24 LTS), ESM only (`engines` in every package).                                                                                                               |
-| Browser tab                  | Current browsers with IndexedDB and Web Locks. Automated browser checks run in Chromium.                                                                                           |
-| React                        | 19, for `@sempods/app-sdk/react` (optional peer).                                                                                                                                  |
-| UI kit                       | Since 0.7: `@sempods/app-ui` with React 19 and Tailwind CSS 4.1 or newer. Its browser gate runs in Chromium and WebKit, and in Firefox on Linux CI.                                |
-| Installed PWA (experimental) | Desktop Chromium and Android are expected to work; iOS/iPadOS home-screen apps are unverified. Login returns to the app in the same window and must land in the app's own storage. |
+| Environment                  | Status in 0.10                                                                                                                                                                                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node                         | 24.15 or newer (Node 24 LTS), ESM only (`engines` in every package).                                                                                                                                                                                                                                    |
+| Browser tab                  | Current browsers with IndexedDB and Web Locks. Automated browser checks run in Chromium.                                                                                                                                                                                                                |
+| React                        | 19, for `@sempods/app-sdk/react` (optional peer).                                                                                                                                                                                                                                                       |
+| UI kit                       | Since 0.7: `@sempods/app-ui` with React 19 and Tailwind CSS 4.1 or newer. Its browser gate runs in Chromium and WebKit, and in Firefox on Linux CI. Its router uses the Navigation API in Chromium, from Safari 26.2 and from Firefox 147; older browsers get a fallback with the limits in its README. |
+| Installed PWA (experimental) | Desktop Chromium and Android are expected to work; iOS/iPadOS home-screen apps are unverified. Login returns to the app in the same window and must land in the app's own storage.                                                                                                                      |
 
 Support for installed apps is extended after device evidence. Until then, use a
 normal browser tab where an installed app cannot complete sign-in.
