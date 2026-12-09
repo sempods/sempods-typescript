@@ -38,6 +38,8 @@ references for the task at hand, not prerequisites to read in order.
   every connected Pod, with the source of each value and bounded reads.
 - [Neighborhood](neighborhood.md): the statements around a resource, page by
   page, with a few examples of other predicates.
+- [Feed](feed.md): articles of one Pod, newest first, page by page, with
+  their title, authors, channel and picture read for a whole page at once.
 - [Public RDF](public-rdf.md): one explicit, credential-free lookup of an IRI's
   own RDF document, kept apart from Pod data.
 - [TODO example](../examples/todo/README.md) and

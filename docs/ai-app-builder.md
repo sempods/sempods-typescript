@@ -101,6 +101,7 @@ entire SDK or protocol before implementing an ordinary screen.
 | When records were created or last changed     | [Creation and modification times](timestamps.md)                                                                  |
 | Cards or pictures of resources across Pods    | [Resource cards](resource-cards.md)                                                                               |
 | Statements around a resource, in pages        | [Neighborhood](neighborhood.md)                                                                                   |
+| Articles of one Pod, newest first, in pages   | [Feed](feed.md)                                                                                                   |
 | Public RDF about an IRI no Pod describes      | [Public RDF](public-rdf.md)                                                                                       |
 | App texts or a custom layout                  | [Customizing](react-authoring.md#part-4-customizing)                                                              |
 | App-wide feedback such as an update notice    | [App-wide notices](react-authoring.md#app-wide-notices)                                                           |
