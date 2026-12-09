@@ -2831,50 +2831,15 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   themes, opacity, images and interactions can change what a person sees.
 - The router does not protect leaving the document: Back past its first
   entry, a reload or closing the tab is the SDK's `beforeunload` prompt.
-- The router tells history entries apart by the Navigation API's entry key,
-  also entries other code writes with `pushState` and replaced fragments. A
-  browser without the Navigation API, such as an older Safari or Firefox,
-  gets a key the router keeps in `history.state`. The router trusts the
-  browser's entry list only while it matches the history: each key once, no
-  more entries than `history.length`, the current entry at its index. After a
-  document loads again at its own address, WebKit names a key twice and
-  Firefox keeps listing the replaced entry; from the first mismatch, checked
-  also when the router starts, the router goes by positions until the
-  document loads again. Where Firefox then names no current entry, the router
-  keeps a key of its own in that entry's `history.state`, so staying after
-  Back may show the shown entry again in place under a new key. It writes a
-  position only where it knows one: on its own entries; on a fragment link's
-  entry, which the browser announces by the Navigation API's `navigate`
-  event, also where Firefox names no current entry; and, no further on than
-  it is, on another script's entry added after the shown entry. The entries
-  the app opens from an entry without a position get none either. Without the
-  Navigation API, the router cannot tell a fragment link's entry from another
-  script's entry at the shown address that Back or Forward reaches, so it
-  gives neither a position: `close` from there shows its fallback, and staying
-  after Back past it shows the shown entry again in place. Another script's
-  entry that Back or Forward reaches gets no position, and an entry without
-  the router's state that the document loads on gets the first one only where
-  the document began there: after a reload or a return to it, the entries
-  before it are the document's too. An entry whose `history.state` another
-  script set to a string or an array keeps it, also when the document loads
-  on it: the router writes nothing there unless the app replaces that entry
-  (`go` with `replace`, and `close` showing its fallback). Such an entry holds
-  no app value either: Back or Forward to it at the shown address asks like a
-  move to another value, and once the router shows it, also after
-  `replaceUrl`, `nav.state` is `undefined`; where staying shows the shown
-  entry again in place on it, `nav.state` keeps the shown value until the
-  document loads again. Without the Navigation API, the router reads an
-  entry that keeps the history's length as taking the shown entry's place,
-  also another script's entry that dropped exactly one entry ahead, and
-  counts an entry another script copies with the router's
-  state as the same entry; a script that empties the router's state on an
-  entry the app has left can still mislead that count. Where staying after
-  Back or Forward lands short of the shown entry, the router goes on to it;
-  where neither key nor position leads back, it shows the shown entry again
-  in place, which costs that entry its own history; on an entry with another
-  position it asks again. Where `close` finds neither the opener's key nor
-  its position, it shows the fallback in place; where it lands elsewhere, it
-  shows that entry.
+- Back, Forward and `close` find the router's own entries, also past entries
+  that other code writes: `pushState`, fragment links, or a string or an
+  array in `history.state`. On such an entry, staying after Back or Forward
+  may show the screen again in place, which costs that entry its own
+  history, and `close` may show its fallback in place. Without the
+  Navigation API, as in an older Safari or Firefox, a fragment link's entry
+  has no position, so `close` from there shows its fallback. The
+  [development checks](https://github.com/sempods/sempods-typescript/blob/v0.9.0/docs/development.md#what-the-checks-establish)
+  hold every rule, also for WebKit's and Firefox's lists of entries.
 - `ScreenDialog`'s safe-area padding is checked with insets that Chromium
   emulates, not on an iPhone, an Android phone or an installed PWA. It reads
   only `env(safe-area-inset-*)`, which is 0 unless the app's viewport sets
