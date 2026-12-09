@@ -25,7 +25,7 @@ const memory = createMemoryPod({
   query: ({ query }) => {
     sent.push(query);
     if (!query.includes('SELECT DISTINCT ?item')) {
-      const after = /STR\(\?item\) > "([^"]+)"/.exec(query)?.[1];
+      const after = /> ENCODE_FOR_URI\("([^"]+)"\)/.exec(query)?.[1];
       const from = after ? Number(after.split('/').at(-1)) + 1 : 0;
       const rows = Array.from({ length: 25 }, (_, n) => n)
         .slice(from, from + PAGE_SIZE + 1)

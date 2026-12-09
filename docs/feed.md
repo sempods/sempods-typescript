@@ -50,7 +50,10 @@ These belong to the app, and the copy names each of them:
 ## Pages and the cursor
 
 The feed is ordered by the article's date as text, newest first, then by
-its IRI. When an article has several dates, the latest counts. When its date
+its IRI in percent-encoded form (`ENCODE_FOR_URI`). Stores order other text
+differently, RDF4J by UTF-16 code units and Oxigraph by code points; the
+encoded IRI is ASCII, which every store and the recipe's own checks order
+alike. When an article has several dates, the latest counts. When its date
 is stated in several Contexts, it is still listed once.
 
 A page read returns 21 rows for a page of 20. The 21st row only says that
@@ -86,10 +89,11 @@ consistent chain, and positions may change.
 
 ## Details
 
-The second read is one SELECT for the articles of a page. It reads the date,
-the title, the authors and their names, the channel and its name, and a
-picture: a direct address, or a linked image node's `thumbnailUrl` or
-`contentUrl`.
+The second read is one SELECT for the articles of a page. It reads the date
+that gave the article its place, the title, the authors and their names, the
+channel and its name, and a picture: a direct address, or a linked image
+node's `thumbnailUrl` or `contentUrl`. Other dates of the article are not
+read, so none of them can take that date's place.
 
 - **Each article is bounded on its own**: its best title is read apart, and
   its other values are cut at 32 rows. They come in a fixed order: the date,
@@ -99,11 +103,13 @@ picture: a direct address, or a linked image node's `thumbnailUrl` or
 - **Text in the reader's language**: titles and names are chosen by the
   ranges of an [RFC 4647](https://www.rfc-editor.org/rfc/rfc4647#section-3.4)
   lookup, and each range also matches longer tags right after the tag
-  itself. For `['de-CH', 'en']` that is `de-CH`, then tags such as
-  `de-CH-1996`, then `de`, then `de-DE` or `de-AT`, then `en`, then `en-US`
-  or `en-GB`, then text without a language, then any language. The chosen
-  literal is shown as it is, with its own `language`. Within a field, names
-  in the reader's language come first.
+  itself. A range is tried whole first, also a private-use one such as
+  `en-x-a`, and a shorter form never ends with a single-character subtag.
+  For `['de-CH', 'en']` that is `de-CH`, then tags such as `de-CH-1996`,
+  then `de`, then `de-DE` or `de-AT`, then `en`, then `en-US` or `en-GB`,
+  then text without a language, then any language. The chosen literal is
+  shown as it is, with its own `language`. Within a field, names in the
+  reader's language come first.
 - **Where each value comes from**: every value keeps the Context of its
   statement. A link and the name of what it links to keep their own, so an
   author linked in one Context can have a name from another.
@@ -114,7 +120,8 @@ picture: a direct address, or a linked image node's `thumbnailUrl` or
   [resource cards](resource-cards.md#image-previews) recipe checks each
   address. A linked variant comes before a direct value, and an image node
   that has variants is not an address itself. `refused` counts the image
-  values read that are no allowed address, once per Context.
+  values that are no allowed address, each value once per Context, also
+  when two predicates give it.
 
 The two reads are separate so that only the visible articles are read in
 detail. If the details were joined before the limit, many authors or
@@ -137,11 +144,12 @@ its cycles, with its signal. So:
 - **Changed grants**, also between the page read and the details read: the
   loader starts again, from the top, to the depth the reader had. A page never
   combines articles read under the old grants with details read under the
-  new ones.
+  new ones. `readFeed` alone checks this too: a step whose reads answered
+  under two revisions of the handle is `invalidated`.
 - **A changed request**, such as other languages or another cutoff: from the
   top, to the same depth.
 - **Another connection** is another handle and starts at the first page,
-  or at `depth`.
+  or at `depth`, also when the reader comes back to the first one.
 - **Returning to the page**: `FeedList` refreshes with
   [`useOnReturn`](react-authoring.md#refresh-on-return) and `refreshable`. The
   list stays visible meanwhile, a failed refresh keeps it beside its notice,
@@ -155,7 +163,8 @@ back from an article.
 ## Load more
 
 _Load more_ is a button. While it reads, a `role="status"` region says so;
-then it says how many articles were added, or that there are no more. Focus
+then it says how many articles were added, or that there are no more. A
+feed without articles says so there too. Focus
 moves to the heading of the first added article when the button still had
 it. A failure is announced there, and the button becomes _Retry_. An app may
 add a scroll trigger that calls the same `feed.more()`.

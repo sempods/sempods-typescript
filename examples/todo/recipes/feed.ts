@@ -160,9 +160,28 @@ export function compareText(a: string, b: string): number {
   return x.length - y.length;
 }
 
-/** Feed order: the key descending, then the IRI ascending. */
+/**
+ * The IRI as SPARQL's `ENCODE_FOR_URI` writes it: ASCII only, so every Pod
+ * sorts it alike. Stores order other text differently: RDF4J by UTF-16 code
+ * units, Oxigraph by code points. Undefined for text that is no Unicode.
+ */
+export function iriKey(iri: string): string | undefined {
+  try {
+    return encodeURIComponent(iri).replace(
+      /[!'()*]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/** Feed order: the key descending, then the encoded IRI ascending. */
 export function compareItems(a: Cursor, b: Cursor): number {
-  return compareText(b.key, a.key) || compareText(a.iri, b.iri);
+  return (
+    compareText(b.key, a.key) ||
+    compareText(iriKey(a.iri) ?? '', iriKey(b.iri) ?? '')
+  );
 }
 
 /**
@@ -175,14 +194,18 @@ export function lookupRanges(languages: readonly string[]): string[] {
     const parts = language.toLowerCase().split('-');
     if (!parts.every((part) => /^[a-z\d]{1,8}$/.test(part))) continue;
     for (let n = parts.length; n > 0; n--) {
-      // A single-character subtag such as `x` never ends a range.
-      if (parts[n - 1]!.length === 1) continue;
+      // The range itself first; a shorter one never ends with a
+      // single-character subtag such as `x`.
+      if (n < parts.length && parts[n - 1]!.length === 1) continue;
       const range = parts.slice(0, n).join('-');
       if (!ranges.includes(range)) ranges.push(range);
     }
   }
   return ranges;
 }
+
+/** The tie-break between items of one key; see `iriKey`. */
+const TIE = 'ENCODE_FOR_URI(STR(?item))';
 
 /**
  * Page read: item IRIs and their sort keys. `GROUP BY` gives one row per
@@ -199,8 +222,10 @@ export function pageQuery(request: FeedRequest): string {
     having.push(`MAX(STR(?date)) < ${quote(request.before)}`);
   if (request.after) {
     const key = quote(request.after.key);
+    if (iriKey(request.after.iri) === undefined)
+      throw new Error(`Not a key for a query: ${request.after.iri}`);
     having.push(
-      `(MAX(STR(?date)) < ${key} || (MAX(STR(?date)) = ${key} && STR(?item) > ${quote(request.after.iri)}))`,
+      `(MAX(STR(?date)) < ${key} || (MAX(STR(?date)) = ${key} && ${TIE} > ENCODE_FOR_URI(${quote(request.after.iri)})))`,
     );
   }
   return `SELECT ?item (MAX(STR(?date)) AS ?key) WHERE {
@@ -209,7 +234,7 @@ export function pageQuery(request: FeedRequest): string {
   FILTER(isIRI(?item) && isLiteral(?date) && REGEX(STR(?date), "^-?[0-9][-0-9:.+TZ]*$"))
   ${eligibility}
 } GROUP BY ?item${having.length ? `\nHAVING (${having.join(' && ')})` : ''}
-ORDER BY DESC(?key) STR(?item) LIMIT ${count + 1}`;
+ORDER BY DESC(?key) ${TIE} LIMIT ${count + 1}`;
 }
 
 /** Fields of a details row, in the order an item's rows are kept. */
@@ -269,7 +294,7 @@ function shortNames(values: readonly string[]) {
  * keep their own.
  */
 export function detailsQuery(
-  items: readonly string[],
+  items: readonly Cursor[],
   languages: readonly string[],
 ): string {
   if (items.length < 1 || items.length > DETAILS_BATCH)
@@ -289,8 +314,11 @@ FILTER(isLiteral(?value)) BIND(${field('title')} AS ?field) ${ranks}`;
   // The names of linked nodes, ranked by language.
   const names = `{VALUES (?link ?field) {${links('author', 1)} ${links('channel', 1)}} VALUES (?p ?pref) {${rows(vocabulary.name)}} GRAPH ?origin {?item ?link ?node} GRAPH ?g {?node ?p ?value}
 FILTER(isLiteral(?value)) ${ranks}}`;
-  // Values that are no text: the date, links and image addresses.
-  const other = `{{GRAPH ?g {?item ${name(vocabulary.date)} ?value} FILTER(isLiteral(?value)) BIND(${field('date')} AS ?field) BIND(0 AS ?pref)}
+  // Values that are no text: the date that gave the key, links and image
+  // addresses. Other dates are never read, so they cannot take its place.
+  const other = (
+    key: string,
+  ) => `{{GRAPH ?g {?item ${name(vocabulary.date)} ?value} FILTER(isLiteral(?value) && STR(?value) = ${quote(key)}) BIND(${field('date')} AS ?field) BIND(0 AS ?pref)}
 UNION {VALUES (?link ?field ?pref) {${rows(vocabulary.author, `${field('author')} `)} ${rows(vocabulary.channel, `${field('channel')} `)}} GRAPH ?g {?item ?link ?node}}
 UNION {VALUES ?link {${vocabulary.image.map(name).join(' ')}} VALUES (?p ?pref) {${rows(vocabulary.variants)}} GRAPH ?origin {?item ?link ?node} GRAPH ?g {?node ?p ?value} BIND(${field('variant')} AS ?field)}
 UNION {VALUES (?p ?pref) {${rows(vocabulary.image)}} GRAPH ?g {?item ?p ?value} FILTER(!isBlank(?value)) BIND(${field('image')} AS ?field)}
@@ -298,15 +326,15 @@ BIND(0 AS ?rank)}`;
   const order =
     '?field ?rank ?pref STR(?node) STR(?g) STR(?value) LANG(?value)';
   const vars = '?item ?field ?rank ?pref ?node ?value ?g';
-  const perItem = [...new Set(items)].map(
-    (item) => `{SELECT ${vars} WHERE {
+  const perItem = [...new Map(items.map((item) => [item.iri, item]))].map(
+    ([item, { key }]) => `{SELECT ${vars} WHERE {
 VALUES ?item {${iri(item)}}
 ${title}
 } ORDER BY ${order} LIMIT 1}
 UNION {SELECT DISTINCT ${vars} WHERE {
 VALUES ?item {${iri(item)}}
 ${names}
-UNION ${other}
+UNION ${other(key)}
 } ORDER BY ${order} LIMIT ${MAX_DETAIL_ROWS + 1}}`,
   );
   return `${prefixes}SELECT ${vars} WHERE {
@@ -326,7 +354,8 @@ export function pageOf(
       item?.type === 'iri' &&
       key?.type === 'literal' &&
       KEY.test(key.value) &&
-      isIri(item.value)
+      isIri(item.value) &&
+      iriKey(item.value) !== undefined
         ? [{ key: key.value, iri: item.value }]
         : [],
     )
@@ -418,7 +447,7 @@ function imageOf(rows: readonly Row[]) {
         : [],
     ),
   );
-  let refused = 0;
+  const refused = new Set<string>();
   let image: Picture | undefined;
   for (const row of rows) {
     if (row.field !== 'variant' && row.field !== 'image') continue;
@@ -426,10 +455,12 @@ function imageOf(rows: readonly Row[]) {
       if (described.has(row.value.value)) continue;
     const value = addressOf(row.value);
     const url = value === undefined ? undefined : imageAddress(value);
-    if (url === undefined) refused++;
+    // A value refused under two predicates of one Context counts once.
+    if (url === undefined)
+      refused.add(`${row.value ? exactTerm(row.value) : ''} ${row.context}`);
     else image ??= { url, context: row.context };
   }
-  return { image, refused };
+  return { image, refused: refused.size };
 }
 
 /** Details per item from one details read, rows checked and sorted again. */
@@ -500,28 +531,32 @@ type Read<T> = BoundRead<QueryResult<T>>;
  * One step of the feed: a page read of `request.count` items, then their
  * details in batches of `DETAILS_BATCH`, one after another with the same
  * `signal`. Any read that does not return `ok` ends the step with its
- * result: no items without details.
+ * result: no items without details. A step whose reads answered under two
+ * revisions of `pod`, such as other grants, is `invalidated`.
  */
 export async function readFeed(
-  pod: Pick<BoundPod, 'sparql'>,
+  pod: Pick<BoundPod, 'sparql' | 'getSnapshot'>,
   request: FeedRequest,
   signal: AbortSignal,
   priority?: 'current',
 ): Promise<Read<FeedStep>> {
   const options = { signal, ...(priority ? { priority } : {}) };
-  const page = await pod.sparql.select(pageQuery(request), options);
+  // Each read checks only its own revision: the step checks that every read
+  // answered under the revision it started with.
+  const { revision } = pod.getSnapshot();
+  const select = async (query: string) => {
+    const result = await pod.sparql.select(query, options);
+    return result.kind === 'ok' && pod.getSnapshot().revision !== revision
+      ? ({ kind: 'invalidated' } as const)
+      : result;
+  };
+  const page = await select(pageQuery(request));
   if (page.kind !== 'ok') return page;
   const { items, next } = pageOf(page.body, request);
   const details: FeedItem[] = [];
   for (let start = 0; start < items.length; start += DETAILS_BATCH) {
     const batch = items.slice(start, start + DETAILS_BATCH);
-    const result = await pod.sparql.select(
-      detailsQuery(
-        batch.map(({ iri }) => iri),
-        request.languages,
-      ),
-      options,
-    );
+    const result = await select(detailsQuery(batch, request.languages));
     if (result.kind !== 'ok') return result;
     details.push(...detailsOf(result.body, batch));
   }

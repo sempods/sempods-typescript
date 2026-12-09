@@ -149,7 +149,7 @@ const since = (t: Setup, from: number) =>
     .map(({ kind, query }) =>
       kind === 'details'
         ? 'details'
-        : `page${query.includes('STR(?item) >') ? ' after' : ''} ${/LIMIT (\d+)$/.exec(query)![1]}`,
+        : `page${query.includes('(?item)) > ') ? ' after' : ''} ${/LIMIT (\d+)$/.exec(query)![1]}`,
     );
 async function loadMore() {
   const button = screen.getByRole('button', { name: 'Load more' });
@@ -409,7 +409,7 @@ it('reads a changed request from the top at the depth the reader had', async () 
   expect(since(t, before)).toEqual(['page 41', 'details', 'details']);
 });
 
-it('starts another handle at the first page', async () => {
+it('starts another handle at the first page, also when the reader comes back', async () => {
   const t = setup();
   await shown(PAGE_SIZE);
   await loadMore();
@@ -428,6 +428,18 @@ it('starts another handle at the first page', async () => {
   t.rerender({ handle: other });
   await shown(PAGE_SIZE);
   expect(since(t, before)).toEqual(['page 21', 'details']);
+  // Back on the first handle without paging the other: the first page again.
+  const back = t.sent.length;
+  t.rerender({ handle: t.pod });
+  await waitFor(() => expect(since(t, back)).toEqual(['page 21', 'details']));
+  await shown(PAGE_SIZE);
+});
+
+it('announces a feed without articles', async () => {
+  setup({ before: '2025-01-01' });
+  await waitFor(() => expect(status()).toBe('No articles.'));
+  expect(titles()).toEqual([]);
+  expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 });
 
 it('aborts a running read on unmount, so a late answer shows nowhere', async () => {

@@ -17,6 +17,7 @@ import {
   compareItems,
   detailsOf,
   detailsQuery,
+  iriKey,
   lookupRanges,
   pageOf,
   pageQuery,
@@ -127,6 +128,36 @@ async function toTheEnd(e: Engine, request: Partial<FeedRequest> = {}) {
 }
 const iris = (items: readonly FeedItem[]) => items.map((item) => item.iri);
 
+/**
+ * A page answer as a Pod gives it that compares text by UTF-16 code units,
+ * as RDF4J does, for items of one key: the query's tie-break and cursor,
+ * plain or through `ENCODE_FOR_URI`, evaluated in that order.
+ */
+function utf16Page(query: string, items: readonly string[], key: string) {
+  const [, tie, limit] = /ORDER BY DESC\(\?key\) (.+) LIMIT (\d+)$/.exec(
+    query,
+  )!;
+  const value = (text: string) =>
+    tie!.startsWith('ENCODE_FOR_URI') ? iriKey(text)! : text;
+  const cursor = /> (?:ENCODE_FOR_URI\()?"([^"]+)"/.exec(query)?.[1];
+  const rows = items
+    .filter((item) => cursor === undefined || value(item) > value(cursor))
+    .sort((a, b) => (value(a) < value(b) ? -1 : 1))
+    .slice(0, Number(limit));
+  return new Response(
+    JSON.stringify({
+      head: { vars: ['item', 'key'] },
+      results: {
+        bindings: rows.map((item) => ({
+          item: { type: 'uri', value: item },
+          key: { type: 'literal', value: key },
+        })),
+      },
+    }),
+    { headers: { 'content-type': 'application/sparql-results+json' } },
+  );
+}
+
 describe('queries', () => {
   it('reads a bounded page whose cursor compares what the order sorts', () => {
     const query = pageQuery({
@@ -136,9 +167,11 @@ describe('queries', () => {
       after: { key: '2026-12-01', iri: art(7) },
     });
     expect(query).toContain('GROUP BY ?item');
-    expect(query).toContain('ORDER BY DESC(?key) STR(?item) LIMIT 21');
     expect(query).toContain(
-      `HAVING (MAX(STR(?date)) < "2026-12-10" && (MAX(STR(?date)) < "2026-12-01" || (MAX(STR(?date)) = "2026-12-01" && STR(?item) > "${art(7)}")))`,
+      'ORDER BY DESC(?key) ENCODE_FOR_URI(STR(?item)) LIMIT 21',
+    );
+    expect(query).toContain(
+      `HAVING (MAX(STR(?date)) < "2026-12-10" && (MAX(STR(?date)) < "2026-12-01" || (MAX(STR(?date)) = "2026-12-01" && ENCODE_FOR_URI(STR(?item)) > ENCODE_FOR_URI("${art(7)}"))))`,
     );
     expect(pageQuery({ languages: [], count: MAX_DEPTH })).toContain(
       `LIMIT ${MAX_DEPTH + 1}`,
@@ -155,18 +188,32 @@ describe('queries', () => {
     );
     expect(page({ after: { key: '2026', iri: 'a b' } })).toThrow('Not a key');
     expect(page({ before: 'tomorrow' })).toThrow('Not a key');
-    expect(() => detailsQuery(['a b'], [])).toThrow('Not an IRI');
+    expect(
+      page({ after: { key: '2026', iri: 'https://x.example/\uD800' } }),
+    ).toThrow('Not a key');
+    expect(() => detailsQuery([{ key: '2026', iri: 'a b' }], [])).toThrow(
+      'Not an IRI',
+    );
+    expect(() => detailsQuery([{ key: 'x', iri: art(1) }], [])).toThrow(
+      'Not a key',
+    );
     expect(() => detailsQuery([], [])).toThrow('Not a details batch');
     expect(() =>
       detailsQuery(
-        Array.from({ length: DETAILS_BATCH + 1 }, (_, i) => art(i)),
+        Array.from({ length: DETAILS_BATCH + 1 }, (_, i) => ({
+          key: '2026',
+          iri: art(i),
+        })),
         [],
       ),
     ).toThrow('Not a details batch');
   });
 
   it('gives each item its own title and its own bounded rows', () => {
-    const query = detailsQuery([art(1), art(2), art(1)], ['de-CH']);
+    const query = detailsQuery(
+      [1, 2, 1].map((n) => ({ key: '2026-01-01', iri: art(n) })),
+      ['de-CH'],
+    );
     expect(itemsOf(query)).toEqual(new Set([art(1), art(2)]));
     expect(query.match(/LIMIT 1\}/g)).toHaveLength(2);
     expect(
@@ -182,8 +229,15 @@ describe('queries', () => {
       'zh-hant',
       'zh',
     ]);
-    // A single-character subtag never ends a range.
+    // The range itself comes first; a single-character subtag never ends a
+    // shorter one.
     expect(lookupRanges(['de-x-foo'])).toEqual(['de-x-foo', 'de']);
+    expect(lookupRanges(['en-x-a'])).toEqual(['en-x-a', 'en']);
+    expect(lookupRanges(['en-a-bbb-x-c'])).toEqual([
+      'en-a-bbb-x-c',
+      'en-a-bbb',
+      'en',
+    ]);
     expect(lookupRanges(['de', 'de-AT', '*', 'e n', ''])).toEqual([
       'de',
       'de-at',
@@ -234,6 +288,40 @@ describe('pages on Oxigraph', () => {
     expect([...items].sort(compareItems)).toEqual(items);
     // Three pages: the third has no sentinel row.
     expect(e.sent.filter((q) => !isDetails(q))).toHaveLength(3);
+  });
+
+  it('pages IRIs that stores order apart as text alike, each once', async () => {
+    // As text, RDF4J orders `😀` (UTF-16 D83D) before a fullwidth `Ａ`
+    // (FF21) and Oxigraph after it: the tie-break is the encoded IRI.
+    const all = ['😀0', '😀1', '😀2', 'Ａ0', 'Ａ1', 'Ａ2', "(1)*!'"].map(art);
+    const quads = all.flatMap((iri) => article(iri, '2026-01-01'));
+    const order = [...all].sort((a, b) =>
+      compareItems({ key: '', iri: a }, { key: '', iri: b }),
+    );
+    for (const utf16 of [false, true]) {
+      const e = engine(quads);
+      if (utf16)
+        e.hooks.answer = (query) =>
+          isDetails(query) ? undefined : utf16Page(query, all, '2026-01-01');
+      expect(iris(await toTheEnd(e, { count: 2 }))).toEqual(order);
+    }
+    // Oxigraph's `ENCODE_FOR_URI` is the recipe's key.
+    const result = JSON.parse(
+      engine(quads).store.query(
+        `SELECT ?item (ENCODE_FOR_URI(STR(?item)) AS ?key) WHERE { ?item a <${S}Article> }`,
+        {
+          results_format: 'application/sparql-results+json',
+          use_default_graph_as_union: true,
+        },
+      ) as string,
+    ) as {
+      results: {
+        bindings: { item: { value: string }; key: { value: string } }[];
+      };
+    };
+    expect(result.results.bindings).toHaveLength(all.length);
+    for (const { item, key } of result.results.bindings)
+      expect(key.value).toBe(iriKey(item.value));
   });
 
   it('applies eligibility before the limit, so pages stay full', async () => {
@@ -362,6 +450,13 @@ describe('details on Oxigraph', () => {
     expect((await title(['de-AT', 'en']))?.value).toBe('Hallo');
     expect((await title(['en-GB']))?.value).toBe('Hello');
     expect((await title(['it']))?.value).toBe('Plain');
+    // A private-use tag is a range of its own before its shorter forms.
+    const privateUse = engine(
+      titled([text('Hello', 'en'), text('Hello, team', 'en-x-a')]),
+    );
+    expect(
+      (await privateUse.step({ languages: ['en-x-a'] })).items[0]!.title?.value,
+    ).toBe('Hello, team');
   });
 
   it('lets a range match longer tags right after the tag itself', async () => {
@@ -537,6 +632,21 @@ describe('details on Oxigraph', () => {
       ),
       ...article(art(5), '2026-01-01'),
       quad(art(5), `${S}image`, text('https://img.example/literal.jpg')),
+      ...article(art(6), '2025-12-31'),
+      // One refused address under two predicates of one Context counts once.
+      quad(art(6), `${S}image`, '_:same', 'news'),
+      quad(
+        '_:same',
+        `${S}contentUrl`,
+        `<http://img.example/same.jpg>`,
+        'media',
+      ),
+      quad(
+        '_:same',
+        `${S}thumbnailUrl`,
+        `<http://img.example/same.jpg>`,
+        'media',
+      ),
     ]);
     const { items } = await e.step();
     expect(items.map(({ image, refused }) => [image, refused])).toEqual([
@@ -545,7 +655,24 @@ describe('details on Oxigraph', () => {
       [undefined, 3],
       [{ url: 'https://img.example/node.jpg', context: ctx('media') }, 0],
       [{ url: 'https://img.example/literal.jpg', context: ctx('news') }, 0],
+      [undefined, 1],
     ]);
+  });
+
+  it('keeps the date that gave the key, however many other dates the item has', async () => {
+    const e = engine([
+      ...article(art(1), '2029-01-01'),
+      ...Array.from({ length: MAX_DETAIL_ROWS + 8 }, (_, i) =>
+        quad(art(1), `${S}datePublished`, date(`${1950 + i}-01-01`)),
+      ),
+    ]);
+    const [item] = (await e.step()).items;
+    expect(item!.key).toBe('2029-01-01');
+    expect(item!.date).toEqual({
+      term: expect.objectContaining({ value: '2029-01-01' }),
+      context: ctx('news'),
+    });
+    expect(item!.truncated).toBe(false);
   });
 
   it('bounds each item on its own: many values never cut its title or its neighbors', async () => {
@@ -695,6 +822,30 @@ describe('readFeed on a memory Pod', () => {
       expect(result).toEqual({ kind: 'invalidated' });
     },
   );
+
+  it('discards a step whose reads each answered under another revision', async () => {
+    const e = engine(thirty);
+    // The grants change after the page read answered and before the details
+    // read starts: each read alone is valid under its own revision.
+    const pod = {
+      getSnapshot: () => e.pod.getSnapshot(),
+      sparql: {
+        ...e.pod.sparql,
+        async select(query: string, options?: { signal?: AbortSignal }) {
+          const result = await e.pod.sparql.select(query, options);
+          if (!isDetails(query)) e.pod.changeGrants();
+          return result;
+        },
+      },
+    };
+    const result = await readFeed(
+      pod,
+      { languages: [], count: PAGE_SIZE },
+      new AbortController().signal,
+    );
+    expect(result).toEqual({ kind: 'invalidated' });
+    expect(e.sent.filter(isDetails)).toHaveLength(0);
+  });
 
   it('pages while items are inserted, re-dated and deleted, and a refresh reads them from the top', async () => {
     const e = engine(thirty);

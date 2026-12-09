@@ -112,17 +112,16 @@ export function useFeed(pod: BoundPod | null, options: FeedOptions): Feed {
     if (planned?.signal !== signal) planned = undefined;
     // Shown items under other grants or another request are never continued.
     const after = planned?.after.stamp === stamp ? planned.after : undefined;
+    // Every handle starts at `depth`, also one the reader comes back to.
+    if (depth.current.pod !== handle.key)
+      depth.current = { pod: handle.key, items: initial };
     const result = await readFeed(
       handle,
       {
         languages,
         before,
         after: after?.next,
-        count: after?.next
-          ? PAGE_SIZE
-          : depth.current.pod === handle.key
-            ? depthOf(depth.current.items)
-            : initial,
+        count: after?.next ? PAGE_SIZE : depthOf(depth.current.items),
       },
       signal,
     );
@@ -191,6 +190,7 @@ const texts = {
       count === 1 ? '1 more article.' : `${count} more articles.`,
     failedMore: 'More articles could not be loaded.',
     end: 'No more articles.',
+    empty: 'No articles.',
     untitled: 'Untitled article',
     unnamed: 'unnamed',
     by: 'By',
@@ -206,6 +206,7 @@ const texts = {
       count === 1 ? '1 weiterer Artikel.' : `${count} weitere Artikel.`,
     failedMore: 'Weitere Artikel konnten nicht geladen werden.',
     end: 'Keine weiteren Artikel.',
+    empty: 'Keine Artikel.',
     untitled: 'Artikel ohne Titel',
     unnamed: 'ohne Namen',
     by: 'Von',
@@ -274,7 +275,7 @@ function Item({
 
 /**
  * A placeholder list for `useFeed`: a *Load more* button, a status region
- * that announces loading, added items, the end and a failure, and focus on
+ * that announces loading, added items, the end, an empty feed and a failure, and focus on
  * the first added item when the button still had it. It reads again when the
  * person returns to the page (`useOnReturn`), never after a refusal.
  */
@@ -311,12 +312,14 @@ export function FeedList({ feed }: { readonly feed: Feed }) {
       : failedMore
         ? t.failedMore
         : ready
-          ? [
-              ready.appended === undefined ? '' : t.added(ready.appended),
-              ready.next || items.length === 0 ? '' : t.end,
-            ]
-              .join(' ')
-              .trim()
+          ? items.length === 0
+            ? t.empty
+            : [
+                ready.appended === undefined ? '' : t.added(ready.appended),
+                ready.next ? '' : t.end,
+              ]
+                .join(' ')
+                .trim()
           : '';
   return (
     <section aria-label={t.feed}>
