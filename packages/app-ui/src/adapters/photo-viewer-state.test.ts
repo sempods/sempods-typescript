@@ -381,6 +381,27 @@ describe('the app’s index', () => {
     expect(state.getSnapshot().index).toBe(2);
   });
 
+  it('ends a pinch and a first tap once the strip arrives at its photo', () => {
+    const { state, app } = viewer();
+    state.pointerDown(1, { x: 500, y: 300 }, at());
+    state.pointerDown(2, { x: 700, y: 300 }, at());
+    state.pointerMove(2, { x: 900, y: 300 }, at());
+    expect(state.view()!.scale).toBeCloseTo(0.75);
+    app(1);
+    state.finishStrip();
+    // The fingers still down no longer move the photo that arrived.
+    state.pointerMove(2, { x: 901, y: 300 }, at());
+    expect(state.view()).toEqual(fit);
+    state.pointerEnd(1, 'touch', { x: 500, y: 300 }, at(), false);
+    state.pointerEnd(2, 'touch', { x: 901, y: 300 }, at(), false);
+    // A tap on the photo before, and one on the next: no double-tap.
+    tap(state, 'touch', 300, 300);
+    app(2);
+    state.finishStrip();
+    tap(state, 'touch', 305, 305);
+    expect(state.view()).toEqual(fit);
+  });
+
   it('eases back when the app returns before the strip arrives', () => {
     const { state, app } = viewer();
     app(1);

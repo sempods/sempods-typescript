@@ -150,9 +150,20 @@ export class PhotoViewerState {
 
   readonly getSnapshot = () => this.#snapshot;
 
-  /** Changes the snapshot; one that shows the same renders nothing. */
+  /**
+   * Changes the snapshot; one that shows the same renders nothing. Another
+   * photo, by its address, ends a gesture and a first tap: they belonged to
+   * the photo shown before, however the viewer left it.
+   */
   #set(next: Partial<ViewerSnapshot>) {
-    if (next.index !== undefined) this.#shownSrc = this.#host.src(next.index);
+    if (next.index !== undefined) {
+      const src = this.#host.src(next.index);
+      if (src !== this.#shownSrc) {
+        this.#gesture = null;
+        this.#lastTap = null;
+      }
+      this.#shownSrc = src;
+    }
     const was = this.#snapshot;
     const now = { ...was, ...next };
     if (
@@ -224,15 +235,11 @@ export class PhotoViewerState {
   }
 
   /**
-   * Shows the app's photo at `index` at once. The view and a gesture stay
-   * only with the same photo.
+   * Shows the app's photo at `index` at once. The view stays only with the
+   * same photo, as a gesture does.
    */
   #show(index: number, same: boolean) {
     this.#cancelStrip();
-    if (!same) {
-      this.#gesture = null;
-      this.#lastTap = null;
-    }
     this.#set({
       index,
       view: same ? this.#snapshot.view : null,
