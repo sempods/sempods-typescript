@@ -167,6 +167,21 @@ describe('touch', () => {
     expect(state.view()!.scale).toBeCloseTo(0.75);
   });
 
+  it('pinches on with the two fingers left when a third one lifts', () => {
+    const { state, requests } = viewer({ index: 1 });
+    state.pointerDown(1, { x: 500, y: 300 }, at());
+    state.pointerDown(2, { x: 900, y: 300 }, at());
+    state.pointerDown(3, { x: 700, y: 500 }, at());
+    state.pointerEnd(3, 'touch', { x: 700, y: 500 }, at(), false);
+    // Twice the distance: a pinch, not a drag of 400 px.
+    state.pointerMove(2, { x: 1300, y: 300 }, at());
+    expect(state.view()!.scale).toBeCloseTo(0.75);
+    expect(state.getSnapshot().offset).toBe(0);
+    state.pointerEnd(2, 'touch', { x: 1300, y: 300 }, at(), false);
+    state.pointerEnd(1, 'touch', { x: 500, y: 300 }, at(), false);
+    expect(requests).toEqual([]);
+  });
+
   it('keeps the edges after a pinch zooms out and pans at once', () => {
     const { state } = viewer();
     tap(state, 'mouse', 150, 0);

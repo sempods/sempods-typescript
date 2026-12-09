@@ -465,16 +465,23 @@ export class PhotoViewerState {
     if (this.#pointers.size === 1) {
       this.#gesture = dragFrom(point, time, false);
     } else if (this.#pointers.size === 2) {
-      const [a, b] = [...this.#pointers.values()] as [Point, Point];
-      const view = this.view();
-      this.#gesture = view && {
+      this.#gesture = this.#pinchFrom();
+      this.#springBack();
+    }
+  }
+
+  /** A pinch of the first two fingers down, from where they are now. */
+  #pinchFrom(): Gesture | null {
+    const [a, b] = [...this.#pointers.values()] as [Point, Point];
+    const view = this.view();
+    return (
+      view && {
         kind: 'pinch',
         distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
         middle: middleOf(a, b),
         view,
-      };
-      this.#springBack();
-    }
+      }
+    );
   }
 
   pointerMove(id: number, point: Point, time: number) {
@@ -557,9 +564,15 @@ export class PhotoViewerState {
     if (!this.#pointers.delete(id)) return;
     const gesture = this.#gesture;
     if (!gesture || gesture.kind === 'pinch') {
-      // The finger that stays pans on, and is never a tap.
+      // Two fingers that stay pinch on from where they are; one that stays
+      // pans on, and is never a tap.
       const [rest] = [...this.#pointers.values()];
-      this.#gesture = rest ? dragFrom(rest, time, true) : null;
+      this.#gesture =
+        this.#pointers.size >= 2
+          ? this.#pinchFrom()
+          : rest
+            ? dragFrom(rest, time, true)
+            : null;
       return;
     }
     if (this.#pointers.size > 0) return;
