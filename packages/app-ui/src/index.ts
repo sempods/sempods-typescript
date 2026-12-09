@@ -11,6 +11,11 @@ export * from './adapters/delete-icon.js';
 export * from './adapters/header-menu.js';
 export * from './adapters/inline-text-edit.js';
 export * from './adapters/context-switch.js';
+export {
+  PhotoViewer,
+  type PhotoViewerProps,
+  type ViewerPhoto,
+} from './adapters/photo-viewer.js';
 export * from './adapters/screen-dialog.js';
 export * from './adapters/source-badge.js';
 export * from './adapters/suggest-field.js';

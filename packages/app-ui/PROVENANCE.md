@@ -166,6 +166,11 @@ for sempods/sempods-typescript#290 and sempods/sempods-apps-template#155.
 Its spacing, Pod groups, permission legend and address disclosure belong to
 this adapter; the registry Button and menu primitives are unchanged.
 
+`PhotoViewer` (`src/adapters/photo-viewer.tsx`, with its state in
+`photo-viewer-state.ts` and its geometry in `photo-zoom.ts`) is this
+package's own, for sempods/sempods-typescript#445, on React Aria's modal,
+dialog and button; it copies no lightbox library.
+
 The browser gate (`scripts/test-ui-consumer.mjs`, `scripts/ui-checks.mjs`,
 `scripts/ui-contrast.js`, `scripts/ui-pod.mjs` and `tests/ui-browser/`) ports
 the spike's `scripts/gate.mjs`, `roundtrip.mjs`, `interaction.mjs`,

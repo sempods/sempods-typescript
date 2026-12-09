@@ -9037,6 +9037,7 @@ export const suites = {
   rename,
   deleteIcon,
   markdown,
+  photoViewer,
 };
 
 /** The shipped chooser, with two fixture Pods and SDK draft guards. */
@@ -13437,5 +13438,912 @@ async function markdown({ browser, origin, engine }) {
       await context.close();
     }
   }
+  return results;
+}
+
+/**
+ * The README's photo viewer on `?screen=photos` (#445), opened from an
+ * article that the list's address opened with an app value of its own. From
+ * the keyboard, Enter on a photo opens the viewer and Escape returns the
+ * focus to the same photo, the lead's and an inline one's. The viewer is a
+ * named modal dialog with `aria-modal`, the page behind it inert and not
+ * scrolling, and Tab stays in it. A button that a key disables hands the
+ * focus to the photo. The keys, the buttons, the mouse and touch
+ * zoom around the right point and pan; the arrow keys at fit and swipes move
+ * between photos in the viewer's one history entry, and a zoomed photo pans
+ * to its edge before the move goes on to the next photo. Zoom and the strip
+ * ease only without reduced motion. Back closes the viewer, Forward opens it
+ * again, Back after a move closes it too; leaving the article cleans up; a
+ * reload opens it again and Escape still returns to the article's entry; a
+ * photo that does not load says so.
+ * On a phone and a laptop, light and dark, the photo fits centred and the
+ * controls are white 44px targets inside the screen that pass contrast; with
+ * an app's actions on a narrow phone, the controls wrap and Close stays
+ * inside the screen. In Chromium a real two-finger pinch zooms the photo,
+ * not the page.
+ */
+async function photoViewer({ browser, origin, engine }) {
+  const results = [];
+  const tab = tabKey(engine);
+  const lead = 'Enlarge photo: A harbour at dawn';
+  const market = 'Enlarge photo: The market square';
+  const bridge = 'Enlarge photo: An old stone bridge';
+  const exactly = (text) =>
+    new RegExp('^' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+  const PHOTO = '[data-slot=photo-viewer-photo]';
+  /** The shown photo's scale and offset on the stage, once it is still. */
+  const viewOf = async (page) => {
+    await settle(page);
+    return page.locator(PHOTO).evaluate((img) => {
+      const transform = getComputedStyle(img).transform;
+      const m = new window.DOMMatrix(
+        transform === 'none' ? undefined : transform,
+      );
+      const round = (n) => Math.round(n * 1000) / 1000;
+      return { scale: round(m.a), x: round(m.e), y: round(m.f) };
+    });
+  };
+  const same = (a, b) =>
+    !!a &&
+    Math.abs(a.scale - b.scale) < 0.002 &&
+    Math.abs(a.x - b.x) < 1 &&
+    Math.abs(a.y - b.y) < 1;
+  /** The photo pixel under a stage point. */
+  const pixel = (v, p) => ({
+    x: Math.round((p.x - v.x) / v.scale),
+    y: Math.round((p.y - v.y) / v.scale),
+  });
+  /** Opens the article from the list's address, as a new history entry. */
+  const article = async (page, press = (l) => l.click()) => {
+    await page.goto(origin + '/list?screen=photos');
+    await press(page.getByRole('button', { name: 'Read the article' }));
+    await page.getByRole('button', { name: lead, exact: true }).waitFor();
+  };
+  /** Opens the viewer on a photo of the article, by pointer. */
+  const openOn = async (page, name = lead, press = (l) => l.click()) => {
+    await press(page.getByRole('button', { name, exact: true }));
+    await page.locator(PHOTO).waitFor();
+    await settle(page);
+  };
+  // The first photo, 2400 × 1600, fits the 1280 × 800 stage at 0.5:
+  // 1200 × 800 at (40, 0).
+  const fit = { scale: 0.5, x: 40, y: 0 };
+
+  const { context, page, errors } = await newPage(browser);
+  const viewer = page.getByRole('dialog', { name: 'Photo' });
+  const stage = viewer.locator('[data-photo-viewer=stage]');
+  const count = viewer.locator('[data-slot=photo-viewer-count]');
+  const control = (name) => viewer.getByRole('button', { name, exact: true });
+  const view = () => viewOf(page);
+  const read = () =>
+    page.evaluate(() => ({
+      path: location.pathname,
+      place: document.querySelector('#photos-place')?.textContent,
+      state: document.querySelector('#photos-state')?.textContent,
+      length: history.length,
+    }));
+  /** Whether the counter reads `text` in time. */
+  const counted = (text) =>
+    until(
+      page,
+      async () => (await count.textContent({ timeout: 500 })) === text,
+    );
+  const open = (name) => openOn(page, name);
+  /** Escape, and whether the viewer closed. */
+  const escape = async () => {
+    await page.keyboard.press('Escape');
+    return hidden(viewer);
+  };
+  /** Presses Tab until the page's button `name` has the focus (at most 12). */
+  const tabTo = async (name) => {
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press(tab);
+      if ((await focusInfo(page)) === `button"${name}"@page`) return true;
+    }
+    return false;
+  };
+  /**
+   * Touch pointers on the stage, as Pointer Events at stage points; each
+   * step after `ms`. They are synthetic: what the browser itself does with
+   * a touch is the real pinch's check.
+   */
+  const touch = (steps) =>
+    stage.evaluate(async (el, steps) => {
+      const r = el.getBoundingClientRect();
+      for (const { type, id = 1, x, y, ms = 16 } of steps) {
+        if (ms) await new Promise((done) => setTimeout(done, ms));
+        el.dispatchEvent(
+          new window.PointerEvent(type, {
+            pointerId: id,
+            pointerType: 'touch',
+            isPrimary: id === 1,
+            clientX: r.left + x,
+            clientY: r.top + y,
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          }),
+        );
+      }
+    }, steps);
+  const stroke = (from, to, { steps = 10, ms = 16, after = 0 } = {}) => [
+    { type: 'pointerdown', ...from, ms: after },
+    ...Array.from({ length: steps }, (_, i) => ({
+      type: 'pointermove',
+      x: from.x + ((to.x - from.x) * (i + 1)) / steps,
+      y: from.y + ((to.y - from.y) * (i + 1)) / steps,
+      ms,
+    })),
+    { type: 'pointerup', ...to, ms },
+  ];
+  const tapAt = (p, after = 0) => [
+    { type: 'pointerdown', ...p, ms: after },
+    { type: 'pointerup', ...p, ms: 40 },
+  ];
+
+  try {
+    await article(page);
+    for (const [id, alt, index] of [
+      ['photo-keyboard-lead', 'A harbour at dawn', 0],
+      ['photo-keyboard-inline', 'The market square', 1],
+    ])
+      results.push(
+        await attemptOn(errors, id, async () => {
+          const name = `Enlarge photo: ${alt}`;
+          const before = await read();
+          const reached = await tabTo(name);
+          await page.keyboard.press('Enter');
+          const opened = await shown(stage);
+          const inside = await focusUntil(page, /@dialog$/);
+          const during = await read();
+          const counter = await count.textContent();
+          const shut = await escape();
+          const back = await focusUntil(page, exactly(`button"${name}"@page`));
+          // Escape went back to the article's own entry: the viewer had an
+          // entry of its own. (history.length need not grow: the new entry
+          // replaces those ahead of it.)
+          const after = await read();
+          return {
+            pass:
+              reached &&
+              opened &&
+              inside === `div"${alt}"@dialog` &&
+              counter === `${index + 1} of 4` &&
+              during.state === JSON.stringify({ edition: 2, photo: index }) &&
+              during.path === before.path &&
+              shut &&
+              back === `button"${name}"@page` &&
+              after.state === '{"edition":2}' &&
+              after.path === before.path,
+            before,
+            during,
+            inside,
+            counter,
+            back,
+            after,
+          };
+        }),
+      );
+
+    results.push(
+      await attemptOn(errors, 'photo-modal', async () => {
+        await open();
+        const m = await page.evaluate(() => {
+          const dialog = document.querySelector('[role=dialog]');
+          return {
+            modal: dialog?.getAttribute('aria-modal'),
+            inert: !!document.querySelector('main')?.closest('[inert]'),
+            overflow: getComputedStyle(document.documentElement).overflow,
+          };
+        });
+        // At fit on the first photo Tab reaches Zoom in, Close and Next and
+        // stays in the dialog. As in focus-trapped-in-dialog, the wrap can
+        // take a moment.
+        const trail = [];
+        for (let i = 0; i < 8; i++) {
+          await page.keyboard.press(tab);
+          await page.waitForTimeout(50);
+          trail.push(await focusInfo(page));
+        }
+        const shut = await escape();
+        return {
+          pass:
+            m.modal === 'true' &&
+            m.inert &&
+            m.overflow === 'hidden' &&
+            trail.every((f) => f.endsWith('@dialog')) &&
+            ['Zoom in', 'Close', 'Next photo'].every((name) =>
+              trail.includes(`button"${name}"@dialog`),
+            ) &&
+            shut,
+          ...m,
+          trail,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-keys', async () => {
+        await open();
+        const before = await read();
+        const start = await view();
+        await page.keyboard.type('+');
+        const one = await view();
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowDown');
+        const panned = await view();
+        for (let i = 0; i < 2; i++) await page.keyboard.type('+');
+        const max = await view();
+        const atMax = await control('Zoom in').isDisabled();
+        await page.keyboard.type('0');
+        const back = await view();
+        await page.keyboard.press('ArrowRight');
+        const moved = await counted('2 of 4');
+        const next = await read();
+        const name = await stage.getAttribute('aria-label');
+        await page.keyboard.press('ArrowLeft');
+        const returned = await counted('1 of 4');
+        const shut = await escape();
+        return {
+          pass:
+            same(start, fit) &&
+            // 1:1 around the stage's centre, then 80px right and down.
+            same(one, { scale: 1, x: -560, y: -400 }) &&
+            same(panned, { scale: 1, x: -640, y: -480 }) &&
+            max.scale === 4 &&
+            atMax &&
+            same(back, fit) &&
+            moved &&
+            name === 'The market square' &&
+            next.state === '{"edition":2,"photo":1}' &&
+            next.length === before.length &&
+            returned &&
+            shut,
+          start,
+          one,
+          panned,
+          max,
+          atMax,
+          back,
+          next,
+          name,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-buttons', async () => {
+        await open();
+        await page.addScriptTag({ content: contrastScript });
+        const names = [
+          'Zoom out',
+          'Zoom in',
+          'Show the whole photo',
+          'Close',
+          'Previous photo',
+          'Next photo',
+        ];
+        const disabled = [];
+        for (const name of names)
+          if (await control(name).isDisabled()) disabled.push(name);
+        await page.keyboard.press(tab);
+        const first = await focusInfo(page);
+        const ring = await page.evaluate(() => ({
+          ...window.uiFocusIndicator(document.activeElement),
+          color: getComputedStyle(document.activeElement).outlineColor,
+        }));
+        await page.keyboard.press('Enter');
+        const zoomed = await view();
+        await page.keyboard.press(tab);
+        const second = await focusInfo(page);
+        await page.keyboard.press('Enter');
+        const fitted = await view();
+        // Fit disabled itself: the focus went to the photo.
+        const handed = await focusUntil(page, /^div/);
+        await control('Next photo').click();
+        const next = await counted('2 of 4');
+        await control('Previous photo').click();
+        const previous = await counted('1 of 4');
+        const handedBack = await focusUntil(page, /^div/);
+        const shut = await escape();
+        return {
+          pass:
+            JSON.stringify(disabled) ===
+              JSON.stringify([
+                'Zoom out',
+                'Show the whole photo',
+                'Previous photo',
+              ]) &&
+            first === 'button"Zoom in"@dialog' &&
+            ring.pass &&
+            ring.color === 'rgb(255, 255, 255)' &&
+            same(zoomed, { scale: 1, x: -560, y: -400 }) &&
+            second === 'button"Show the whole photo"@dialog' &&
+            same(fitted, fit) &&
+            handed === 'div"A harbour at dawn"@dialog' &&
+            next &&
+            previous &&
+            handedBack === 'div"A harbour at dawn"@dialog' &&
+            shut,
+          disabled,
+          first,
+          ring,
+          zoomed,
+          second,
+          fitted,
+          handed,
+          handedBack,
+        };
+      }),
+    );
+
+    // A key that disables the focused button: the focus goes to the photo,
+    // and the next key still reaches the viewer.
+    results.push(
+      await attemptOn(errors, 'photo-keys-disable-focused', async () => {
+        await open();
+        await control('Next photo').focus();
+        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+        const last = await counted('4 of 4');
+        const toPhoto = await focusUntil(page, /^div/);
+        await page.keyboard.press('ArrowLeft');
+        const back = await counted('3 of 4');
+        await control('Zoom in').focus();
+        // The bridge, 600 × 400, fits at 1; two steps reach 4.
+        for (let i = 0; i < 2; i++) await page.keyboard.press('=');
+        const atMax = await view();
+        const zoomToPhoto = await focusUntil(page, /^div/);
+        await page.keyboard.press('-');
+        const out = await view();
+        const shut = await escape();
+        return {
+          pass:
+            last &&
+            toPhoto === 'div"A photo that is missing"@dialog' &&
+            back &&
+            atMax.scale === 4 &&
+            zoomToPhoto === 'div"An old stone bridge"@dialog' &&
+            out.scale === 2 &&
+            shut,
+          toPhoto,
+          atMax,
+          zoomToPhoto,
+          out,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-mouse', async () => {
+        await open();
+        const at = { x: 340, y: 200 };
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.wheel(0, -300);
+        await until(page, async () => (await view()).scale > fit.scale);
+        const wheeled = await view();
+        await page.keyboard.type('0');
+        await view();
+        // A click on the photo zooms to 1:1 at the click; a drag pans.
+        await page.mouse.click(at.x, at.y);
+        const clicked = await view();
+        await page.mouse.move(640, 400);
+        await page.mouse.down();
+        await page.mouse.move(540, 350, { steps: 5 });
+        await page.mouse.up();
+        const dragged = await view();
+        await page.mouse.click(640, 400);
+        const unzoomed = await view();
+        // Beside the photo, below the Previous button.
+        await page.mouse.click(20, 600);
+        const shut = await hidden(viewer);
+        const focus = await focusUntil(page, exactly(`button"${lead}"@page`));
+        const after = await read();
+        return {
+          pass:
+            wheeled.scale > fit.scale &&
+            JSON.stringify(pixel(wheeled, at)) ===
+              JSON.stringify({ x: 600, y: 400 }) &&
+            same(clicked, { scale: 1, x: -260, y: -200 }) &&
+            same(dragged, { scale: 1, x: -360, y: -250 }) &&
+            same(unzoomed, fit) &&
+            shut &&
+            focus === `button"${lead}"@page` &&
+            after.state === '{"edition":2}',
+          wheeled,
+          clicked,
+          dragged,
+          unzoomed,
+          focus,
+          after,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-touch', async () => {
+        await open();
+        const before = await read();
+        // Two fingers 200px apart about the centre, moved to 400px.
+        await touch([
+          { type: 'pointerdown', id: 1, x: 540, y: 400, ms: 0 },
+          { type: 'pointerdown', id: 2, x: 740, y: 400 },
+          ...Array.from({ length: 10 }, (_, i) => [
+            { type: 'pointermove', id: 1, x: 530 - 10 * i, y: 400 },
+            { type: 'pointermove', id: 2, x: 750 + 10 * i, y: 400, ms: 0 },
+          ]).flat(),
+          { type: 'pointerup', id: 2, x: 840, y: 400 },
+          { type: 'pointerup', id: 1, x: 440, y: 400, ms: 0 },
+        ]);
+        const pinched = await view();
+        await touch([
+          ...tapAt({ x: 640, y: 400 }),
+          ...tapAt({ x: 640, y: 400 }, 80),
+        ]);
+        const unpinched = await view();
+        // A swipe of a third of the width, slowly, and back.
+        await touch(stroke({ x: 900, y: 400 }, { x: 500, y: 410 }, { ms: 30 }));
+        const swiped = await counted('2 of 4');
+        const next = await read();
+        await touch(stroke({ x: 300, y: 400 }, { x: 700, y: 400 }, { ms: 30 }));
+        const swipedBack = await counted('1 of 4');
+        // At 4×, a drag pans the photo; past its edge the move goes on.
+        for (let i = 0; i < 3; i++) await page.keyboard.type('+');
+        const zoomed = await view();
+        await touch(stroke({ x: 1200, y: 400 }, { x: 100, y: 400 }));
+        const panned = await view();
+        const still = await count.textContent();
+        await touch(
+          stroke({ x: 1200, y: 400 }, { x: -4000, y: 400 }, { steps: 26 }),
+        );
+        const handed = await counted('2 of 4');
+        const shut = await escape();
+        return {
+          pass:
+            // The photo pixel under the fingers' middle, (1200, 800), stays.
+            same(pinched, { scale: 1, x: -560, y: -400 }) &&
+            same(unpinched, fit) &&
+            swiped &&
+            next.state === '{"edition":2,"photo":1}' &&
+            next.length === before.length &&
+            swipedBack &&
+            same(zoomed, { scale: 4, x: -4160, y: -2800 }) &&
+            same(panned, { scale: 4, x: -5260, y: -2800 }) &&
+            still === '1 of 4' &&
+            handed &&
+            shut,
+          pinched,
+          unpinched,
+          next,
+          zoomed,
+          panned,
+          still,
+        };
+      }),
+    );
+
+    for (const motion of ['no-preference', 'reduce'])
+      results.push(
+        await attemptOn(errors, `photo-motion-${motion}`, async () => {
+          await page.emulateMedia({ reducedMotion: motion });
+          try {
+            await open();
+            await page.keyboard.type('+');
+            const zoom = await viewer
+              .locator(PHOTO)
+              .evaluate((img) => getComputedStyle(img).transitionDuration);
+            await page.keyboard.type('0');
+            await settle(page);
+            await viewer
+              .locator('[data-slot=photo-viewer-strip]')
+              .evaluate((strip) => {
+                window.stripDurations = [];
+                new MutationObserver(() =>
+                  window.stripDurations.push(
+                    getComputedStyle(strip).transitionDuration,
+                  ),
+                ).observe(strip, { attributes: true });
+              });
+            await page.keyboard.press('ArrowRight');
+            const moved = await counted('2 of 4');
+            const strip = await page.evaluate(() => window.stripDurations);
+            const shut = await escape();
+            return {
+              pass:
+                moved &&
+                shut &&
+                (motion === 'reduce'
+                  ? zoom === '0s' && strip.every((d) => d === '0s')
+                  : zoom === '0.2s' && strip.includes('0.25s')),
+              zoom,
+              strip,
+            };
+          } finally {
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
+          }
+        }),
+      );
+
+    results.push(
+      // While the strip eases from a zoomed photo to the previous one, the
+      // previous one is what shows where it has come into view, although it
+      // comes first in the strip and paints below: each slide clips its
+      // photo. A loop in the page looks at every frame of the ease.
+      await attemptOn(errors, 'photo-strip-clips', async () => {
+        await open(market);
+        for (let i = 0; i < 5; i++) await page.keyboard.type('+');
+        const zoomed = await view();
+        await page.evaluate((photo) => {
+          const strip = document.querySelector(
+            '[data-slot=photo-viewer-strip]',
+          );
+          const stage = document.querySelector('[data-photo-viewer=stage]');
+          const previous =
+            strip.querySelector(photo).parentElement.previousElementSibling;
+          window.stripHits = [];
+          const start = performance.now();
+          let eased = false;
+          const look = () => {
+            const easing = strip.style.transform !== 'translateX(0px)';
+            if ((eased && !easing) || performance.now() - start > 5000) return;
+            eased ||= easing;
+            const slide = previous.getBoundingClientRect();
+            const box = stage.getBoundingClientRect();
+            const left = Math.max(slide.left, box.left);
+            const right = Math.min(slide.right, box.right);
+            // Below Previous, which sits at the middle of the side.
+            if (easing && right - left > 20)
+              window.stripHits.push(
+                previous.contains(
+                  document.elementFromPoint(
+                    (left + right) / 2,
+                    box.top + box.height * 0.75,
+                  ),
+                ),
+              );
+            requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }, PHOTO);
+        await control('Previous photo').click();
+        const moved = await counted('1 of 4');
+        const hits = await page.evaluate(() => window.stripHits);
+        const shut = await escape();
+        return {
+          pass:
+            zoomed.scale === 4 &&
+            moved &&
+            hits.length > 0 &&
+            hits.every(Boolean) &&
+            shut,
+          zoomed,
+          frames: hits.length,
+          covered: hits.filter((hit) => !hit).length,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-back-forward', async () => {
+        const start = await read();
+        await open();
+        const opened = await read();
+        await page.goBack();
+        const closedByBack = await hidden(viewer);
+        const focus = await focusUntil(page, exactly(`button"${lead}"@page`));
+        const back = await read();
+        await page.goForward();
+        const reopened = await counted('1 of 4');
+        const forward = await read();
+        await focusUntil(page, /@dialog$/);
+        await page.keyboard.press('ArrowRight');
+        const moved = await counted('2 of 4');
+        const replaced = await read();
+        await page.goBack();
+        const closedAfterMove = await hidden(viewer);
+        const after = await read();
+        return {
+          pass:
+            opened.state === '{"edition":2,"photo":0}' &&
+            closedByBack &&
+            focus === `button"${lead}"@page` &&
+            back.state === start.state &&
+            reopened &&
+            forward.state === opened.state &&
+            moved &&
+            replaced.length === opened.length &&
+            replaced.state === '{"edition":2,"photo":1}' &&
+            closedAfterMove &&
+            after.state === start.state &&
+            [opened, back, forward, replaced, after].every(
+              (r) => r.path === start.path,
+            ),
+          start,
+          opened,
+          focus,
+          back,
+          forward,
+          replaced,
+          after,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-leave-cleans-up', async () => {
+        await open();
+        const lock = () =>
+          page.evaluate(() => ({
+            inert: !!document.querySelector('[inert]'),
+            overflow: getComputedStyle(document.documentElement).overflow,
+          }));
+        const during = await lock();
+        // Past the article to the list, as a link elsewhere would.
+        await page.evaluate(() => history.go(-2));
+        const left = await until(
+          page,
+          async () => (await read()).place === 'list',
+        );
+        const gone = await hidden(viewer);
+        const after = await lock();
+        await page.getByRole('button', { name: 'Read the article' }).click();
+        await open();
+        const again = await focusInfo(page);
+        const shut = await escape();
+        return {
+          pass:
+            during.inert &&
+            during.overflow === 'hidden' &&
+            left &&
+            gone &&
+            !after.inert &&
+            after.overflow !== 'hidden' &&
+            again === 'div"A harbour at dawn"@dialog' &&
+            shut,
+          during,
+          after,
+          again,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-reload-reopens', async () => {
+        const start = await read();
+        await open(market);
+        await page.reload();
+        const reopened = await counted('2 of 4');
+        const name = await stage.getAttribute('aria-label');
+        const reloaded = await read();
+        await focusUntil(page, /@dialog$/);
+        const shut = await escape();
+        const after = await read();
+        return {
+          pass:
+            reopened &&
+            name === 'The market square' &&
+            reloaded.state === '{"edition":2,"photo":1}' &&
+            shut &&
+            after.state === start.state &&
+            after.path === start.path,
+          start,
+          reloaded,
+          after,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-failed', async () => {
+        await open(bridge);
+        const third = await counted('3 of 4');
+        await focusUntil(page, /@dialog$/);
+        await page.keyboard.press('ArrowRight');
+        const moved = await counted('4 of 4');
+        const alert = await viewer
+          .getByRole('alert')
+          .textContent({ timeout: 5000 })
+          .catch(() => null);
+        const name = await stage.getAttribute('aria-label');
+        const zoomIn = await control('Zoom in').isDisabled();
+        const next = await control('Next photo').isDisabled();
+        const shut = await escape();
+        return {
+          pass:
+            third &&
+            moved &&
+            alert === 'The photo could not be loaded.' &&
+            name === 'A photo that is missing' &&
+            zoomIn &&
+            next &&
+            shut,
+          alert,
+          name,
+          zoomIn,
+          next,
+        };
+      }),
+    );
+  } finally {
+    await context.close();
+  }
+
+  // Each layout check opens its own page, so they run side by side; the
+  // results keep their order.
+  const layouts = [
+    [375, 812],
+    [1280, 800],
+  ].flatMap(([width, height]) =>
+    ['light', 'dark'].map((colorScheme) => [width, height, colorScheme]),
+  );
+  results.push(
+    ...(await Promise.all(
+      layouts.map(([width, height, colorScheme]) =>
+        attempt(`photo-layout-${width}-${colorScheme}`, async () => {
+          const own = await newPage(browser, {
+            viewport: { width, height },
+            colorScheme,
+            reducedMotion: 'reduce',
+          });
+          try {
+            await article(own.page);
+            await openOn(own.page);
+            await own.page.addScriptTag({ content: contrastScript });
+            const m = await own.page.evaluate((photo) => {
+              const dialog = document.querySelector('[role=dialog]');
+              const box = (el) => {
+                const r = el.getBoundingClientRect();
+                return [r.left, r.top, r.right, r.bottom].map(
+                  (n) => Math.round(n * 10) / 10,
+                );
+              };
+              return {
+                stage: box(dialog.querySelector('[data-photo-viewer=stage]')),
+                photo: box(dialog.querySelector(photo)),
+                buttons: [...dialog.querySelectorAll('button')].map((b) => ({
+                  name: b.getAttribute('aria-label'),
+                  box: box(b),
+                  color: getComputedStyle(b).color,
+                })),
+                contrast: window.uiContrast(dialog),
+              };
+            }, PHOTO);
+            const [left, top, right, bottom] = m.photo;
+            const centred =
+              Math.abs(left + right - width) < 1 &&
+              Math.abs(top + bottom - height) < 1 &&
+              (Math.abs(right - left - width) < 1 ||
+                Math.abs(bottom - top - height) < 1);
+            const targets = m.buttons.every(
+              ({ box: [l, t, r, b] }) =>
+                r - l >= 44 &&
+                b - t >= 44 &&
+                l >= 0 &&
+                t >= 0 &&
+                r <= width &&
+                b <= height,
+            );
+            return {
+              pass:
+                JSON.stringify(m.stage) ===
+                  JSON.stringify([0, 0, width, height]) &&
+                centred &&
+                m.buttons.length === 6 &&
+                targets &&
+                m.buttons.every((b) => b.color === 'rgb(255, 255, 255)') &&
+                m.contrast.length > 0 &&
+                m.contrast.every((r) => r.pass),
+              photo: m.photo,
+              buttons: m.buttons,
+              failing: m.contrast.filter((r) => !r.pass),
+            };
+          } finally {
+            errors.push(...own.errors.map((e) => `layout ${width}: ${e}`));
+            await own.context.close();
+          }
+        }),
+      ),
+    )),
+  );
+
+  // An app's actions beside the viewer's own controls, on narrow phones: the
+  // controls wrap without overlapping, and Close stays a whole 44px target
+  // inside the screen.
+  results.push(
+    ...(await Promise.all(
+      [320, 375].map((width) =>
+        attempt(`photo-toolbar-actions-${width}`, async () => {
+          const own = await newPage(browser, {
+            viewport: { width, height: 640 },
+            reducedMotion: 'reduce',
+          });
+          try {
+            await own.page.goto(origin + '/list?screen=photos&toolbar=actions');
+            await own.page.locator(PHOTO).waitFor();
+            const controls = await own.page.evaluate(() =>
+              [
+                ...document.querySelectorAll(
+                  '[data-slot=photo-viewer-toolbar] :is(button, input)',
+                ),
+              ].map((el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                  name: el.getAttribute('aria-label') ?? el.textContent,
+                  box: [r.left, r.top, r.right, r.bottom],
+                };
+              }),
+            );
+            const inside = controls.every(
+              ({ box: [l, t, r] }) => l >= 0 && t >= 0 && r <= width + 0.5,
+            );
+            const apart = controls.every(({ box: a }, i) =>
+              controls
+                .slice(i + 1)
+                .every(
+                  ({ box: b }) =>
+                    a[2] <= b[0] + 0.5 ||
+                    b[2] <= a[0] + 0.5 ||
+                    a[3] <= b[1] + 0.5 ||
+                    b[3] <= a[1] + 0.5,
+                ),
+            );
+            const close = controls.at(-1);
+            return {
+              pass:
+                controls.length === 6 &&
+                close?.name === 'Close' &&
+                close.box[2] - close.box[0] >= 44 &&
+                close.box[3] - close.box[1] >= 44 &&
+                inside &&
+                apart,
+              controls,
+            };
+          } finally {
+            errors.push(...own.errors.map((e) => `toolbar ${width}: ${e}`));
+            await own.context.close();
+          }
+        }),
+      ),
+    )),
+  );
+
+  results.push(
+    await attempt('photo-real-pinch', async () => {
+      if (engine !== 'chromium')
+        return { pass: false, skip: 'no synthesized pinch outside Chromium' };
+      const own = await newPage(browser, {
+        viewport: { width: 375, height: 812 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      try {
+        await article(own.page, (l) => l.tap());
+        await openOn(own.page, lead, (l) => l.tap());
+        const before = await viewOf(own.page);
+        const cdp = await own.context.newCDPSession(own.page);
+        // Two fingers on the photo, moved apart to twice their distance.
+        await cdp.send('Input.synthesizePinchGesture', {
+          x: 187,
+          y: 406,
+          scaleFactor: 2,
+          relativeSpeed: 400,
+          gestureSourceType: 'touch',
+        });
+        const after = await viewOf(own.page);
+        const page = await own.page.evaluate(
+          () => window.visualViewport?.scale,
+        );
+        return {
+          pass: after.scale > before.scale * 1.5 && page === 1,
+          before,
+          after,
+          page,
+        };
+      } finally {
+        errors.push(...own.errors.map((e) => `photo-real-pinch: ${e}`));
+        await own.context.close();
+      }
+    }),
+  );
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
   return results;
 }

@@ -1030,6 +1030,42 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   height while they scroll, and is not announced: the app announces it
   itself when it must. Keep it text: the focus stays in the field, so offer
   an action such as signing in again outside it.
+- **`PhotoViewer`**: photos full screen, to zoom into and to move between, such
+  as an article's lead and inline photos. It is the kit's modal: the page behind
+  is inert, Escape closes it and the focus returns to the control that opened
+  it. `photos` lists `{ src, alt }` in reading order, `index` is the shown photo
+  or `null` while closed, and `onIndexChange` asks for another photo or, with
+  `null`, to close. The viewer shows the photo at `index` and follows `index`
+  and `photos` when they change: the app takes a move by setting `index` and
+  declines it by leaving it, and a swipe that the app has not answered in half a
+  second springs back. The viewer reads each photo's size once it has loaded, so
+  the app passes none; it loads the neighbours of the shown photo in advance.
+  The photo fits the screen and is never enlarged beyond its own pixels; it
+  zooms up to four screen pixels per photo pixel, and a zoomed photo's edges
+  stay at the screen's.
+
+  - Touch: two fingers pinch and pan, one finger pans a zoomed photo, a
+    double-tap toggles zoom at that point, and a swipe moves to the
+    neighbouring photo; a zoomed photo pans to its edge first.
+  - Mouse and trackpad: the wheel and a trackpad pinch zoom around the
+    pointer, a click on the photo toggles zoom, a drag pans or swipes, and a
+    click beside the photo closes the viewer.
+  - Keyboard: the focus starts on the photo, named by its `alt`. `+` or `=`
+    and `-` zoom, `0` shows the whole photo, and the arrow keys pan a zoomed
+    photo and otherwise move between photos. The toolbar's 44px buttons
+    zoom out, zoom in, show the whole photo and close, with the app's
+    `actions` before Close, which keeps its place while the others wrap on
+    a narrow screen; Previous and Next sit at the sides. A button that a
+    press, a key or a swipe disables passes the focus to the photo.
+
+  A counter ("2 of 5") announces the move to another photo. The texts follow
+  the SDK provider's language; `aria-label` renames the dialog, "Photo" by
+  default. The viewer is dark in either theme, so give `actions` light
+  colours of their own: the theme's tokens can keep their light values
+  there. Zoom steps and the strip ease only without reduced motion; fingers
+  and the wheel move the photo at once. Keep the shown photo on the history
+  entry, as in [the recipe](#a-photo-viewer), so Back closes the viewer and
+  the address stays.
 
 A main action usually stands alone above a group of the others, as in the
 reference screen's Zen view:
@@ -2059,6 +2095,106 @@ export function SaveIn({
 `aria-label` names the control. Where the app shows a visible label, connect
 it with `aria-labelledby` instead.
 
+### A photo viewer
+
+An article opens its lead and inline photos in one viewer. The shown photo
+is the app's value on a history entry at the article's address
+([`nav.state`](#one-address-several-contexts)): opening the viewer adds an
+entry, moving to another photo replaces it, and Back, Escape and Close
+return to the article's entry. The address never changes. An object value
+on the entry keeps its other fields, and `photo` is the viewer's; a value of
+another kind, such as a string, stays on the article's entry only. A reload
+on the viewer's entry opens it again, and Close still returns to the
+article's entry; a shared address opens the article without it. The trigger
+is React Aria's `Button` around the picture, named by what it does. The UI
+gate renders this file as written:
+
+```tsx
+// photo-viewer.tsx
+import { Fragment } from 'react';
+import { Button } from 'react-aria-components';
+import { PhotoViewer, type Nav, type ViewerPhoto } from '@sempods/app-ui';
+import type { Place } from './places';
+
+/** The app's value on the shown entry, and the photo the viewer shows. */
+function shownPhoto(nav: Nav<Place>, count: number) {
+  const value: Record<string, unknown> =
+    typeof nav.state === 'object' &&
+    nav.state !== null &&
+    !Array.isArray(nav.state)
+      ? { ...nav.state }
+      : {};
+  const photo = value.photo;
+  const index =
+    typeof photo === 'number' &&
+    Number.isInteger(photo) &&
+    photo >= 0 &&
+    photo < count
+      ? photo
+      : null;
+  return { value, index };
+}
+
+function PhotoButton({
+  photo,
+  onPress,
+}: {
+  readonly photo: ViewerPhoto;
+  readonly onPress: () => void;
+}) {
+  return (
+    <Button
+      aria-label={`Enlarge photo: ${photo.alt}`}
+      aria-haspopup="dialog"
+      onPress={onPress}
+      className="block w-full cursor-zoom-in overflow-hidden rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <img src={photo.src} alt="" className="block h-auto w-full" />
+    </Button>
+  );
+}
+
+export function Article({
+  nav,
+  title,
+  photos,
+  paragraphs,
+}: {
+  readonly nav: Nav<Place>;
+  readonly title: string;
+  /** The lead photo first, then one after each paragraph. */
+  readonly photos: readonly ViewerPhoto[];
+  readonly paragraphs: readonly string[];
+}) {
+  const { value, index } = shownPhoto(nav, photos.length);
+  const show = (next: number | null) => {
+    if (next === null) nav.close(nav.place);
+    else
+      nav.go(nav.place, {
+        replace: index !== null,
+        state: { ...value, photo: next },
+      });
+  };
+  const [lead, ...inline] = photos;
+  return (
+    <article className="grid gap-4">
+      <h1 className="text-xl font-medium">{title}</h1>
+      {lead && <PhotoButton photo={lead} onPress={() => show(0)} />}
+      {paragraphs.map((text, i) => {
+        const photo = inline[i];
+        return (
+          <Fragment key={i}>
+            <p>{text}</p>
+            {photo && <PhotoButton photo={photo} onPress={() => show(i + 1)} />}
+          </Fragment>
+        );
+      })}
+      <PhotoViewer photos={photos} index={index} onIndexChange={show} />
+    </article>
+  );
+}
+```
+
 ## Markdown text
 
 Long text fields, such as a task's notes in `schema:description`, can be
@@ -2815,7 +2951,13 @@ after a preview, a link from Ctrl+K, typed Markdown characters kept as
 text, Tab leaving the text, a text with HTML written as Markdown with the
 preview beside it only when wide, 320px, light and dark, and
 `task-notes.tsx` in an SDK editor writing nothing until saved and saving
-standard Markdown. It
+standard Markdown; and the README's photo viewer: Enter on a photo opening
+it and Escape returning the focus to the same photo, the modal page behind
+it, zoom and pan by keys, buttons, mouse and synthetic touch, the arrow keys
+and swipes between photos in one history entry, a zoomed photo handing the
+move on at its edge, reduced motion, Back, Forward, leaving and reload, a
+photo that does not load, 44px controls with contrast at 375 and 1280px,
+light and dark, and Close within reach beside an app's actions at 320px. It
 uses a loopback fixture Pod: it is not
 evidence from a real Pod, an installed PWA, iOS or a human test.
 
@@ -2847,6 +2989,12 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   and adds no insets. Its behaviour with an open keyboard is checked by
   shrinking the viewport, as `interactive-widget=resizes-content` does; a real
   Android keyboard in landscape is not checked (#314).
+- `PhotoViewer`'s gestures are checked with synthetic Pointer Events in every
+  engine and with one pinch that Chromium synthesizes, not on an iPhone, an
+  Android phone or a trackpad. Photos run left to right, also in a right-to-left
+  app: a swipe to the left and the right arrow key move to the next photo. A
+  picture that the browser reports without a size (a `naturalWidth` or
+  `naturalHeight` of 0) shows as one that could not be loaded.
 - The UI layer adds about 97 KB of gzipped JavaScript to an app (measured in
   the spike with the same components).
 
