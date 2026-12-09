@@ -34,7 +34,7 @@ away, so you can install the SDK first.
 In the app directory:
 
 ```sh
-npm install --save-exact @sempods/app-sdk@0.9.0 @sempods/client-sdk@0.9.0
+npm install --save-exact @sempods/app-sdk@0.10.0 @sempods/client-sdk@0.10.0
 ```
 
 Both packages are released together with one version, and app-sdk depends on

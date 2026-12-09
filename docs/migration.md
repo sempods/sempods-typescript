@@ -7,7 +7,63 @@ automatic conversion of legacy app data or stored credentials.
 ## From 0.9.0 to 0.10.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to
-the same version where the app uses it.
+the same version where the app uses it. The
+[0.10.0 release notes](releases/0.10.0.md) list the changes, including the
+fixes once planned for 0.9.1; the steps below say what each one needs.
+
+### A value on each history entry
+
+The router's `Nav<P>` has a new required member, `state`: the app's value on
+the shown history entry, `undefined` where the entry has none. Typed test
+doubles of `Nav` add it. `go(place, { replace, state })` stores a value; it
+must be JSON-like data, and `go` throws a `TypeError` naming the place
+otherwise.
+
+`go` to the shown address is a no-op only when the value is the same. Before
+0.10.0 it always did nothing; now another value pushes an entry, or replaces
+the shown one with `replace`. An app that called `go(shownPlace)` to stay
+where it is, on an entry that holds a value, now pushes an entry without one:
+leave out that call. `nav.link` clicks to the shown address still do nothing.
+Back and Forward between two entries at the same address with different
+values run through the SDK's leave policy, so an unsaved edit asks first.
+See the [router](../packages/app-ui/README.md#router).
+
+### One footer in ScreenDialog
+
+A plain `ResourceEditor` (`presentation="plain"`) inside a `ScreenDialog`
+turns its actions into the dialog's footer: a row at the bottom edge with a
+divider, inset like the fields and clear of the bottom safe area, that stays
+while the content scrolls. Remove app rules that built such a footer or its
+gutters for this case, such as own footer padding, divider or gutter
+variables; otherwise both apply. An app's own form in a `ScreenDialog` gets
+the same footer from `ScreenDialogFooter`. An app frame of its own opts in
+with `data-sempods-frame` and the `--sempods-frame-*` tokens
+([editing a form](react-authoring.md#editing-a-form-useresourceeditor)).
+
+### Own messages or an own gate
+
+An app that passes complete `UiMessages` instead of `createLocale` can add
+`controls.wrongAddress`; without it, the gate shows `controls.failure` when
+the app runs on another origin than its `redirectUri`. A custom gate that
+renders `error(startupError)` for `startup-failed` should show
+`controls.wrongAddress` when `startupError` is missing, and offer no
+**Reload** then.
+
+### A nested native checkbox in an SDK surface
+
+The SDK's 44px label target applies only when the native checkbox or radio
+button is the label's direct child. Keep it a direct child, as in the
+[authoring guide](react-authoring.md), or give the label its own target.
+
+### Workarounds that can go
+
+Rules an app added for problems fixed in 0.10.0 can go: a coarse-pointer
+`transition: none` on the dropdown popup, a `data-sempods-notices-avoid`
+stand-in for the phone `WorkspacePanel`, `box-sizing` on the Markdown writer,
+`min-w-5`/`min-h-5` on the kit `Checkbox` in `ResourceEditor`, and signing out
+with `forget` instead of `disconnect` to hide the address with
+`podAddress="hidden"`. Keep kit popups free of an own `transition`, which
+brings back a popup that stays open after a quick close on touch devices.
 
 ### A failed Pod load reads again when the grants change
 
