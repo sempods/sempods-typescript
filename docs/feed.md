@@ -149,7 +149,8 @@ its cycles, with its signal. So:
 - **A changed request**, such as other languages or another cutoff: from the
   top, to the same depth.
 - **Another connection** is another handle and starts at the first page,
-  or at `depth`, also when the reader comes back to the first one.
+  or at `depth`, also when the reader comes back to the first one, whether
+  the handle in between could be read or not.
 - **Returning to the page**: `FeedList` refreshes with
   [`useOnReturn`](react-authoring.md#refresh-on-return) and `refreshable`. The
   list stays visible meanwhile, a failed refresh keeps it beside its notice,

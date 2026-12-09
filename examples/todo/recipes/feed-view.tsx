@@ -85,13 +85,14 @@ export function useFeed(pod: BoundPod | null, options: FeedOptions): Feed {
   const { languages, before, priority } = options;
   const request = JSON.stringify([languages, before ?? null]);
   const initial = depthOf(options.depth ?? PAGE_SIZE);
-  /** The items the reader asked for, and the handle they asked it of. */
-  const depth = useRef<{
-    readonly pod?: string | undefined;
-    readonly items: number;
-  }>({
-    items: initial,
-  });
+  /** The items the reader asked for of the selected handle; none: `depth`. */
+  const depth = useRef<number | undefined>(undefined);
+  // Every handle the app selects starts at `depth`, readable or not, also
+  // one the reader comes back to. This effect runs before the loader's own,
+  // so before the first read of the new handle.
+  useEffect(() => {
+    depth.current = undefined;
+  }, [pod]);
   const plan = useRef<Plan | undefined>(undefined);
   const [step, setStep] = useState<'more' | 'top'>('top');
   const read: PodRead<FeedData> = async (handle, signal) => {
@@ -112,16 +113,13 @@ export function useFeed(pod: BoundPod | null, options: FeedOptions): Feed {
     if (planned?.signal !== signal) planned = undefined;
     // Shown items under other grants or another request are never continued.
     const after = planned?.after.stamp === stamp ? planned.after : undefined;
-    // Every handle starts at `depth`, also one the reader comes back to.
-    if (depth.current.pod !== handle.key)
-      depth.current = { pod: handle.key, items: initial };
     const result = await readFeed(
       handle,
       {
         languages,
         before,
         after: after?.next,
-        count: after?.next ? PAGE_SIZE : depthOf(depth.current.items),
+        count: after?.next ? PAGE_SIZE : depthOf(depth.current ?? initial),
       },
       signal,
     );
@@ -159,7 +157,7 @@ export function useFeed(pod: BoundPod | null, options: FeedOptions): Feed {
     step,
     more() {
       if (state.kind === 'loading' || !data?.next) return;
-      depth.current = { pod: pod?.key, items: data.items.length + PAGE_SIZE };
+      depth.current = data.items.length + PAGE_SIZE;
       setStep('more');
       start(data);
     },
@@ -169,10 +167,7 @@ export function useFeed(pod: BoundPod | null, options: FeedOptions): Feed {
     },
     refresh() {
       if (state.kind === 'loading') return;
-      depth.current = {
-        pod: pod?.key,
-        items: Math.max(PAGE_SIZE, data?.items.length ?? 0),
-      };
+      depth.current = Math.max(PAGE_SIZE, data?.items.length ?? 0);
       setStep('top');
       start(undefined);
     },

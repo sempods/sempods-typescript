@@ -113,7 +113,7 @@ function setup(initial: Partial<FeedOptions> = {}) {
   function View({
     handle = pod,
     ...options
-  }: Partial<FeedOptions> & { readonly handle?: MemoryPod }) {
+  }: Partial<FeedOptions> & { readonly handle?: MemoryPod | null }) {
     feed = useFeed(handle, { languages: ['en'], ...options });
     return <FeedList feed={feed} />;
   }
@@ -125,7 +125,7 @@ function setup(initial: Partial<FeedOptions> = {}) {
     signals,
     hooks,
     rerender: (
-      options: Partial<FeedOptions> & { readonly handle?: MemoryPod },
+      options: Partial<FeedOptions> & { readonly handle?: MemoryPod | null },
     ) => view.rerender(<View {...options} />),
     unmount: () => view.unmount(),
     feed: () => feed!,
@@ -409,31 +409,44 @@ it('reads a changed request from the top at the depth the reader had', async () 
   expect(since(t, before)).toEqual(['page 41', 'details', 'details']);
 });
 
-it('starts another handle at the first page, also when the reader comes back', async () => {
-  const t = setup();
-  await shown(PAGE_SIZE);
-  await loadMore();
-  await shown(40);
-  const before = t.sent.length;
-  const other = createMemoryPod({
-    podUrl: POD,
-    query: ({ query, accept }) => {
-      t.sent.push({ kind: isDetails(query) ? 'details' : 'page', query });
-      return t.store.query(query, {
-        results_format: accept,
-        use_default_graph_as_union: true,
-      }) as string;
-    },
-  });
-  t.rerender({ handle: other });
-  await shown(PAGE_SIZE);
-  expect(since(t, before)).toEqual(['page 21', 'details']);
-  // Back on the first handle without paging the other: the first page again.
-  const back = t.sent.length;
-  t.rerender({ handle: t.pod });
-  await waitFor(() => expect(since(t, back)).toEqual(['page 21', 'details']));
-  await shown(PAGE_SIZE);
-});
+it.each([
+  ['a readable one', true],
+  ['an unreadable one', false],
+  ['none', undefined],
+] as const)(
+  'starts another handle at the first page, also back after %s in between',
+  async (_, readable) => {
+    const t = setup();
+    await shown(PAGE_SIZE);
+    await loadMore();
+    await shown(40);
+    const before = t.sent.length;
+    const other = createMemoryPod({
+      podUrl: POD,
+      query: ({ query, accept }) => {
+        t.sent.push({ kind: isDetails(query) ? 'details' : 'page', query });
+        return t.store.query(query, {
+          results_format: accept,
+          use_default_graph_as_union: true,
+        }) as string;
+      },
+    });
+    if (readable === false) other.setReadable(false);
+    t.rerender({ handle: readable === undefined ? null : other });
+    if (readable) {
+      await shown(PAGE_SIZE);
+      expect(since(t, before)).toEqual(['page 21', 'details']);
+    } else {
+      await shown(0);
+      expect(since(t, before)).toEqual([]);
+    }
+    // Back on the first handle without paging in between: the first page.
+    const back = t.sent.length;
+    t.rerender({ handle: t.pod });
+    await waitFor(() => expect(since(t, back)).toEqual(['page 21', 'details']));
+    await shown(PAGE_SIZE);
+  },
+);
 
 it('announces a feed without articles', async () => {
   setup({ before: '2025-01-01' });
