@@ -369,8 +369,8 @@ function Viewer({
           {slides.map(({ place, photo }, i) => {
             const known = loadedSize(sizes, photo.src);
             const lies = place === 0 ? view : placed(known, stage);
-            // A picture without a size of its own, such as an SVG with only
-            // a viewBox, cannot be placed: it shows as one that failed.
+            // A picture the browser reports without a size cannot be
+            // placed: it shows as one that failed.
             const measure = (img: HTMLImageElement) =>
               state.loaded(
                 photo.src,
@@ -501,21 +501,22 @@ const ViewerControls = memo(function ViewerControls({
     <>
       <div
         data-slot="photo-viewer-toolbar"
-        className="absolute inset-x-0 top-0 flex items-center gap-1 bg-black/60 pt-[max(0.25rem,env(safe-area-inset-top))] pr-[max(0.25rem,env(safe-area-inset-right))] pb-1 pl-[max(0.25rem,env(safe-area-inset-left))]"
+        className="absolute inset-x-0 top-0 flex items-start gap-1 bg-black/60 pt-[max(0.25rem,env(safe-area-inset-top))] pr-[max(0.25rem,env(safe-area-inset-right))] pb-1 pl-[max(0.25rem,env(safe-area-inset-left))]"
       >
         {count > 1 && (
           <span
             data-slot="photo-viewer-count"
             aria-live="polite"
             aria-atomic="true"
-            className="px-3 text-sm tabular-nums"
+            className="flex h-11 shrink-0 items-center px-3 text-sm tabular-nums"
           >
             {t.photoCount
               .replace('{index}', String(index + 1))
               .replace('{count}', String(count))}
           </span>
         )}
-        <div className="ms-auto flex items-center gap-1">
+        {/* Close keeps its place at the end; the rest wraps before it. */}
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
           <ViewerButton
             aria-label={t.zoomOut}
             isDisabled={!zoomed}
@@ -547,17 +548,20 @@ const ViewerControls = memo(function ViewerControls({
             <ScanIcon />
           </ViewerButton>
           {actions && (
-            <div ref={actionsRef} className="flex items-center gap-1">
+            <div
+              ref={actionsRef}
+              className="flex min-w-0 flex-wrap items-center justify-end gap-1"
+            >
               {actions}
             </div>
           )}
-          <ViewerButton
-            aria-label={messages.controls.close}
-            onPress={requestClose}
-          >
-            <XIcon />
-          </ViewerButton>
         </div>
+        <ViewerButton
+          aria-label={messages.controls.close}
+          onPress={requestClose}
+        >
+          <XIcon />
+        </ViewerButton>
       </div>
       {count > 1 && (
         <>

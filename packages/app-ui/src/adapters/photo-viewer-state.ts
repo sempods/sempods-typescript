@@ -67,6 +67,8 @@ type Gesture =
       readonly start: Point;
       last: Point;
       moved: boolean;
+      /** Whether it set out sideways, so it may move the strip. */
+      sideways: boolean | null;
       samples: Sample[];
     }
   | {
@@ -81,6 +83,7 @@ const dragFrom = (point: Point, time: number, moved: boolean): Gesture => ({
   start: point,
   last: point,
   moved,
+  sideways: null,
   samples: [{ time, x: point.x }],
 });
 
@@ -248,8 +251,16 @@ export class PhotoViewerState {
     return this.#settle?.target ?? this.#snapshot.index;
   }
 
+  /**
+   * The viewer leaves the page, or React hides it: a move under way is
+   * dropped, so a viewer shown again stays on its photo with the strip at
+   * rest, and the fingers then down no longer count.
+   */
   dispose() {
     this.#cancelStrip();
+    this.#pointers.clear();
+    this.#gesture = null;
+    this.#set({ offset: 0, ease: null });
   }
 
   /**
@@ -460,9 +471,10 @@ export class PhotoViewerState {
       gesture.moved = true;
       delta = { x: point.x - from.x, y: point.y - from.y };
     }
+    gesture.sideways ??= Math.abs(delta.x) >= Math.abs(delta.y);
     gesture.last = point;
     gesture.samples = [...recent(gesture.samples, time), { time, x: point.x }];
-    this.#drag(delta);
+    this.#drag(delta, gesture.sideways);
   }
 
   #pinch(gesture: Extract<Gesture, { kind: 'pinch' }>) {
@@ -485,9 +497,11 @@ export class PhotoViewerState {
 
   /**
    * A drag: a strip offset first unwinds, then a zoomed photo pans, and the
-   * horizontal rest moves the strip towards a neighbour that exists.
+   * horizontal rest moves the strip towards a neighbour that exists. A drag
+   * that set out up or down moves only the photo: its drift to the side
+   * never reaches the strip.
    */
-  #drag(delta: Point) {
+  #drag(delta: Point, sideways: boolean) {
     const { index, view: kept, stage } = this.#snapshot;
     const size = this.size();
     let view = this.view();
@@ -508,7 +522,7 @@ export class PhotoViewerState {
       view = panned.view;
       dx = panned.rest;
     } else view = kept;
-    offset += dx;
+    if (sideways) offset += dx;
     if (offset > 0 && index === 0) offset = 0;
     if (offset < 0 && index === this.#host.count - 1) offset = 0;
     this.#set({ view, offset, ease: null });

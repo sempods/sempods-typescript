@@ -181,6 +181,20 @@ describe('touch', () => {
     expect(state.view()).toEqual({ scale: 0.75, x: 0, y: -300 });
   });
 
+  it('keeps a drag that sets out upwards on the zoomed photo', () => {
+    const { state, requests } = viewer();
+    tap(state, 'mouse', 600, 300);
+    drag(state, { x: 900, y: 300 }, { x: 300, y: 300 });
+    expect(state.view()).toEqual({ scale: 1, x: -1200, y: -500 });
+    // At its right edge, 450 px up and 300 px to the left: more than a
+    // fifth of the stage to the side, which a sideways drag would swipe.
+    drag(state, { x: 600, y: 500 }, { x: 300, y: 50 });
+    expect(state.view()).toEqual({ scale: 1, x: -1200, y: -950 });
+    expect(state.getSnapshot()).toMatchObject({ index: 0, offset: 0 });
+    expect(state.target()).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
   it('pans a zoomed photo and hands the rest past its edge to the strip', () => {
     const { state } = viewer();
     state.wheel(-10000, 0, false, { x: 600, y: 300 });

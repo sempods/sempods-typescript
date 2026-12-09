@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { useState } from 'react';
+import { Activity, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SdkLocaleProvider } from '@sempods/app-sdk/react';
 import { PhotoViewer, type ViewerPhoto } from './photo-viewer.js';
@@ -232,6 +232,29 @@ it('moves at the end of the strip’s ease, not at a photo’s', () => {
   fireEvent.transitionEnd(strip);
   screen.getByText('2 of 3');
   expect(screen.getByTestId('index').textContent).toBe('1');
+});
+
+it('stays on its photo, the strip at rest, when React hides it during a move', () => {
+  const requests: (number | null)[] = [];
+  const viewer = (mode: 'visible' | 'hidden') => (
+    <Activity mode={mode}>
+      <PhotoViewer
+        photos={photos}
+        index={0}
+        onIndexChange={(at) => requests.push(at)}
+      />
+    </Activity>
+  );
+  const { rerender } = render(viewer('visible'));
+  fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
+  const strip = () =>
+    document.querySelector<HTMLElement>('[data-slot=photo-viewer-strip]')!;
+  expect(strip().style.transform).not.toBe('translateX(0px)');
+  rerender(viewer('hidden'));
+  rerender(viewer('visible'));
+  expect(strip().style.transform).toBe('translateX(0px)');
+  screen.getByText('1 of 3');
+  expect(requests).toEqual([]);
 });
 
 it('keeps the focus in the viewer when a quick second press ends at the last photo', () => {

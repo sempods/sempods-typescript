@@ -13247,8 +13247,10 @@ async function markdown({ browser, origin, engine }) {
  * reload opens it again and Escape still returns to the article's entry; a
  * photo that does not load says so.
  * On a phone and a laptop, light and dark, the photo fits centred and the
- * controls are white 44px targets inside the screen that pass contrast. In
- * Chromium a real two-finger pinch zooms the photo, not the page.
+ * controls are white 44px targets inside the screen that pass contrast; with
+ * an app's actions on a narrow phone, the controls wrap and Close stays
+ * inside the screen. In Chromium a real two-finger pinch zooms the photo,
+ * not the page.
  */
 async function photoViewer({ browser, origin, engine }) {
   const results = [];
@@ -13990,6 +13992,67 @@ async function photoViewer({ browser, origin, engine }) {
             };
           } finally {
             errors.push(...own.errors.map((e) => `layout ${width}: ${e}`));
+            await own.context.close();
+          }
+        }),
+      ),
+    )),
+  );
+
+  // An app's actions beside the viewer's own controls, on narrow phones: the
+  // controls wrap without overlapping, and Close stays a whole 44px target
+  // inside the screen.
+  results.push(
+    ...(await Promise.all(
+      [320, 375].map((width) =>
+        attempt(`photo-toolbar-actions-${width}`, async () => {
+          const own = await newPage(browser, {
+            viewport: { width, height: 640 },
+            reducedMotion: 'reduce',
+          });
+          try {
+            await own.page.goto(origin + '/list?screen=photos&toolbar=actions');
+            await own.page.locator(PHOTO).waitFor();
+            const controls = await own.page.evaluate(() =>
+              [
+                ...document.querySelectorAll(
+                  '[data-slot=photo-viewer-toolbar] :is(button, input)',
+                ),
+              ].map((el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                  name: el.getAttribute('aria-label') ?? el.textContent,
+                  box: [r.left, r.top, r.right, r.bottom],
+                };
+              }),
+            );
+            const inside = controls.every(
+              ({ box: [l, t, r] }) => l >= 0 && t >= 0 && r <= width + 0.5,
+            );
+            const apart = controls.every(({ box: a }, i) =>
+              controls
+                .slice(i + 1)
+                .every(
+                  ({ box: b }) =>
+                    a[2] <= b[0] + 0.5 ||
+                    b[2] <= a[0] + 0.5 ||
+                    a[3] <= b[1] + 0.5 ||
+                    b[3] <= a[1] + 0.5,
+                ),
+            );
+            const close = controls.at(-1);
+            return {
+              pass:
+                controls.length === 6 &&
+                close?.name === 'Close' &&
+                close.box[2] - close.box[0] >= 44 &&
+                close.box[3] - close.box[1] >= 44 &&
+                inside &&
+                apart,
+              controls,
+            };
+          } finally {
+            errors.push(...own.errors.map((e) => `toolbar ${width}: ${e}`));
             await own.context.close();
           }
         }),

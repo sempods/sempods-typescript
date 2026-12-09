@@ -445,8 +445,8 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     Enter on the lead and on an inline photo open the viewer with the focus
     on the photo, and Escape returns it to the same photo; the dialog is
     named and modal (`aria-modal`), the page behind it inert and not
-    scrolling, and Tab stays inside. `+`, `-`, `0` and the arrows zoom and
-    pan by fixed steps, the buttons zoom and fit, and one that disables
+    scrolling, and Tab stays inside. `+`, `0` and the arrows zoom and pan
+    by fixed steps, the buttons zoom and fit, and one that disables
     itself passes the focus to the photo; the wheel zooms around the
     pointer, a click toggles zoom at that point, a drag pans and a click
     beside the photo closes; synthetic touch pinches around the fingers'
@@ -460,7 +460,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     does not load says so. Zoom and the strip ease only without reduced
     motion. At 375 and 1280px, light and dark, the photo fits centred and
     the six white controls are 44px targets inside the screen that pass
-    contrast; in Chromium a pinch that the browser synthesizes on a phone
+    contrast. With an app's actions at 320 and 375px, the toolbar's
+    controls wrap without overlapping and Close stays inside the screen; in
+    Chromium a pinch that the browser synthesizes on a phone
     zooms the photo and not the page.
 
   Sizes and contrast are measured with reduced motion, so a zoom or fade that

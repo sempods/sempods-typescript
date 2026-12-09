@@ -4,9 +4,10 @@
 // opens the article with an app value of its own on the entry, so the
 // checks can leave the article while the viewer is open and see that value
 // kept. The photos are drawn here at known sizes, so the checks can tell
-// photo pixels from screen pixels.
+// photo pixels from screen pixels. With `&toolbar=actions`, the page is the
+// viewer alone, open, with an app's actions in its toolbar.
 import { useEffect, useState } from 'react';
-import { Button, useNav, type ViewerPhoto } from '@sempods/app-ui';
+import { Button, PhotoViewer, useNav, type ViewerPhoto } from '@sempods/app-ui';
 import { places } from './places';
 import { Article } from './photo-viewer';
 
@@ -37,8 +38,27 @@ const paragraphs = [
   'The old bridge has carried carts for four hundred years.',
 ];
 
+/** A read-aloud button and a volume slider, as an app might add them. */
+function AppActions() {
+  return (
+    <>
+      <button
+        type="button"
+        style={{ minHeight: 44, padding: '0 12px', color: 'white' }}
+      >
+        Read aloud
+      </button>
+      <input type="range" aria-label="Volume" style={{ width: 128 }} />
+    </>
+  );
+}
+
 export function PhotosGate() {
   const nav = useNav(places);
+  const [actions] = useState(
+    () => new URLSearchParams(location.search).get('toolbar') === 'actions',
+  );
+  const [index, setIndex] = useState<number | null>(0);
   const [photos, setPhotos] = useState<ViewerPhoto[] | null>(null);
   useEffect(() => {
     void Promise.all([
@@ -54,6 +74,15 @@ export function PhotosGate() {
       ]),
     );
   }, []);
+  if (actions)
+    return photos ? (
+      <PhotoViewer
+        photos={photos}
+        index={index}
+        onIndexChange={setIndex}
+        actions={<AppActions />}
+      />
+    ) : null;
   return (
     <main className="gate-main">
       <p id="photos-place">{nav.place.kind}</p>

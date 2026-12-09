@@ -2099,12 +2099,13 @@ An article opens its lead and inline photos in one viewer. The shown photo
 is the app's value on a history entry at the article's address
 ([`nav.state`](#one-address-several-contexts)): opening the viewer adds an
 entry, moving to another photo replaces it, and Back, Escape and Close
-return to the article's entry. The address never changes, and any other
-value the app keeps on the entry stays. A reload on the viewer's entry opens
-it again, and Close still returns to the article's entry; a shared address
-opens the article without it. The trigger is React Aria's `Button` around
-the picture, named by what it does. The UI gate renders this file as
-written:
+return to the article's entry. The address never changes. An object value
+on the entry keeps its other fields, and `photo` is the viewer's; a value of
+another kind, such as a string, stays on the article's entry only. A reload
+on the viewer's entry opens it again, and Close still returns to the
+article's entry; a shared address opens the article without it. The trigger
+is React Aria's `Button` around the picture, named by what it does. The UI
+gate renders this file as written:
 
 ```tsx
 // photo-viewer.tsx
@@ -2952,8 +2953,8 @@ it and Escape returning the focus to the same photo, the modal page behind
 it, zoom and pan by keys, buttons, mouse and synthetic touch, the arrow keys
 and swipes between photos in one history entry, a zoomed photo handing the
 move on at its edge, reduced motion, Back, Forward, leaving and reload, a
-photo that does not load, and 44px controls with contrast at 375 and 1280px,
-light and dark. It
+photo that does not load, 44px controls with contrast at 375 and 1280px,
+light and dark, and Close within reach beside an app's actions at 320px. It
 uses a loopback fixture Pod: it is not
 evidence from a real Pod, an installed PWA, iOS or a human test.
 
@@ -2986,9 +2987,9 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   iPhone, an Android phone or a trackpad. Photos run left to right, also in
   a right-to-left app: a swipe to the left and the right arrow key move to
   the next photo. A move the app does not take, such as one a leave policy
-  refuses, leaves the viewer on the photo it moved to. A picture without a
-  size of its own, such as an SVG with only a `viewBox`, shows as one that
-  could not be loaded.
+  refuses, leaves the viewer on the photo it moved to. A picture that the
+  browser reports without a size (a `naturalWidth` or `naturalHeight` of 0)
+  shows as one that could not be loaded.
 - The UI layer adds about 97 KB of gzipped JavaScript to an app (measured in
   the spike with the same components).
 
