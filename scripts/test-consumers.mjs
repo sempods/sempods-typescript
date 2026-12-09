@@ -224,6 +224,12 @@ try {
     join(root, 'tests/consumers/neighborhood.mts'),
     join(plain, 'neighborhood.mts'),
   );
+  // And the feed recipe, on a memory Pod from the testing entry.
+  await cp(
+    join(plain, 'node_modules/@sempods/app-sdk/examples/todo/recipes/feed.ts'),
+    join(plain, 'feed.ts'),
+  );
+  await cp(join(root, 'tests/consumers/feed.mts'), join(plain, 'feed.mts'));
   await json(join(plain, 'tsconfig.node.json'), {
     compilerOptions: {
       ...strict,
@@ -238,6 +244,7 @@ try {
       'rdf-values.mts',
       'resource-cards.mts',
       'neighborhood.mts',
+      'feed.mts',
     ],
   });
   run(
@@ -249,6 +256,7 @@ try {
   run(process.execPath, ['out/rdf-values.mjs'], plain);
   run(process.execPath, ['out/resource-cards.mjs'], plain);
   run(process.execPath, ['out/neighborhood.mjs'], plain);
+  run(process.execPath, ['out/feed.mjs'], plain);
 
   // Sparse SELECT bindings must remain optional for consumers that turn off
   // noUncheckedIndexedAccess. Compile every portable README recipe verbatim too.

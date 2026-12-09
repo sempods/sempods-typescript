@@ -300,6 +300,33 @@ export interface UiMessages {
   readonly noValue?: string;
   readonly emptyText?: string;
   readonly severalValues?: string;
+  /*
+   * `ResourceEditor`'s review (added in 0.10.0; optional in the type,
+   * `createLocale` fills them). Its heading names the decision: keep the
+   * draft after a conflicting save (`reviewChanged`) or delete
+   * (`reviewRemoveChanged`), check an unconfirmed write
+   * (`reviewUnconfirmed`), or a resource that is gone (`reviewAbsent`).
+   * `continueHint` says that continuing stores nothing; `takeCurrent` is the
+   * action that adopts the compared version. `differing` names the fields
+   * that differ, `allFields` opens every field, and `keepsCurrent` marks a
+   * field whose value continuing takes from the pod. `currentUnknown`,
+   * `matchesDraft` and `noVisibleDifference` explain a comparison that
+   * could not be read, shows the values an unconfirmed save sent, or shows a
+   * newer version whose fields match the draft. `continued` is announced after continuing.
+   */
+  readonly reviewChanged?: string;
+  readonly reviewRemoveChanged?: string;
+  readonly reviewUnconfirmed?: string;
+  readonly reviewAbsent?: string;
+  readonly continueHint?: string;
+  readonly takeCurrent?: string;
+  readonly differing?: string;
+  readonly allFields?: string;
+  readonly keepsCurrent?: string;
+  readonly currentUnknown?: string;
+  readonly matchesDraft?: string;
+  readonly noVisibleDifference?: string;
+  readonly continued?: string;
   readonly alongside: string;
   readonly dataAccess: string;
   /** Label of the Pod address field; also a Pod that shares a context with the person. */
@@ -482,6 +509,24 @@ export const englishMessages: SdkMessages = {
     noValue: 'No value',
     emptyText: 'Empty text',
     severalValues: 'Several values in this language',
+    reviewChanged: 'Keep your changes or use the pod’s version?',
+    reviewRemoveChanged: 'The pod changed before deleting',
+    reviewUnconfirmed: 'Check whether your change reached the pod',
+    reviewAbsent: 'No longer on the pod',
+    continueHint:
+      'Continuing returns to editing on top of the pod’s version. Nothing is stored until you save.',
+    takeCurrent: 'Use the pod’s version',
+    differing: 'Fields that differ',
+    allFields: 'Show all fields',
+    keepsCurrent: 'Continuing keeps the pod’s value',
+    currentUnknown:
+      'The current version could not be read. Check again before deciding; your draft is kept.',
+    matchesDraft:
+      'The pod shows the values you were saving. This does not confirm that this change wrote them; nothing is retried.',
+    noVisibleDifference:
+      'The pod has a newer version; the fields here match it.',
+    continued:
+      'Your changes now build on the pod’s version. Save to store them.',
     alongside: 'Saved alongside changes to other fields.',
     dataAccess: 'Pods & sharing',
     yourPod: 'Pod address',
@@ -667,6 +712,25 @@ export const germanMessages: SdkMessages = {
     noValue: 'Kein Wert',
     emptyText: 'Leerer Text',
     severalValues: 'Mehrere Werte in dieser Sprache',
+    reviewChanged:
+      'Deine Änderungen behalten oder den Stand im Pod übernehmen?',
+    reviewRemoveChanged: 'Der Pod wurde vor dem Löschen geändert',
+    reviewUnconfirmed: 'Prüfe, ob deine Änderung im Pod angekommen ist',
+    reviewAbsent: 'Nicht mehr im Pod vorhanden',
+    continueHint:
+      'Fortfahren führt zurück zur Bearbeitung auf Basis des Stands im Pod. Gespeichert wird erst, wenn du speicherst.',
+    takeCurrent: 'Stand im Pod übernehmen',
+    differing: 'Abweichende Felder',
+    allFields: 'Alle Felder anzeigen',
+    keepsCurrent: 'Beim Fortfahren gilt der Wert im Pod',
+    currentUnknown:
+      'Der aktuelle Stand konnte nicht gelesen werden. Prüfe erneut, bevor du entscheidest; dein Entwurf bleibt erhalten.',
+    matchesDraft:
+      'Der Pod zeigt die Werte, die du speichern wolltest. Das bestätigt nicht, dass diese Änderung sie geschrieben hat; nichts wird wiederholt.',
+    noVisibleDifference:
+      'Der Pod hat einen neueren Stand; die Felder hier stimmen damit überein.',
+    continued:
+      'Deine Änderungen bauen jetzt auf dem Stand im Pod auf. Speichere, um sie abzulegen.',
     alongside: 'Zusammen mit Änderungen an anderen Feldern gespeichert.',
     dataAccess: 'Pods & Freigaben',
     yourPod: 'Pod-Adresse',

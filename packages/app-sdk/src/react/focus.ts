@@ -24,6 +24,15 @@ export function useFocusHold() {
 }
 
 /**
+ * Internal: whether `element` has the focus in its own document or shadow
+ * root (a document reports the shadow host instead).
+ */
+export function hasFocus(element: Element | null | undefined): boolean {
+  const root = element?.getRootNode() as Partial<DocumentOrShadowRoot>;
+  return !!element && root.activeElement === element;
+}
+
+/**
  * Internal: returns the focus to `target` from an effect's cleanup.
  *
  * React pauses its event system while it commits, and layout-effect cleanups

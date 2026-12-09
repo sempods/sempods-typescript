@@ -205,10 +205,25 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     and end with the fields, it sits on the dialog's surface at its bottom
     edge above the bottom inset and covers the content while it scrolls, and
     below 320px high it scrolls with the content (#428); on the phone and at
-    740 × 360, a save the Pod refuses or answers with a conflict while the
-    fields are scrolled to the top brings its notice, or the review from its
-    top, into view clear of the footer, without moving the focus to it
-    (#471);
+    740 × 360, a save the Pod refuses while the fields are scrolled to the
+    top brings its notice into view clear of the footer, without moving the
+    focus to it (#471), and one it answers with a conflict while they are
+    scrolled to their end focuses the review's heading at the top of the
+    visible part, its actions above the footer at 740 × 360 and scrolling
+    with it on the phone (#437);
+  - the review of the README's task dialog after the person's own Save
+    meets another client's change (`?screen=review`, #437): at 375 × 812 and
+    692 × 800 its heading focused and in view with **Continue with my
+    changes**, the values stacked at 375 and in two columns at 692; with a
+    2,000-character note and all fields shown, its actions in view above the
+    footer while the review is, never over it; by keyboard its controls
+    before the fields, then Continue and Save writing on the compared
+    version and keeping the other client's description; hidden and shown again
+    (`Activity`), the review kept without taking the focus; the value labels
+    and the note's contrast, light and dark; at 812 × 375 its actions inside
+    44px side insets (Chromium); a custom draft without fields
+    (`&whole`) with a label above each value, stacked at 375 and in two
+    columns at 692;
   - the calendar-date roundtrip with the SDK's `date` field in
     Europe/Berlin, UTC+14 and UTC−11: stored `xsd:date` after Apply and Save,
     nothing written after a cancelled chooser or edit, a zoned `xsd:dateTime`
@@ -274,7 +289,73 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     and an unreadable source shows its error there too; after a fragment
     link's entry, staying after two entries back returns to the task screen
     and Close still returns to the opener, also after a replaced fragment;
-    and a path with two leading slashes shows the not-found page;
+    and a path with two leading slashes shows the not-found page. Two from
+    #468 put another script's `pushState` entry between the list and the
+    task: staying after Back onto it and past it returns to the task screen
+    with the draft, and Close returns to the list past it. Two more from its
+    reviews: after Back and Forward through the router's own entries, Close
+    from a fragment link's entry still returns to the opener, and after a
+    reload on another script's entry, staying after a declined Back never
+    writes over an entry before it. The foreign-entry checks and the reload
+    check run again with the Navigation API hidden, which every gate engine
+    has, so the router's own entry keys are checked too; without it, a
+    fragment link's entry has no position, so the fragment checks run with it
+    only. These checks and the router's
+    [unit tests](../packages/app-ui/src/router/nav.test.tsx) cover its rules
+    for history entries, which the
+    [app-ui README](../packages/app-ui/README.md#limits) shortens to what an
+    app author can expect:
+    - Keys: the router tells history entries apart by the Navigation API's
+      entry key, also entries other code writes with `pushState` and
+      replaced fragments. A browser without the Navigation API, such as an
+      older Safari or Firefox, gets a key the router keeps in
+      `history.state`.
+    - The browser's list of entries: the router trusts it only while it
+      matches the history, with each key once, no more entries than
+      `history.length` and the current entry at its index. After a document
+      loads again at its own address, WebKit names a key twice and Firefox
+      keeps listing the replaced entry; from the first mismatch, checked also
+      when the router starts, the router goes by positions until the document
+      loads again. Where Firefox then names no current entry, the router keeps
+      a key of its own in that entry's `history.state`, so staying after Back
+      may show the shown entry again in place under a new key.
+    - Positions: the router writes one only where it knows it. That is on
+      its own entries; on a fragment link's entry, which the browser
+      announces by the Navigation API's `navigate` event, also where Firefox
+      names no current entry; and, no further on than it is, on another
+      script's entry added after the shown entry. The entries the app opens
+      from an entry without a position get none either. Another script's
+      entry that Back or Forward reaches gets no position, and an entry
+      without the router's state that the document loads on gets the first
+      one only where the document began there: after a reload or a return to
+      it, the entries before it are the document's too.
+    - Fragment links without the Navigation API: the router cannot tell a
+      fragment link's entry from another script's entry at the shown address
+      that Back or Forward reaches, so it gives neither a position; `close`
+      from there shows its fallback, and staying after Back past it shows the
+      shown entry again in place.
+    - A string or an array as `history.state`: an entry whose state another
+      script set to one keeps it, also when the document loads on it. The
+      router writes nothing there unless the app replaces that entry (`go`
+      with `replace`, and `close` showing its fallback). Such an entry holds
+      no app value either: Back or Forward to it at the shown address asks
+      like a move to another value, and once the router shows it, also after
+      `replaceUrl`, `nav.state` is `undefined`; where staying shows the shown
+      entry again in place on it, `nav.state` keeps the shown value until the
+      document loads again.
+    - The history's length without the Navigation API: the router reads an
+      entry that keeps the history's length as taking the shown entry's
+      place, also another script's entry that dropped exactly one entry
+      ahead, and counts an entry another script copies with the router's
+      state as the same entry; a script that empties the router's state on an
+      entry the app has left can still mislead that count.
+    - Staying and `close`: where staying after Back or Forward lands short of
+      the shown entry, the router goes on to it; where neither key nor
+      position leads back, it shows the shown entry again in place, which
+      costs that entry its own history; on an entry with another position it
+      asks again. Where `close` finds neither the opener's key nor its
+      position, it shows the fallback in place; where it lands elsewhere, it
+      shows that entry;
   - views as links (#342, #343): `nav.link` marks the link to the shown view
     with `aria-current="page"` after a click and Back, a task's screen over a
     view marks neither view's link, and the current ghost link keeps the
@@ -424,7 +505,31 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     toolbar and the footer stay, and the link row opens above the text
     within the field; the Markdown source fills the field and, at 1280px,
     its preview beside it has the same height and takes the focus to
-    scroll, also once typing makes a short text overflow.
+    scroll, also once typing makes a short text overflow;
+  - the README's photo viewer (#445) on `?screen=photos`, in an article
+    that the list's address opened with an app value on its entry: Tab and
+    Enter on the lead and on an inline photo open the viewer with the focus
+    on the photo, and Escape returns it to the same photo; the dialog is
+    named and modal (`aria-modal`), the page behind it inert and not
+    scrolling, and Tab stays inside. `+`, `0` and the arrows zoom and pan
+    by fixed steps, the buttons zoom and fit, and a button that its press
+    or a key disables passes the focus to the photo; the wheel zooms around the
+    pointer, a click toggles zoom at that point, a drag pans and a click
+    beside the photo closes; synthetic touch pinches around the fingers'
+    middle, double-taps, swipes to the next photo and back, and pans a
+    photo at 4× to its edge before the move goes on to the next; Previous on
+    a photo at 4× shows the previous one wherever it has come into view. The
+    arrows at fit and swipes replace the viewer's entry: Back
+    closes it, also after a move, Forward opens it again, leaving the
+    article removes the inert page and the scroll lock, and a reload opens
+    it again while Escape still returns to the article's value. A photo that
+    does not load says so. Zoom and the strip ease only without reduced
+    motion. At 375 and 1280px, light and dark, the photo fits centred and
+    the six white controls are 44px targets inside the screen that pass
+    contrast. With an app's actions at 320 and 375px, the toolbar's
+    controls wrap without overlapping and Close stays inside the screen; in
+    Chromium a pinch that the browser synthesizes on a phone
+    zooms the photo and not the page.
 
   Sizes and contrast are measured with reduced motion, so a zoom or fade that
   headless WebKit on Linux stretches over seconds cannot catch an overlay

@@ -66,6 +66,21 @@ text it cannot represent is never rewritten in the editor, so nothing is
 lost. Writing is loaded after the first paint, which reading never waits
 for.
 
+The photo viewer (`PhotoViewer`) is the kit's own code on its React Aria
+modal: zoom, pan, swipe and the gallery strip are Pointer Events and a pure
+geometry module, without a new dependency. The shown photo is the app's
+value on a history entry at the same address (`nav.state`), so Back closes
+the viewer and moving between photos replaces that entry. The kit sets
+`aria-modal`, which React Aria leaves out for a WebKit bug that would focus
+the first control in an iframe; the photo comes first here (#445).
+
+_Why:_ PhotoSwipe opens its own overlay beside React Aria's, so its focus,
+Escape and inert page would need patches tied to its internal event order,
+and it brings its own stylesheet; react-zoom-pan-pinch moves one picture
+and has neither keys nor a gallery; Yet Another React Lightbox is a second
+modal system with its own styles. The viewer's needs are small: one modal,
+three slides, a transform per photo.
+
 ## The protocol stays pure; convenience lives in the SDK
 
 Pods speak RDF, JSON-LD and SPARQL with absolute IRIs. The SDK adds field

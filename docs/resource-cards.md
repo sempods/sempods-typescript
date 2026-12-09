@@ -303,7 +303,8 @@ promise, and it needs no SDK media API.
 - The recipe reads one resource per request. If the number of requests
   matters more than the simplicity, the app can batch several roots in one
   query with `VALUES`. It then needs a stable way to keep batches when the
-  admitted resources change.
+  admitted resources change. The [feed](feed.md) recipe batches the details
+  of a page this way, each resource bounded on its own.
 - A card from a truncated read may miss values; `truncated` says so.
 - Evidence comes from the SDK's tests: the SELECT decoder, the generated
   query evaluated by the Oxigraph SPARQL engine, and React in jsdom on two

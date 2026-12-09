@@ -62,6 +62,7 @@ it('exports the adapters, the router and the shadcn/ui components', async () => 
     'InputGroupText',
     'InputGroupTextarea',
     'LinkButton',
+    'PhotoViewer',
     'Popover',
     'PopoverDescription',
     'PopoverHeader',

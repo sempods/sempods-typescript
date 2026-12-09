@@ -166,6 +166,11 @@ for sempods/sempods-typescript#290 and sempods/sempods-apps-template#155.
 Its spacing, Pod groups, permission legend and address disclosure belong to
 this adapter; the registry Button and menu primitives are unchanged.
 
+`PhotoViewer` (`src/adapters/photo-viewer.tsx`, with its state in
+`photo-viewer-state.ts` and its geometry in `photo-zoom.ts`) is this
+package's own, for sempods/sempods-typescript#445, on React Aria's modal,
+dialog and button; it copies no lightbox library.
+
 The browser gate (`scripts/test-ui-consumer.mjs`, `scripts/ui-checks.mjs`,
 `scripts/ui-contrast.js`, `scripts/ui-pod.mjs` and `tests/ui-browser/`) ports
 the spike's `scripts/gate.mjs`, `roundtrip.mjs`, `interaction.mjs`,
@@ -187,6 +192,8 @@ opener-aware `close`, and one decision for history moves while the SDK asks.
 Changes against the spike: the history session starts on first use instead of
 at import, one popstate listener for all mounted frames, no decision for a
 move to the shown address, a fragment link's entry takes the next position
-and the opener's position (so `close` returns past it), `close` going back by
-that position instead of by the opener's address, and `link` leaving clicks
-with a `target` to the browser.
+where the browser announces it by the Navigation API's `navigate` event, and
+the opener's key and position (so `close` returns past it), `close` going
+back to the opener by its key, or by its known position where the browser's
+entry list cannot be trusted (#468), instead of by the opener's address, and
+`link` leaving clicks with a `target` to the browser.

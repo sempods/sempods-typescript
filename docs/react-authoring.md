@@ -567,6 +567,32 @@ supplies save, delete, discard and comparison controls around your inputs.
   **Delete** first, set apart at the start of the row, **Check again** while
   the editor is blocked, then **Cancel** (or **Discard changes**) and
   **Save** last. Actions that do not fit wrap to further rows at the end.
+- A save or delete that meets a change on the Pod, or whose answer was lost,
+  opens a review before the fields (`data-sempods-ui="review"`), a region
+  named by its heading, which names the decision ("Keep your changes or use
+  the pod's version?"). Below it, the fields that differ, the edited ones
+  first, show each draft value beside the current one: stacked when narrow,
+  in two columns where the review is at least 34rem wide. **Show all fields**
+  lists every field. For an original `fields()` definition the editor knows
+  which fields the person edited (`review.edited`); a differing field they
+  did not edit says that continuing keeps the Pod's value. Its actions,
+  **Check current version**, **Use the pod's version** (`editor.discard()`,
+  once the current version was read, unless it shows what an unconfirmed
+  save sent and the draft still matches it) and **Continue with my
+  changes**, stay at the bottom of the view while the review is in it; below
+  30rem high they scroll with it, unless they fit in one row. Save stays
+  disabled until Continue.
+- After the person's own Save or Delete opens the review, its heading scrolls
+  to the top and takes the focus; it reads the explanation as its
+  description, which is not announced again. Any other review is announced
+  as an alert and takes no focus: one that a read opens (`refresh()`, or the
+  read after a stored save), one that opened while the editor was hidden or
+  another editor was shown, one whose heading could not take the focus, and
+  one shown again with another, a hidden or a remounted editor. When the
+  explanation the heading read changes later (what **Check current version**
+  found), the change is announced. Continue moves the focus to Save, or to the first
+  field when nothing is left to save; **Use the pod's version** moves it to
+  the first field, and **Check current version** keeps it.
 - In place (for example in a row) pass `onClose={() => select(null)}`: it shows
   **Cancel** instead of **Discard changes**, Cancel discards and closes, and a
   confirmed save or delete closes it; refusals, conflicts and unconfirmed
@@ -601,10 +627,12 @@ supplies save, delete, discard and comparison controls around your inputs.
   message that appears while the editor shows scrolls into view, smoothly
   unless the person prefers reduced motion, and the focus stays where it is:
   each save or delete outcome with a notice (such as "not saved", or a
-  non-quiet "Saved"), a review (whole, or from its top where it is taller than
-  the frame) and a problem. Typing during a review or comparing again does
-  not scroll. Below 20rem high (a phone in landscape with its keyboard) the
-  row scrolls with the content, so it never covers the focused field.
+  non-quiet "Saved"), a review that a read opens (whole, or from its top
+  where it is taller than the frame; after a stored save, instead of its
+  "Saved") and a problem. Typing during a review or
+  comparing again does not scroll. The review's actions stay above the row,
+  never over it. Below 20rem high (a phone in landscape with its keyboard)
+  the row scrolls with the content, so it never covers the focused field.
 - The app controller owns the editor, not the component: hiding the screen
   (`<Activity mode="hidden">`) or mounting it again keeps its draft, a pending
   save with its outcome, an open review and its leave guard, and the same
@@ -1516,6 +1544,9 @@ function Source(props: {
   ([bounded Pod reads](browser-runtime.md#bounded-pod-reads)).
   [Resource cards](resource-cards.md) is a complete recipe for this: cards
   with pictures from every reading connection.
+- A long list of one Pod, page by page, with a second read for the details
+  of each page: [Feed](feed.md) runs every page and both reads in one
+  `usePodLoad`.
 - The explicit form needs no `SempodsProvider`, unlike the active-Pod form:
   a demo or a test can pass a memory Pod from `@sempods/app-sdk/testing`
   without a runtime ([demo modes and tests](local-testing.md#demo-modes-and-tests-without-a-pod)).

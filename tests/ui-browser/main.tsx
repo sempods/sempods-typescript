@@ -70,13 +70,19 @@
 // With `?screen=contexts&part=sources`, the page is SourceBadge in its four
 // placements after sign-in, the last in the README's destination control,
 // source-select.tsx (#425).
+// With `?screen=review`, after sign-in, the page is the task dialog for the
+// plumber task in an `Activity` that the checks hide and show (#437).
+// With `?screen=photos`, the page is the README's photo viewer
+// (photo-viewer.tsx) in an article with four photos, opened from the list's
+// address (#445); the screen stays after a reload.
 // Built with Vite and Tailwind 4 against the packed packages;
 // scripts/test-ui-consumer.mjs drives it. The task dialog, task-dialog.tsx,
 // the creation form, new-task.tsx, the quick edit, quick-edit.tsx, the
 // workspace, workspace.tsx, the view links, view-tabs.tsx, the view strip,
 // view-strip.tsx, the confirmation, confirm-dialog.tsx, the renamed rows,
 // rename-row.tsx, the "Not today" action, not-today.tsx, the delete actions,
-// delete-actions.tsx, the destination control, source-select.tsx, and the
+// delete-actions.tsx, the destination control, source-select.tsx, the photo
+// viewer, photo-viewer.tsx, and the
 // address model, places.ts, are the package README's examples, which the
 // test writes next to this file as they are shipped; the package's router
 // moves between the places.
@@ -150,6 +156,8 @@ import { PopoversGate } from './popovers';
 import { MarkdownGate } from './markdown';
 import { SolidGate } from './solid-actions';
 import { CheckboxEditorGate } from './checkbox-editor';
+import { ReviewGate } from './review';
+import { PhotosGate } from './photos';
 
 Object.assign(window, { checkTheme, readTheme });
 
@@ -312,6 +320,10 @@ const checkboxes = checkboxSettings.get('screen') === 'checkbox';
 if (settings.get('screen') === 'entries')
   sessionStorage.setItem('entries-gate', '1');
 const entries = sessionStorage.getItem('entries-gate') === '1';
+// The article's address has no query either.
+if (settings.get('screen') === 'photos')
+  sessionStorage.setItem('photos-gate', '1');
+const photos = sessionStorage.getItem('photos-gate') === '1';
 const tabs = settings.get('screen') === 'tabs';
 const strip = settings.get('screen') === 'strip';
 const confirmation = settings.get('screen') === 'confirm';
@@ -340,6 +352,15 @@ const markdownSettings =
     ? new URLSearchParams(sessionStorage.getItem('markdown-gate') ?? '')
     : settings;
 const markdown = markdownSettings.get('screen') === 'markdown';
+// The sign-in callback returns to the review screen it started from.
+if (settings.get('screen') === 'review')
+  sessionStorage.setItem('review-gate', '1');
+else if (location.pathname !== '/callback')
+  sessionStorage.removeItem('review-gate');
+const review =
+  settings.get('screen') === 'review' ||
+  (location.pathname === '/callback' &&
+    sessionStorage.getItem('review-gate') === '1');
 // Long translated editor actions, with `lang=de` (#401).
 const longLabels =
   settings.get('labels') === 'long'
@@ -481,6 +502,8 @@ function App() {
         ) : (
           <CheckboxGate />
         )
+      ) : photos ? (
+        <PhotosGate />
       ) : entries ? (
         <EntriesGate />
       ) : tabs ? (
@@ -524,6 +547,8 @@ function App() {
           dialog={markdownSettings.has('dialog')}
           fill={markdownSettings.has('fill')}
         />
+      ) : review ? (
+        <ReviewGate />
       ) : gateSettings ? (
         <GateSettingsScreen settings={appSettings} />
       ) : addPod ? (

@@ -34,6 +34,29 @@ results and avoid aborting reads when keys come and go, can use
 `usePodLoads(keys, read, { priority, retain, retry, keep })` instead. See
 [many keyed reads at once](react-authoring.md#many-keyed-reads-at-once).
 
+### A compact review before the fields
+
+`ResourceEditor`'s review of a conflicting or unconfirmed write now opens
+before the fields instead of after them. It is a region named by its heading,
+which names the decision ("Keep your changes or use the pod's version?"), and
+carries `data-sempods-ui="review"`. It shows the fields that differ first,
+each draft value beside the current one, and every field behind **Show all
+fields**. A third action, **Use the pod's version**, discards the draft. After
+the person's own Save or Delete the heading takes the focus and the
+explanation is no longer an alert; a review that a read opens stays an alert
+and takes no focus. Continue moves the focus to Save.
+
+End-to-end tests that waited for an alert reading "The pod has changed" after
+their own Save should wait for the region by its heading's name. Selectors
+for the review after the fieldset, such as `section[aria-label]`, should use
+`[data-sempods-ui="review"]`. `controls` has new optional messages
+`reviewChanged`, `reviewRemoveChanged`, `reviewUnconfirmed`, `reviewAbsent`,
+`continueHint`, `takeCurrent`, `differing`, `allFields`, `keepsCurrent`,
+`currentUnknown`, `matchesDraft`, `noVisibleDifference` and `continued`.
+`createLocale` fills English and German defaults; a catalog without them falls
+back to the earlier texts. See
+[editing a form](react-authoring.md#editing-a-form-useresourceeditor).
+
 ## From 0.8.0 to 0.9.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to

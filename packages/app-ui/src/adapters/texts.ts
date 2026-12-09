@@ -33,6 +33,17 @@ const texts = {
     noSuggestions: 'No suggestions.',
     oneSuggestion: '1 suggestion.',
     suggestions: '{count} suggestions.',
+    photo: 'Photo',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    zoomFit: 'Show the whole photo',
+    previousPhoto: 'Previous photo',
+    nextPhoto: 'Next photo',
+    photoCount: '{index} of {count}',
+    photoHint:
+      'Plus and minus zoom, and 0 shows the whole photo. The arrow keys move a zoomed photo and otherwise go to the previous or next photo. Escape closes.',
+    photoLoading: 'Loading the photo …',
+    photoFailed: 'The photo could not be loaded.',
   },
   de: {
     menu: 'Menü',
@@ -66,6 +77,17 @@ const texts = {
     noSuggestions: 'Keine Vorschläge.',
     oneSuggestion: '1 Vorschlag.',
     suggestions: '{count} Vorschläge.',
+    photo: 'Foto',
+    zoomIn: 'Vergrößern',
+    zoomOut: 'Verkleinern',
+    zoomFit: 'Ganzes Foto zeigen',
+    previousPhoto: 'Vorheriges Foto',
+    nextPhoto: 'Nächstes Foto',
+    photoCount: '{index} von {count}',
+    photoHint:
+      'Plus und Minus zoomen, 0 zeigt das ganze Foto. Die Pfeiltasten verschieben ein vergrößertes Foto und wechseln sonst zum vorherigen oder nächsten Foto. Escape schließt.',
+    photoLoading: 'Das Foto wird geladen …',
+    photoFailed: 'Das Foto konnte nicht geladen werden.',
   },
 };
 

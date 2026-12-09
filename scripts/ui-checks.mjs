@@ -2477,6 +2477,39 @@ const routingChecks = (page, origin) => {
   const path = () => decodeURIComponent(addressOf(page));
   const pathname = () => url().pathname;
   const historyLength = () => page.evaluate(() => history.length);
+  /** The history as the page sees it, for a failing check's result. */
+  const historyNow = () =>
+    page.evaluate(() => {
+      const api = globalThis.navigation;
+      const short = (url) => {
+        const { pathname, search, hash } = new URL(url);
+        return (
+          (pathname.startsWith('/tasks/') ? '/tasks/…' : pathname) +
+          (search.startsWith('?context') ? '' : search) +
+          hash
+        );
+      };
+      return {
+        length: history.length,
+        at: short(location.href),
+        state: history.state,
+        index: api?.currentEntry?.index,
+        entries: api
+          ?.entries()
+          .map((e) => `${short(e.url)} ${e.key.slice(0, 4)}`),
+      };
+    });
+  /**
+   * Marks the current entry in its `history.state`, beside the router's
+   * fields, which the router keeps when it writes the entry again. The gate
+   * tells the entry apart by it also where the browser's entry key is not
+   * readable, as in Firefox once its entry list drops the current entry.
+   */
+  const markEntry = (mark) =>
+    page.evaluate(
+      (m) => history.replaceState({ ...history.state, gateEntry: m }, ''),
+      mark,
+    );
   const isTask = (p) =>
     p.startsWith('/tasks/') && !/^\/tasks\/(add|new)$/.test(p);
   /** What is shown matches the address: the task dialog exactly on tasks. */
@@ -2765,6 +2798,8 @@ const routingChecks = (page, origin) => {
       await plumberLink.click();
       await title.waitFor();
       await dirty();
+      await markEntry('task');
+      const before = await historyNow();
       await page.evaluate(() => history.go(-2));
       const asked = await answer('keep');
       const stayed = await until(
@@ -2773,10 +2808,16 @@ const routingChecks = (page, origin) => {
           pathname() === at && url().hash === '' && (await consistent()),
       );
       const kept = await editKept(title);
+      const after = await historyNow();
+      // Back on the task's own entry, not on one rewritten as the task.
+      const own = after.state?.gateEntry === 'task';
       return {
-        pass: asked && stayed && kept,
+        pass: asked && stayed && kept && own,
         asked,
         draftKept: kept,
+        own,
+        before,
+        after,
         url: page.url(),
       };
     },
@@ -2805,6 +2846,125 @@ const routingChecks = (page, origin) => {
       const back = await until(
         page,
         async () => (await showing('/list', false)()) && url().hash === '',
+      );
+      return { pass: back && (await plumberLink.isVisible()), url: page.url() };
+    },
+    // A fragment link after Back and Forward through the router's own
+    // entries (Codex, #468): the browser announces it by the Navigation
+    // API's `navigate` event, so Close returns to the opener instead of
+    // showing its fallback, the overview.
+    async 'fragment-after-traversal-close'() {
+      await toListInApp();
+      await openFromList();
+      for (const [delta, arrived] of [
+        [-1, showing('/list', false)],
+        [-1, showing('/', false)],
+        [1, showing('/list', false)],
+        [1, onTask],
+      ]) {
+        await page.evaluate((d) => history.go(d), delta);
+        if (!(await until(page, arrived)))
+          return { pass: false, stuck: delta, history: await historyNow() };
+      }
+      await page.evaluate(() => (location.hash = 'notes'));
+      await until(page, async () => url().hash === '#notes');
+      await closeButton.click();
+      const back = await until(
+        page,
+        async () => (await showing('/list', false)()) && url().hash === '',
+      );
+      return {
+        pass: back && (await plumberLink.isVisible()),
+        url: page.url(),
+        history: await historyNow(),
+      };
+    },
+    // A reload on another script's entry after the router's own (Codex,
+    // #468): Back still reaches the entries before it in the same document,
+    // and its position stays unknown, so staying after a declined Back never
+    // undoes towards the start and writes over the overview's entry.
+    async 'reload-foreign-entry-back-keep'() {
+      await overview();
+      await markEntry('overview');
+      await toList();
+      await openFromList();
+      await page.evaluate((a) => history.pushState(null, '', a), at);
+      await page.reload();
+      await title.waitFor();
+      await dirty();
+      await page.evaluate(() => history.go(-2));
+      const asked = await answer('keep');
+      const stayed = await until(
+        page,
+        async () => pathname() === at && (await consistent()),
+      );
+      const kept = await editKept(title);
+      const after = await historyNow();
+      const overviewKept = after.state?.gateEntry !== 'overview';
+      return {
+        pass: asked && stayed && kept && overviewKept,
+        asked,
+        draftKept: kept,
+        overviewKept,
+        after,
+        url: page.url(),
+      };
+    },
+    // Another script's entry between the list and the task (#468): a
+    // declined Back onto it and past it returns to the task with the draft,
+    // as the router finds the task's entry by its key.
+    async 'foreign-entry-back-keep'() {
+      await page.goto(origin + '/list');
+      await plumberLink.waitFor();
+      await page.evaluate(() =>
+        history.pushState({ foreign: true }, '', '/list?panel'),
+      );
+      await openFromList();
+      await dirty();
+      const declined = [];
+      for (const delta of [-1, -2]) {
+        await markEntry(`task ${delta}`);
+        const before = await historyNow();
+        await page.evaluate((by) => history.go(by), delta);
+        const asked = await answer('keep');
+        const stayed = await until(
+          page,
+          async () => pathname() === at && (await consistent()),
+        );
+        const kept = await editKept(title);
+        const after = await historyNow();
+        declined.push({
+          delta,
+          asked,
+          stayed,
+          kept,
+          // Back on the task's own entry, not on one rewritten as the task.
+          own: after.state?.gateEntry === `task ${delta}`,
+          before,
+          after,
+        });
+      }
+      return {
+        pass: declined.every((d) => d.asked && d.stayed && d.kept && d.own),
+        declined,
+        url: page.url(),
+      };
+    },
+    // Close returns to the list, the task's opener, past another script's
+    // entry between them (#468).
+    async 'foreign-entry-close'() {
+      await page.goto(origin + '/list');
+      await plumberLink.waitFor();
+      await page.evaluate(() =>
+        history.pushState({ foreign: true }, '', '/list?panel'),
+      );
+      await openFromList();
+      await closeButton.click();
+      const back = await until(
+        page,
+        async () =>
+          (await showing('/list', false)()) &&
+          !(await page.evaluate(() => history.state?.foreign)),
       );
       return { pass: back && (await plumberLink.isVisible()), url: page.url() };
     },
@@ -2915,8 +3075,10 @@ const routingChecks = (page, origin) => {
  * claude/120-ui-spike, scripts/routing-gate.mjs): 29 checks of addresses,
  * links and history moves with the package's router, three of them signed
  * out, plus five from the reviews of #208: an unreadable source signed out,
- * fragment entries added and replaced, and a path with two leading slashes.
- * Each history check asserts the address and what is shown together.
+ * fragment entries added and replaced, and a path with two leading slashes,
+ * and two with another script's entry between the list and the task (#468),
+ * which run again with the fragment checks without the Navigation API. Each
+ * history check asserts the address and what is shown together.
  */
 async function routing({ browser, origin }) {
   const results = [];
@@ -3003,6 +3165,53 @@ async function routing({ browser, origin }) {
   }
   results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
   await context.close();
+  results.push(...(await withoutNavigationApi({ browser, origin })));
+  return results;
+}
+
+/**
+ * The routing checks of entries the router did not write, again with the
+ * browser's Navigation API hidden (#468): every gate engine has it, as
+ * current browsers do, so only this runs the router's own keys and its
+ * position hints, as older Safari and Firefox versions need them.
+ */
+async function withoutNavigationApi({ browser, origin }) {
+  const results = [];
+  const { context, page, errors } = await newPage(browser);
+  await context.addInitScript(() =>
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: undefined,
+    }),
+  );
+  page.on('dialog', (dialog) => void dialog.accept().catch(() => {}));
+  try {
+    await signIn(page, origin);
+    const hidden = await page.evaluate(() => window.navigation === undefined);
+    results.push({ id: 'navigation-api-hidden', pass: hidden });
+    const checks = routingChecks(page, origin);
+    // Without it, the router cannot tell a fragment link's entry from
+    // another script's at the shown address, so it gives that entry no
+    // position (see the unit tests); the fragment checks run with it only.
+    for (const id of [
+      'foreign-entry-back-keep',
+      'foreign-entry-close',
+      'reload-foreign-entry-back-keep',
+    ]) {
+      await loaded(page).catch(() => {});
+      await fetch(origin + '/__reset');
+      results.push(
+        await attemptOn(errors, `${id}-without-navigation-api`, checks[id]),
+      );
+    }
+  } finally {
+    results.push({
+      id: 'no-page-errors-without-navigation-api',
+      pass: errors.length === 0,
+      errors,
+    });
+    await context.close();
+  }
   return results;
 }
 
@@ -4073,111 +4282,643 @@ async function screenFooter({ browser, origin, engine }) {
       ...m,
     };
   };
-  // A save pressed while the fields are scrolled to the top (#471). A
-  // refused one: its "not saved" notice follows the sticky footer, below the
-  // visible part. A conflict: the review above the footer, at the end of
-  // the fields. Each scrolls into view whole, or from its top where it is
-  // taller, clear of the footer and the heading, without taking the focus.
-  const answers = {
-    refused: {
-      status: 400,
-      message: '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]',
-    },
-    conflict: {
-      status: 412,
-      message: '[data-sempods-ui="editor"] > section[aria-label]',
-    },
-  };
-  for (const [answer, { status, message }] of Object.entries(answers))
-    for (const layout of ['phone', 'landscape'])
-      checks[`screen-footer-editor-${answer}-save-${layout}`] = async () => {
-        await measure('editor', layout);
-        const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
-        await page.route('**/_system/resources/**', (route) =>
-          route.request().method() === 'GET'
-            ? route.fallback()
-            : route.fulfill({ status }),
+  // A save pressed while the fields are scrolled to the top (#471): its
+  // "not saved" notice follows the sticky footer, below the visible part,
+  // and scrolls into view whole, or from its top where it is taller, clear
+  // of the footer and the heading, without taking the focus.
+  for (const layout of ['phone', 'landscape'])
+    checks[`screen-footer-editor-refused-save-${layout}`] = async () => {
+      await measure('editor', layout);
+      const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
+      await page.route('**/_system/resources/**', (route) =>
+        route.request().method() === 'GET'
+          ? route.fallback()
+          : route.fulfill({ status: 400 }),
+      );
+      try {
+        await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
+        await dialog.evaluate((host) => {
+          host.children[1].scrollTop = 0;
+        });
+        const save = dialog.getByRole('button', {
+          name: 'Save',
+          exact: true,
+        });
+        await save.click();
+        const shown = dialog.locator(
+          '[data-sempods-ui="editor"] > [data-sempods-ui="notice"]',
         );
-        try {
-          await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
-          await dialog.evaluate((host) => {
-            host.children[1].scrollTop = 0;
-          });
-          const save = dialog.getByRole('button', {
-            name: 'Save',
-            exact: true,
-          });
-          await save.click();
-          const shown = dialog.locator(message);
-          await shown.waitFor();
-          const view = () =>
-            shown.evaluate((el, selector) => {
-              const host = el.closest('[role=dialog]');
-              const content = host.children[1];
-              const r = el.getBoundingClientRect();
-              const header = host.children[0].getBoundingClientRect();
-              const box = content.getBoundingClientRect();
-              const footer = host
-                .querySelector(selector)
-                .getBoundingClientRect();
-              // Its first line: a review taller than the frame shows its top.
-              const line = (
-                el.querySelector('[role=alert]') ?? el
-              ).getBoundingClientRect();
-              const hit = document.elementFromPoint(
-                (line.left + line.right) / 2,
-                (line.top + line.bottom) / 2,
-              );
-              const clear = (top, end) =>
-                top >= header.bottom - 0.5 &&
-                (end <= footer.top + 0.5 || top >= footer.bottom - 0.5) &&
-                end <= box.bottom + 0.5;
-              // Whole where it fits beside the footer; otherwise from its top.
-              const fits =
-                r.height <= box.bottom - header.bottom - footer.height;
-              return {
-                top: r.top,
-                bottom: r.bottom,
-                // Where it sits in the fields scrolled to the top.
-                offset: r.top - box.top + content.scrollTop,
-                firstScreen: content.clientHeight,
-                headerBottom: header.bottom,
-                contentBottom: box.bottom,
-                footerTop: footer.top,
-                footerBottom: footer.bottom,
-                fits,
-                shown:
-                  (fits
-                    ? clear(r.top, r.bottom)
-                    : Math.abs(r.top - header.bottom) < 0.5) &&
-                  clear(line.top, line.bottom) &&
-                  !!hit &&
-                  el.contains(hit),
-                focusInMessage: el.contains(document.activeElement),
-              };
-            }, forms.editor.footer);
-          // A smooth scroll takes a few frames.
-          let m = await view();
-          for (let i = 0; i < 50 && !m.shown; i++) {
-            await page.waitForTimeout(100);
-            m = await view();
-          }
-          return {
-            pass:
-              // It started below the first screen of the fields.
-              m.offset > m.firstScreen && m.shown && !m.focusInMessage,
-            ...m,
-          };
-        } finally {
-          await page.unroute('**/_system/resources/**');
+        await shown.waitFor();
+        const view = () =>
+          shown.evaluate((el, selector) => {
+            const host = el.closest('[role=dialog]');
+            const content = host.children[1];
+            const r = el.getBoundingClientRect();
+            const header = host.children[0].getBoundingClientRect();
+            const box = content.getBoundingClientRect();
+            const footer = host.querySelector(selector).getBoundingClientRect();
+            // Its first line.
+            const line = (
+              el.querySelector('[role=alert]') ?? el
+            ).getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              (line.left + line.right) / 2,
+              (line.top + line.bottom) / 2,
+            );
+            const clear = (top, end) =>
+              top >= header.bottom - 0.5 &&
+              (end <= footer.top + 0.5 || top >= footer.bottom - 0.5) &&
+              end <= box.bottom + 0.5;
+            // Whole where it fits beside the footer; otherwise from its top.
+            const fits = r.height <= box.bottom - header.bottom - footer.height;
+            return {
+              top: r.top,
+              bottom: r.bottom,
+              // Where it sits in the fields scrolled to the top.
+              offset: r.top - box.top + content.scrollTop,
+              firstScreen: content.clientHeight,
+              headerBottom: header.bottom,
+              contentBottom: box.bottom,
+              footerTop: footer.top,
+              footerBottom: footer.bottom,
+              fits,
+              shown:
+                (fits
+                  ? clear(r.top, r.bottom)
+                  : Math.abs(r.top - header.bottom) < 0.5) &&
+                clear(line.top, line.bottom) &&
+                !!hit &&
+                el.contains(hit),
+              focusInMessage: el.contains(document.activeElement),
+            };
+          }, forms.editor.footer);
+        // A smooth scroll takes a few frames.
+        let m = await view();
+        for (let i = 0; i < 50 && !m.shown; i++) {
+          await page.waitForTimeout(100);
+          m = await view();
         }
-      };
+        return {
+          pass:
+            // It started below the first screen of the fields.
+            m.offset > m.firstScreen && m.shown && !m.focusInMessage,
+          ...m,
+        };
+      } finally {
+        await page.unroute('**/_system/resources/**');
+      }
+    };
+  // A conflicting save pressed while the fields are scrolled to their end
+  // (#437): the review opens before the fields, and its heading takes the
+  // focus and scrolls to the top of the visible part, below the dialog's
+  // heading. In one row (740px) the review's actions stay in view above the
+  // footer; on the phone their three rows would cover it and the comparison,
+  // so they scroll with the review.
+  for (const layout of ['phone', 'landscape'])
+    checks[`screen-footer-editor-conflict-save-${layout}`] = async () => {
+      await measure('editor', layout);
+      const dialog = page.getByRole('dialog', { name: forms.editor.dialog });
+      await page.route('**/_system/resources/**', (route) =>
+        route.request().method() === 'GET'
+          ? route.fallback()
+          : route.fulfill({ status: 412 }),
+      );
+      try {
+        await dialog.getByLabel('Title', { exact: true }).fill('Fix the tap');
+        await dialog.evaluate((host) => {
+          host.children[1].scrollTop = host.children[1].scrollHeight;
+        });
+        await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+        const shown = dialog.locator(
+          '[data-sempods-ui="editor"] > [data-sempods-ui="review"]',
+        );
+        await shown.waitFor();
+        const view = () =>
+          shown.evaluate((el, selector) => {
+            const host = el.closest('[role=dialog]');
+            const box = host.children[1].getBoundingClientRect();
+            const header = host.children[0].getBoundingClientRect();
+            const footer = host.querySelector(selector).getBoundingClientRect();
+            const top = Math.max(box.top, header.bottom);
+            const heading = el.querySelector(':scope > h3');
+            const h = heading.getBoundingClientRect();
+            const row = el.querySelector(':scope > .sp-sdk-actions');
+            const bar = row.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              (h.left + h.right) / 2,
+              (h.top + h.bottom) / 2,
+            );
+            return {
+              headingTop: h.top,
+              headingBottom: h.bottom,
+              visibleTop: top,
+              barTop: bar.top,
+              barBottom: bar.bottom,
+              footerTop: footer.top,
+              // At the top of the visible part (or after the content's
+              // own space above the review), not covered.
+              shown:
+                h.top >= top - 0.5 &&
+                h.top <= top + 32 &&
+                h.bottom <= bar.top + 0.5 &&
+                !!hit &&
+                heading.contains(hit),
+              barShown: bar.top >= top - 0.5 && bar.bottom <= footer.top + 0.5,
+              position: getComputedStyle(row).position,
+              focused: document.activeElement === heading,
+            };
+          }, forms.editor.footer);
+        // A smooth scroll takes a few frames.
+        let m = await view();
+        for (let i = 0; i < 50 && !(m.shown && m.focused); i++) {
+          await page.waitForTimeout(100);
+          m = await view();
+        }
+        return {
+          pass:
+            m.shown &&
+            m.focused &&
+            (layout === 'phone'
+              ? m.position === 'static'
+              : m.position === 'sticky' && m.barShown),
+          ...m,
+        };
+      } finally {
+        await page.unroute('**/_system/resources/**');
+      }
+    };
   const results = [];
   try {
     for (const [id, run] of Object.entries(checks)) {
       await fetch(origin + '/__reset');
       results.push(await attemptOn(errors, id, run));
     }
+  } finally {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+  await context.close();
+  return results;
+}
+
+/**
+ * The editor's review after a conflicting save (#437), in the README's task
+ * dialog against the loopback Pod (`?screen=review`): another client changed
+ * the task after the editor read it. After the person's own Save, the focus
+ * is on the review's heading, in view with the primary action, at 375 and
+ * 692px; the values stack at 375 and stand in two columns at 692. The
+ * keyboard reaches the review's controls before the fields; Continue and
+ * Save write on the compared version and keep the other client's field. A
+ * long note keeps the review's actions in view above the footer, never over
+ * it; a hidden and shown dialog keeps the review without taking the focus.
+ * Its value labels and note keep their contrast, light and dark, and its
+ * actions stay inside a phone's landscape insets. A custom draft without
+ * fields (`&whole`) keeps a label above each of its two values.
+ */
+async function review({ browser, origin, engine }) {
+  const { context, page, errors } = await newPage(browser);
+  const cdp =
+    engine === 'chromium' ? await context.newCDPSession(page) : undefined;
+  const tab = tabKey(engine);
+  const { iri, id, work } = plumberTask(origin);
+  const resource = `${origin}/alice/_system/resources/${id}?context=${encodeURIComponent(work)}`;
+  const MINE = PLUMBER + EDIT;
+  const OTHER = 'Call the plumber today';
+  const NOTE = 'Bring the spare washer.';
+  // About 2,000 characters on 25 lines.
+  const LONG = Array.from(
+    { length: 25 },
+    (_, i) =>
+      `${String(i + 1).padStart(2, '0')}: the washer under the kitchen tap leaks again; bring one.`,
+  ).join('\n');
+  const dialog = page.getByRole('dialog', { name: 'Details' });
+  const section = dialog.locator(
+    '[data-sempods-ui="editor"] > [data-sempods-ui="review"]',
+  );
+  const heading = section.locator(':scope > h3');
+  const title = dialog.getByLabel('Title', { exact: true });
+  // Its label's text includes the text area's own text.
+  const description = dialog.getByLabel(/^Description/);
+  /** Another client changes the task on the Pod; resolves to its ETag. */
+  const otherWrites = async (patch) => {
+    const etag = (await fetch(resource)).headers.get('etag');
+    const response = await fetch(resource, {
+      method: 'PATCH',
+      headers: { 'if-match': etag, 'content-type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!response.ok)
+      throw new Error(`the other write answered ${response.status}`);
+    return (await fetch(resource)).headers.get('etag');
+  };
+  /**
+   * The other client's change: the title, which the draft changes too, so
+   * the SDK cannot rebase the save, and a field the draft keeps.
+   */
+  const theirs = (note) => ({
+    'https://schema.org/name': [{ '@value': OTHER }],
+    'https://schema.org/description': [{ '@value': note }],
+  });
+  const retitled = () => title.fill(MINE);
+  /** Opens the dialog on the seed at the size, with the insets (Chromium). */
+  const open = async (width, height, insets = {}) => {
+    await fetch(origin + '/__reset');
+    await cdp?.send('Emulation.setSafeAreaInsetsOverride', {
+      insets: { top: 0, bottom: 0, left: 0, right: 0, ...insets },
+    });
+    await page.setViewportSize({ width, height });
+    await page.goto(origin + '/?screen=review');
+    await title.waitFor({ timeout: 15000 });
+    await until(page, async () => (await title.inputValue()) === PLUMBER);
+    // React Aria focuses the dialog again 500ms after it opened.
+    await settle(page);
+    await page.waitForTimeout(600);
+  };
+  /**
+   * The draft changes, another client writes the task, and the person saves
+   * from the footer by keyboard with the fields scrolled to their end;
+   * resolves to the other write's ETag once the review shows.
+   */
+  const conflict = async (draft, other) => {
+    await draft();
+    const compared = await otherWrites(other);
+    await dialog.evaluate((host) => {
+      host.children[1].scrollTop = host.children[1].scrollHeight;
+    });
+    await dialog.getByRole('button', { name: 'Save', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await heading.waitFor();
+    return compared;
+  };
+  /** The focused element: where it is, its tag and its name. */
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return 'body';
+      const where = el.closest('[data-sempods-ui="review"]')
+        ? 'review'
+        : el.closest('fieldset')
+          ? 'fields'
+          : el.closest('[data-sempods-ui="editor"] > .sp-sdk-actions')
+            ? 'footer'
+            : 'other';
+      const name = (
+        el.labels?.[0]?.textContent ||
+        el.getAttribute('aria-label') ||
+        el.textContent ||
+        ''
+      )
+        .trim()
+        .slice(0, 40);
+      return `${where}:${el.tagName.toLowerCase()}:${name}`;
+    });
+  /**
+   * The review in the dialog's visible part: between the dialog's heading
+   * and the editor's footer, inside the content box.
+   */
+  const firstView = () =>
+    section.evaluate((el) => {
+      const host = el.closest('[role=dialog]');
+      const content = host.children[1];
+      const box = content.getBoundingClientRect();
+      const header = host.children[0].getBoundingClientRect();
+      const footer = host
+        .querySelector('[data-sempods-ui="editor"] > .sp-sdk-actions')
+        .getBoundingClientRect();
+      const top = Math.max(box.top, header.bottom);
+      const inside = (r) =>
+        r.top >= top - 0.5 &&
+        r.bottom <= footer.top + 0.5 &&
+        r.left >= box.left - 0.5 &&
+        r.right <= box.right + 0.5;
+      const h = el.querySelector(':scope > h3');
+      const primary = el.querySelector(
+        ':scope > .sp-sdk-actions > .sp-sdk-primary',
+      );
+      const p = primary.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        (p.left + p.right) / 2,
+        (p.top + p.bottom) / 2,
+      );
+      // The first compared field's two values.
+      const [mine, current] = [
+        ...el.querySelectorAll(
+          ':scope > dl[data-sempods-ui="comparison"] > div:first-child .sp-sdk-pair > div > dd',
+        ),
+      ].map((dd) => {
+        const r = dd.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top };
+      });
+      return {
+        focused: document.activeElement === h,
+        heading: inside(h.getBoundingClientRect()),
+        primary: primary.textContent,
+        primaryShown: inside(p) && !!hit && primary.contains(hit),
+        mine,
+        current,
+        stacked:
+          Math.abs(mine.left - current.left) < 1 && current.top > mine.top,
+        columns:
+          Math.abs(mine.top - current.top) < 1 && current.left >= mine.right,
+        noSideScroll:
+          document.documentElement.scrollWidth <= innerWidth &&
+          content.scrollWidth <= content.clientWidth,
+      };
+    });
+  /** Polls the first view until the heading is focused and shown (5s). */
+  const settled = async () => {
+    let m = await firstView();
+    for (let i = 0; i < 50 && !(m.focused && m.heading); i++) {
+      await page.waitForTimeout(100);
+      m = await firstView();
+    }
+    return m;
+  };
+  const layouts = {
+    phone: { width: 375, height: 812, stacked: true },
+    wide: { width: 692, height: 800, stacked: false },
+  };
+  const checks = {};
+  for (const [layout, { width, height, stacked }] of Object.entries(layouts)) {
+    checks[`review-first-view-${layout}`] = async () => {
+      await open(width, height);
+      await conflict(retitled, theirs(NOTE));
+      const m = await settled();
+      return {
+        pass:
+          m.focused &&
+          m.heading &&
+          m.primary === 'Continue with my changes' &&
+          m.primaryShown &&
+          (stacked ? m.stacked : m.columns) &&
+          m.noSideScroll,
+        ...m,
+      };
+    };
+    // While any of the review is in view, its actions are too, above the
+    // footer; they never cover it. The note shows whole.
+    checks[`review-long-note-${layout}`] = async () => {
+      await open(width, height);
+      await conflict(retitled, theirs(LONG));
+      await settled();
+      await section.getByText('Show all fields', { exact: true }).click();
+      await settle(page);
+      const m = await section.evaluate(async (el, long) => {
+        const host = el.closest('[role=dialog]');
+        const content = host.children[1];
+        const bar = el.querySelector(':scope > .sp-sdk-actions');
+        const footerEl = host.querySelector(
+          '[data-sempods-ui="editor"] > .sp-sdk-actions',
+        );
+        const notes = [
+          ...el.querySelectorAll('.sp-sdk-pair > div > dd'),
+        ].filter((dd) => dd.textContent.includes(long));
+        const steps = [];
+        const end = content.scrollHeight - content.clientHeight;
+        for (let y = 0; ; y += 40) {
+          content.scrollTop = Math.min(y, end);
+          await new Promise(requestAnimationFrame);
+          const header = host.children[0].getBoundingClientRect();
+          const top = Math.max(
+            content.getBoundingClientRect().top,
+            header.bottom,
+          );
+          const b = bar.getBoundingClientRect();
+          const footer = footerEl.getBoundingClientRect();
+          const s = el.getBoundingClientRect();
+          steps.push({
+            y: content.scrollTop,
+            // Enough of the review left in view to hold its actions.
+            review: s.bottom >= top + b.height - 0.5,
+            stuck: Math.abs(b.bottom - footer.top) < 1,
+            inView: b.top >= top - 0.5 && b.bottom <= footer.top + 0.5,
+            overlaps: b.bottom > footer.top + 0.5,
+          });
+          // By the step: Firefox may stop scrolling a fraction short of
+          // the end.
+          if (y >= end) break;
+        }
+        return {
+          notes: notes.length,
+          whole: notes.every((dd) => dd.scrollWidth <= dd.clientWidth + 1),
+          noSideScroll:
+            document.documentElement.scrollWidth <= innerWidth &&
+            content.scrollWidth <= content.clientWidth,
+          steps,
+        };
+      }, LONG);
+      return {
+        pass:
+          // In the differing rows and in all fields.
+          m.notes === 2 &&
+          m.whole &&
+          m.noSideScroll &&
+          // Taller than the view: the actions stick, then settle at the
+          // review's end once the form scrolls in.
+          m.steps.some((s) => s.review && s.stuck) &&
+          m.steps.some((s) => s.review && !s.stuck) &&
+          m.steps.every((s) => !s.overlaps && (!s.review || s.inView)),
+        ...m,
+      };
+    };
+  }
+  // A custom draft without fields is one pair: each value keeps its label,
+  // stacked on a phone and in two columns where the review is wide. Its own
+  // context has no session, so leaving it cancels no sign-in read, which
+  // WebKit would report as a page error.
+  const wholeValue = async ({ page, errors }, stacked) => {
+    await page.goto(origin + '/?screen=review&whole');
+    const whole = page.locator('[data-sempods-ui="review"]');
+    await whole.waitFor({ timeout: 15000 });
+    const m = await whole.evaluate((el) => {
+      const [mine, current] = [
+        ...el.querySelectorAll(':scope > .sp-sdk-pair > div'),
+      ].map((pair) => {
+        const dt = pair.querySelector(':scope > dt');
+        const label = dt.getBoundingClientRect();
+        const value = pair.querySelector(':scope > dd').getBoundingClientRect();
+        return {
+          label: dt.textContent,
+          labelShown: label.width > 8 && label.height > 8,
+          top: value.top,
+          bottom: value.bottom,
+          left: value.left,
+          right: value.right,
+        };
+      });
+      return { mine, current };
+    });
+    return {
+      pass:
+        m.mine.label === 'Your draft' &&
+        m.current.label === 'Current on the pod' &&
+        m.mine.labelShown &&
+        m.current.labelShown &&
+        (stacked
+          ? m.current.top >= m.mine.bottom - 0.5
+          : Math.abs(m.mine.top - m.current.top) < 1 &&
+            m.current.left >= m.mine.right) &&
+        errors.length === 0,
+      ...m,
+      errors,
+    };
+  };
+  for (const [layout, { width, height, stacked }] of Object.entries(layouts))
+    checks[`review-whole-value-${layout}`] = async () => {
+      const own = await newPage(browser, { viewport: { width, height } });
+      try {
+        return await wholeValue(own, stacked);
+      } finally {
+        await own.context.close();
+      }
+    };
+  // The keyboard reaches the review's controls before the fields. Continue
+  // moves on to Save, which writes on the compared version: the draft's
+  // title with the other client's description.
+  checks['review-keyboard'] = async () => {
+    await open(375, 812);
+    const compared = await conflict(retitled, theirs(NOTE));
+    await settled();
+    const order = [];
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press(tab);
+      await page.waitForTimeout(50);
+      order.push(await focused());
+    }
+    await page.keyboard.press(`Shift+${tab}`);
+    const onContinue = await focused();
+    await page.keyboard.press('Enter');
+    const onSave = await focusUntil(page, /^footer:button:Save$/, focused);
+    // The draft now builds on the compared version.
+    const continued = [
+      await title.inputValue(),
+      await description.inputValue(),
+    ];
+    // Continue already hid the review. The store holds the write once the
+    // Pod has answered it. The save ends, and the dialog closes, once the
+    // editor has also read the saved version back (writes claim no
+    // version); only then is nothing left for the next check's navigation
+    // to cancel, which WebKit reports as a page error (#487).
+    const [answer] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.request().method() === 'PATCH' && r.url() === resource,
+      ),
+      page.keyboard.press('Enter'),
+    ]);
+    const ifMatch = answer.request().headers()['if-match'];
+    const status = answer.status();
+    const closed = await hidden(dialog);
+    const body = (await storedTasks(origin)).find(
+      (t) => t.context === work && t.body['@id'] === iri,
+    )?.body;
+    const value = (key) => body?.[`https://schema.org/${key}`]?.[0]?.['@value'];
+    return {
+      pass:
+        order[0] === 'review:summary:Show all fields' &&
+        order[1] === 'review:button:Check current version' &&
+        order[2] === 'review:button:Use the pod’s version' &&
+        order[3] === 'review:button:Continue with my changes' &&
+        order[4] === 'fields:input:Title' &&
+        onContinue === order[3] &&
+        onSave === 'footer:button:Save' &&
+        continued[0] === MINE &&
+        continued[1] === NOTE &&
+        ifMatch === compared &&
+        status === 204 &&
+        closed &&
+        value('name') === MINE &&
+        value('description') === NOTE,
+      order,
+      onContinue,
+      onSave,
+      continued,
+      ifMatch,
+      compared,
+      status,
+      closed,
+      stored: { name: value('name'), description: value('description') },
+    };
+  };
+  // Hidden and shown again, the dialog keeps its draft and the review, and
+  // the review takes no focus.
+  checks['review-reopened-draft'] = async () => {
+    await open(375, 812);
+    await conflict(retitled, theirs(NOTE));
+    await settled();
+    const before = await heading.textContent();
+    await title.focus();
+    await page.evaluate(() => window.reviewGate.hide());
+    const hid = await hidden(dialog, 5000);
+    await page.evaluate(() => window.reviewGate.show());
+    await heading.waitFor();
+    await settle(page);
+    await page.waitForTimeout(600);
+    const focus = await focused();
+    return {
+      pass:
+        hid &&
+        (await heading.textContent()) === before &&
+        (await title.inputValue()) === MINE &&
+        !focus.startsWith('review:'),
+      hid,
+      before,
+      focus,
+    };
+  };
+  // The value labels and the note, light and dark (scripts/ui-contrast.js).
+  for (const scheme of ['light', 'dark'])
+    checks[`review-contrast-${scheme}`] = async () => {
+      await page.emulateMedia({ colorScheme: scheme });
+      try {
+        await open(375, 812);
+        await conflict(retitled, theirs(NOTE));
+        await settled();
+        await page.addScriptTag({ content: contrastScript });
+        const measured = await section.evaluate((el) => window.uiContrast(el));
+        const has = (text) => measured.some((r) => r.what.includes(text));
+        return {
+          pass:
+            has('"Your draft"') &&
+            has('"Current on the pod"') &&
+            has('"Continuing keeps the pod’s value"') &&
+            measured.every((r) => r.pass),
+          failing: measured.filter((r) => !r.pass),
+          measured: measured.length,
+        };
+      } finally {
+        await page.emulateMedia({ colorScheme: null });
+      }
+    };
+  // A phone in landscape: the heading and the actions in view, inside the
+  // side insets (Chromium emulates them).
+  checks['review-landscape-insets'] = async () => {
+    const insets = { left: 44, right: 44, bottom: 21 };
+    await open(812, 375, insets);
+    await conflict(retitled, theirs(NOTE));
+    const m = await settled();
+    const sides = await section.evaluate(
+      (el, { left, right }) =>
+        [...el.querySelectorAll(':scope > .sp-sdk-actions > button')].every(
+          (button) => {
+            const r = button.getBoundingClientRect();
+            return r.left >= left - 0.5 && r.right <= innerWidth - right + 0.5;
+          },
+        ),
+      cdp ? insets : { left: 0, right: 0 },
+    );
+    return {
+      pass: m.focused && m.heading && m.primaryShown && sides && m.noSideScroll,
+      sides,
+      ...m,
+    };
+  };
+  const results = [];
+  try {
+    await signIn(page, origin, '/?screen=review', { choose: false });
+    await chooser(page).selectOption({ label: 'work' });
+    await title.waitFor({ timeout: 15000 });
+    for (const [id, run] of Object.entries(checks))
+      results.push(await attemptOn(errors, id, run));
   } finally {
     await page.setViewportSize({ width: 1280, height: 800 });
   }
@@ -4759,13 +5500,29 @@ async function search({ browser, origin }) {
     await field.waitFor();
     await gateReady(page);
   };
-  /** The label of the suggestion the keyboard is on, if any. */
-  const active = () =>
-    field.evaluate((input) => {
-      const id = input.getAttribute('aria-activedescendant');
-      const option = id ? document.getElementById(id) : null;
-      return option?.querySelector('[slot="label"]')?.textContent ?? null;
-    });
+  /**
+   * The label of the suggestion the keyboard is on in `input`, if any; with
+   * `expected`, once it is that label, or what it is after 3s. React can
+   * render the active suggestion after a key press has returned, later on
+   * a loaded runner.
+   */
+  const activeIn = async (input, expected) => {
+    const read = () =>
+      input.evaluate((el) => {
+        const id = el.getAttribute('aria-activedescendant');
+        const option = id ? document.getElementById(id) : null;
+        return option?.querySelector('[slot="label"]')?.textContent ?? null;
+      });
+    let label = await read();
+    const end = Date.now() + 3000;
+    while (expected !== undefined && label !== expected && Date.now() < end) {
+      await input.page().waitForTimeout(50);
+      label = await read();
+    }
+    return label;
+  };
+  /** The same in the search field. */
+  const active = (expected) => activeIn(field, expected);
   const focused = () =>
     page.evaluate(() => document.activeElement?.getAttribute('role') ?? null);
   const log = async () =>
@@ -4823,8 +5580,8 @@ async function search({ browser, origin }) {
   /**
    * What every live region says while a search for "x" loads and `steps`
    * set its results, each once the field's status says its text, and then
-   * as the keyboard moves to the first suggestion; on `on`, a page in the
-   * browser locale of its own.
+   * as the keyboard moves to the first suggestion of the last results; on
+   * `on`, a page in the browser locale of its own.
    */
   const searchHeard = async (on, lang, steps) => {
     await on.goto(origin + `/?screen=search${lang === 'de' ? '&lang=de' : ''}`);
@@ -4845,13 +5602,8 @@ async function search({ browser, origin }) {
       );
     }
     await on.keyboard.press('ArrowDown');
-    const active = await input.evaluate((el) => {
-      const id = el.getAttribute('aria-activedescendant');
-      return id
-        ? document.getElementById(id)?.querySelector('[slot="label"]')
-            ?.textContent
-        : null;
-    });
+    const results = steps.findLast(([state]) => state)?.[0].items ?? [];
+    const active = await activeIn(input, results[0]?.label ?? null);
     // React Aria leaves the active option to the screen reader, also on Apple
     // devices: since react-aria 3.54 it says only a section change.
     return { active, ...(await heard(on)) };
@@ -4866,9 +5618,9 @@ async function search({ browser, origin }) {
       await found({ items: [alice, bob] });
       await listbox.waitFor();
       await page.keyboard.press('ArrowDown');
-      const first = await active();
+      const first = await active('Alice');
       await page.keyboard.press('ArrowDown');
-      const second = await active();
+      const second = await active('Bob');
       await page.keyboard.press('Enter');
       await hidden(listbox);
       const entries = await log();
@@ -4937,12 +5689,12 @@ async function search({ browser, origin }) {
       await listbox.waitFor();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
-      const before = await active();
+      const before = await active('Bob');
       await found({ items: [carol, bob, alice] });
       await listbox.getByRole('option').nth(2).waitFor();
       const after = await active();
       await page.keyboard.press('ArrowDown');
-      const next = await active();
+      const next = await active('Alice');
       return {
         pass: before === 'Bob' && after === 'Bob' && next === 'Alice',
         before,
@@ -5363,7 +6115,7 @@ async function search({ browser, origin }) {
       await listbox.waitFor();
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('ArrowDown');
-      const chosen = await active();
+      const chosen = await active('Carol');
       await page.keyboard.press('Enter');
       await hidden(listbox);
       await page.getByRole('heading', { name: 'Explorer' }).click();
@@ -8264,6 +9016,7 @@ export const suites = {
   compact,
   insets,
   screenFooter,
+  review,
   workspace,
   search,
   accessSettings,
@@ -8284,6 +9037,7 @@ export const suites = {
   rename,
   deleteIcon,
   markdown,
+  photoViewer,
 };
 
 /** The shipped chooser, with two fixture Pods and SDK draft guards. */
@@ -12684,5 +13438,912 @@ async function markdown({ browser, origin, engine }) {
       await context.close();
     }
   }
+  return results;
+}
+
+/**
+ * The README's photo viewer on `?screen=photos` (#445), opened from an
+ * article that the list's address opened with an app value of its own. From
+ * the keyboard, Enter on a photo opens the viewer and Escape returns the
+ * focus to the same photo, the lead's and an inline one's. The viewer is a
+ * named modal dialog with `aria-modal`, the page behind it inert and not
+ * scrolling, and Tab stays in it. A button that a key disables hands the
+ * focus to the photo. The keys, the buttons, the mouse and touch
+ * zoom around the right point and pan; the arrow keys at fit and swipes move
+ * between photos in the viewer's one history entry, and a zoomed photo pans
+ * to its edge before the move goes on to the next photo. Zoom and the strip
+ * ease only without reduced motion. Back closes the viewer, Forward opens it
+ * again, Back after a move closes it too; leaving the article cleans up; a
+ * reload opens it again and Escape still returns to the article's entry; a
+ * photo that does not load says so.
+ * On a phone and a laptop, light and dark, the photo fits centred and the
+ * controls are white 44px targets inside the screen that pass contrast; with
+ * an app's actions on a narrow phone, the controls wrap and Close stays
+ * inside the screen. In Chromium a real two-finger pinch zooms the photo,
+ * not the page.
+ */
+async function photoViewer({ browser, origin, engine }) {
+  const results = [];
+  const tab = tabKey(engine);
+  const lead = 'Enlarge photo: A harbour at dawn';
+  const market = 'Enlarge photo: The market square';
+  const bridge = 'Enlarge photo: An old stone bridge';
+  const exactly = (text) =>
+    new RegExp('^' + text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+  const PHOTO = '[data-slot=photo-viewer-photo]';
+  /** The shown photo's scale and offset on the stage, once it is still. */
+  const viewOf = async (page) => {
+    await settle(page);
+    return page.locator(PHOTO).evaluate((img) => {
+      const transform = getComputedStyle(img).transform;
+      const m = new window.DOMMatrix(
+        transform === 'none' ? undefined : transform,
+      );
+      const round = (n) => Math.round(n * 1000) / 1000;
+      return { scale: round(m.a), x: round(m.e), y: round(m.f) };
+    });
+  };
+  const same = (a, b) =>
+    !!a &&
+    Math.abs(a.scale - b.scale) < 0.002 &&
+    Math.abs(a.x - b.x) < 1 &&
+    Math.abs(a.y - b.y) < 1;
+  /** The photo pixel under a stage point. */
+  const pixel = (v, p) => ({
+    x: Math.round((p.x - v.x) / v.scale),
+    y: Math.round((p.y - v.y) / v.scale),
+  });
+  /** Opens the article from the list's address, as a new history entry. */
+  const article = async (page, press = (l) => l.click()) => {
+    await page.goto(origin + '/list?screen=photos');
+    await press(page.getByRole('button', { name: 'Read the article' }));
+    await page.getByRole('button', { name: lead, exact: true }).waitFor();
+  };
+  /** Opens the viewer on a photo of the article, by pointer. */
+  const openOn = async (page, name = lead, press = (l) => l.click()) => {
+    await press(page.getByRole('button', { name, exact: true }));
+    await page.locator(PHOTO).waitFor();
+    await settle(page);
+  };
+  // The first photo, 2400 × 1600, fits the 1280 × 800 stage at 0.5:
+  // 1200 × 800 at (40, 0).
+  const fit = { scale: 0.5, x: 40, y: 0 };
+
+  const { context, page, errors } = await newPage(browser);
+  const viewer = page.getByRole('dialog', { name: 'Photo' });
+  const stage = viewer.locator('[data-photo-viewer=stage]');
+  const count = viewer.locator('[data-slot=photo-viewer-count]');
+  const control = (name) => viewer.getByRole('button', { name, exact: true });
+  const view = () => viewOf(page);
+  const read = () =>
+    page.evaluate(() => ({
+      path: location.pathname,
+      place: document.querySelector('#photos-place')?.textContent,
+      state: document.querySelector('#photos-state')?.textContent,
+      length: history.length,
+    }));
+  /** Whether the counter reads `text` in time. */
+  const counted = (text) =>
+    until(
+      page,
+      async () => (await count.textContent({ timeout: 500 })) === text,
+    );
+  const open = (name) => openOn(page, name);
+  /** Escape, and whether the viewer closed. */
+  const escape = async () => {
+    await page.keyboard.press('Escape');
+    return hidden(viewer);
+  };
+  /** Presses Tab until the page's button `name` has the focus (at most 12). */
+  const tabTo = async (name) => {
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press(tab);
+      if ((await focusInfo(page)) === `button"${name}"@page`) return true;
+    }
+    return false;
+  };
+  /**
+   * Touch pointers on the stage, as Pointer Events at stage points; each
+   * step after `ms`. They are synthetic: what the browser itself does with
+   * a touch is the real pinch's check.
+   */
+  const touch = (steps) =>
+    stage.evaluate(async (el, steps) => {
+      const r = el.getBoundingClientRect();
+      for (const { type, id = 1, x, y, ms = 16 } of steps) {
+        if (ms) await new Promise((done) => setTimeout(done, ms));
+        el.dispatchEvent(
+          new window.PointerEvent(type, {
+            pointerId: id,
+            pointerType: 'touch',
+            isPrimary: id === 1,
+            clientX: r.left + x,
+            clientY: r.top + y,
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          }),
+        );
+      }
+    }, steps);
+  const stroke = (from, to, { steps = 10, ms = 16, after = 0 } = {}) => [
+    { type: 'pointerdown', ...from, ms: after },
+    ...Array.from({ length: steps }, (_, i) => ({
+      type: 'pointermove',
+      x: from.x + ((to.x - from.x) * (i + 1)) / steps,
+      y: from.y + ((to.y - from.y) * (i + 1)) / steps,
+      ms,
+    })),
+    { type: 'pointerup', ...to, ms },
+  ];
+  const tapAt = (p, after = 0) => [
+    { type: 'pointerdown', ...p, ms: after },
+    { type: 'pointerup', ...p, ms: 40 },
+  ];
+
+  try {
+    await article(page);
+    for (const [id, alt, index] of [
+      ['photo-keyboard-lead', 'A harbour at dawn', 0],
+      ['photo-keyboard-inline', 'The market square', 1],
+    ])
+      results.push(
+        await attemptOn(errors, id, async () => {
+          const name = `Enlarge photo: ${alt}`;
+          const before = await read();
+          const reached = await tabTo(name);
+          await page.keyboard.press('Enter');
+          const opened = await shown(stage);
+          const inside = await focusUntil(page, /@dialog$/);
+          const during = await read();
+          const counter = await count.textContent();
+          const shut = await escape();
+          const back = await focusUntil(page, exactly(`button"${name}"@page`));
+          // Escape went back to the article's own entry: the viewer had an
+          // entry of its own. (history.length need not grow: the new entry
+          // replaces those ahead of it.)
+          const after = await read();
+          return {
+            pass:
+              reached &&
+              opened &&
+              inside === `div"${alt}"@dialog` &&
+              counter === `${index + 1} of 4` &&
+              during.state === JSON.stringify({ edition: 2, photo: index }) &&
+              during.path === before.path &&
+              shut &&
+              back === `button"${name}"@page` &&
+              after.state === '{"edition":2}' &&
+              after.path === before.path,
+            before,
+            during,
+            inside,
+            counter,
+            back,
+            after,
+          };
+        }),
+      );
+
+    results.push(
+      await attemptOn(errors, 'photo-modal', async () => {
+        await open();
+        const m = await page.evaluate(() => {
+          const dialog = document.querySelector('[role=dialog]');
+          return {
+            modal: dialog?.getAttribute('aria-modal'),
+            inert: !!document.querySelector('main')?.closest('[inert]'),
+            overflow: getComputedStyle(document.documentElement).overflow,
+          };
+        });
+        // At fit on the first photo Tab reaches Zoom in, Close and Next and
+        // stays in the dialog. As in focus-trapped-in-dialog, the wrap can
+        // take a moment.
+        const trail = [];
+        for (let i = 0; i < 8; i++) {
+          await page.keyboard.press(tab);
+          await page.waitForTimeout(50);
+          trail.push(await focusInfo(page));
+        }
+        const shut = await escape();
+        return {
+          pass:
+            m.modal === 'true' &&
+            m.inert &&
+            m.overflow === 'hidden' &&
+            trail.every((f) => f.endsWith('@dialog')) &&
+            ['Zoom in', 'Close', 'Next photo'].every((name) =>
+              trail.includes(`button"${name}"@dialog`),
+            ) &&
+            shut,
+          ...m,
+          trail,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-keys', async () => {
+        await open();
+        const before = await read();
+        const start = await view();
+        await page.keyboard.type('+');
+        const one = await view();
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowDown');
+        const panned = await view();
+        for (let i = 0; i < 2; i++) await page.keyboard.type('+');
+        const max = await view();
+        const atMax = await control('Zoom in').isDisabled();
+        await page.keyboard.type('0');
+        const back = await view();
+        await page.keyboard.press('ArrowRight');
+        const moved = await counted('2 of 4');
+        const next = await read();
+        const name = await stage.getAttribute('aria-label');
+        await page.keyboard.press('ArrowLeft');
+        const returned = await counted('1 of 4');
+        const shut = await escape();
+        return {
+          pass:
+            same(start, fit) &&
+            // 1:1 around the stage's centre, then 80px right and down.
+            same(one, { scale: 1, x: -560, y: -400 }) &&
+            same(panned, { scale: 1, x: -640, y: -480 }) &&
+            max.scale === 4 &&
+            atMax &&
+            same(back, fit) &&
+            moved &&
+            name === 'The market square' &&
+            next.state === '{"edition":2,"photo":1}' &&
+            next.length === before.length &&
+            returned &&
+            shut,
+          start,
+          one,
+          panned,
+          max,
+          atMax,
+          back,
+          next,
+          name,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-buttons', async () => {
+        await open();
+        await page.addScriptTag({ content: contrastScript });
+        const names = [
+          'Zoom out',
+          'Zoom in',
+          'Show the whole photo',
+          'Close',
+          'Previous photo',
+          'Next photo',
+        ];
+        const disabled = [];
+        for (const name of names)
+          if (await control(name).isDisabled()) disabled.push(name);
+        await page.keyboard.press(tab);
+        const first = await focusInfo(page);
+        const ring = await page.evaluate(() => ({
+          ...window.uiFocusIndicator(document.activeElement),
+          color: getComputedStyle(document.activeElement).outlineColor,
+        }));
+        await page.keyboard.press('Enter');
+        const zoomed = await view();
+        await page.keyboard.press(tab);
+        const second = await focusInfo(page);
+        await page.keyboard.press('Enter');
+        const fitted = await view();
+        // Fit disabled itself: the focus went to the photo.
+        const handed = await focusUntil(page, /^div/);
+        await control('Next photo').click();
+        const next = await counted('2 of 4');
+        await control('Previous photo').click();
+        const previous = await counted('1 of 4');
+        const handedBack = await focusUntil(page, /^div/);
+        const shut = await escape();
+        return {
+          pass:
+            JSON.stringify(disabled) ===
+              JSON.stringify([
+                'Zoom out',
+                'Show the whole photo',
+                'Previous photo',
+              ]) &&
+            first === 'button"Zoom in"@dialog' &&
+            ring.pass &&
+            ring.color === 'rgb(255, 255, 255)' &&
+            same(zoomed, { scale: 1, x: -560, y: -400 }) &&
+            second === 'button"Show the whole photo"@dialog' &&
+            same(fitted, fit) &&
+            handed === 'div"A harbour at dawn"@dialog' &&
+            next &&
+            previous &&
+            handedBack === 'div"A harbour at dawn"@dialog' &&
+            shut,
+          disabled,
+          first,
+          ring,
+          zoomed,
+          second,
+          fitted,
+          handed,
+          handedBack,
+        };
+      }),
+    );
+
+    // A key that disables the focused button: the focus goes to the photo,
+    // and the next key still reaches the viewer.
+    results.push(
+      await attemptOn(errors, 'photo-keys-disable-focused', async () => {
+        await open();
+        await control('Next photo').focus();
+        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+        const last = await counted('4 of 4');
+        const toPhoto = await focusUntil(page, /^div/);
+        await page.keyboard.press('ArrowLeft');
+        const back = await counted('3 of 4');
+        await control('Zoom in').focus();
+        // The bridge, 600 × 400, fits at 1; two steps reach 4.
+        for (let i = 0; i < 2; i++) await page.keyboard.press('=');
+        const atMax = await view();
+        const zoomToPhoto = await focusUntil(page, /^div/);
+        await page.keyboard.press('-');
+        const out = await view();
+        const shut = await escape();
+        return {
+          pass:
+            last &&
+            toPhoto === 'div"A photo that is missing"@dialog' &&
+            back &&
+            atMax.scale === 4 &&
+            zoomToPhoto === 'div"An old stone bridge"@dialog' &&
+            out.scale === 2 &&
+            shut,
+          toPhoto,
+          atMax,
+          zoomToPhoto,
+          out,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-mouse', async () => {
+        await open();
+        const at = { x: 340, y: 200 };
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.wheel(0, -300);
+        await until(page, async () => (await view()).scale > fit.scale);
+        const wheeled = await view();
+        await page.keyboard.type('0');
+        await view();
+        // A click on the photo zooms to 1:1 at the click; a drag pans.
+        await page.mouse.click(at.x, at.y);
+        const clicked = await view();
+        await page.mouse.move(640, 400);
+        await page.mouse.down();
+        await page.mouse.move(540, 350, { steps: 5 });
+        await page.mouse.up();
+        const dragged = await view();
+        await page.mouse.click(640, 400);
+        const unzoomed = await view();
+        // Beside the photo, below the Previous button.
+        await page.mouse.click(20, 600);
+        const shut = await hidden(viewer);
+        const focus = await focusUntil(page, exactly(`button"${lead}"@page`));
+        const after = await read();
+        return {
+          pass:
+            wheeled.scale > fit.scale &&
+            JSON.stringify(pixel(wheeled, at)) ===
+              JSON.stringify({ x: 600, y: 400 }) &&
+            same(clicked, { scale: 1, x: -260, y: -200 }) &&
+            same(dragged, { scale: 1, x: -360, y: -250 }) &&
+            same(unzoomed, fit) &&
+            shut &&
+            focus === `button"${lead}"@page` &&
+            after.state === '{"edition":2}',
+          wheeled,
+          clicked,
+          dragged,
+          unzoomed,
+          focus,
+          after,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-touch', async () => {
+        await open();
+        const before = await read();
+        // Two fingers 200px apart about the centre, moved to 400px.
+        await touch([
+          { type: 'pointerdown', id: 1, x: 540, y: 400, ms: 0 },
+          { type: 'pointerdown', id: 2, x: 740, y: 400 },
+          ...Array.from({ length: 10 }, (_, i) => [
+            { type: 'pointermove', id: 1, x: 530 - 10 * i, y: 400 },
+            { type: 'pointermove', id: 2, x: 750 + 10 * i, y: 400, ms: 0 },
+          ]).flat(),
+          { type: 'pointerup', id: 2, x: 840, y: 400 },
+          { type: 'pointerup', id: 1, x: 440, y: 400, ms: 0 },
+        ]);
+        const pinched = await view();
+        await touch([
+          ...tapAt({ x: 640, y: 400 }),
+          ...tapAt({ x: 640, y: 400 }, 80),
+        ]);
+        const unpinched = await view();
+        // A swipe of a third of the width, slowly, and back.
+        await touch(stroke({ x: 900, y: 400 }, { x: 500, y: 410 }, { ms: 30 }));
+        const swiped = await counted('2 of 4');
+        const next = await read();
+        await touch(stroke({ x: 300, y: 400 }, { x: 700, y: 400 }, { ms: 30 }));
+        const swipedBack = await counted('1 of 4');
+        // At 4×, a drag pans the photo; past its edge the move goes on.
+        for (let i = 0; i < 3; i++) await page.keyboard.type('+');
+        const zoomed = await view();
+        await touch(stroke({ x: 1200, y: 400 }, { x: 100, y: 400 }));
+        const panned = await view();
+        const still = await count.textContent();
+        await touch(
+          stroke({ x: 1200, y: 400 }, { x: -4000, y: 400 }, { steps: 26 }),
+        );
+        const handed = await counted('2 of 4');
+        const shut = await escape();
+        return {
+          pass:
+            // The photo pixel under the fingers' middle, (1200, 800), stays.
+            same(pinched, { scale: 1, x: -560, y: -400 }) &&
+            same(unpinched, fit) &&
+            swiped &&
+            next.state === '{"edition":2,"photo":1}' &&
+            next.length === before.length &&
+            swipedBack &&
+            same(zoomed, { scale: 4, x: -4160, y: -2800 }) &&
+            same(panned, { scale: 4, x: -5260, y: -2800 }) &&
+            still === '1 of 4' &&
+            handed &&
+            shut,
+          pinched,
+          unpinched,
+          next,
+          zoomed,
+          panned,
+          still,
+        };
+      }),
+    );
+
+    for (const motion of ['no-preference', 'reduce'])
+      results.push(
+        await attemptOn(errors, `photo-motion-${motion}`, async () => {
+          await page.emulateMedia({ reducedMotion: motion });
+          try {
+            await open();
+            await page.keyboard.type('+');
+            const zoom = await viewer
+              .locator(PHOTO)
+              .evaluate((img) => getComputedStyle(img).transitionDuration);
+            await page.keyboard.type('0');
+            await settle(page);
+            await viewer
+              .locator('[data-slot=photo-viewer-strip]')
+              .evaluate((strip) => {
+                window.stripDurations = [];
+                new MutationObserver(() =>
+                  window.stripDurations.push(
+                    getComputedStyle(strip).transitionDuration,
+                  ),
+                ).observe(strip, { attributes: true });
+              });
+            await page.keyboard.press('ArrowRight');
+            const moved = await counted('2 of 4');
+            const strip = await page.evaluate(() => window.stripDurations);
+            const shut = await escape();
+            return {
+              pass:
+                moved &&
+                shut &&
+                (motion === 'reduce'
+                  ? zoom === '0s' && strip.every((d) => d === '0s')
+                  : zoom === '0.2s' && strip.includes('0.25s')),
+              zoom,
+              strip,
+            };
+          } finally {
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
+          }
+        }),
+      );
+
+    results.push(
+      // While the strip eases from a zoomed photo to the previous one, the
+      // previous one is what shows where it has come into view, although it
+      // comes first in the strip and paints below: each slide clips its
+      // photo. A loop in the page looks at every frame of the ease.
+      await attemptOn(errors, 'photo-strip-clips', async () => {
+        await open(market);
+        for (let i = 0; i < 5; i++) await page.keyboard.type('+');
+        const zoomed = await view();
+        await page.evaluate((photo) => {
+          const strip = document.querySelector(
+            '[data-slot=photo-viewer-strip]',
+          );
+          const stage = document.querySelector('[data-photo-viewer=stage]');
+          const previous =
+            strip.querySelector(photo).parentElement.previousElementSibling;
+          window.stripHits = [];
+          const start = performance.now();
+          let eased = false;
+          const look = () => {
+            const easing = strip.style.transform !== 'translateX(0px)';
+            if ((eased && !easing) || performance.now() - start > 5000) return;
+            eased ||= easing;
+            const slide = previous.getBoundingClientRect();
+            const box = stage.getBoundingClientRect();
+            const left = Math.max(slide.left, box.left);
+            const right = Math.min(slide.right, box.right);
+            // Below Previous, which sits at the middle of the side.
+            if (easing && right - left > 20)
+              window.stripHits.push(
+                previous.contains(
+                  document.elementFromPoint(
+                    (left + right) / 2,
+                    box.top + box.height * 0.75,
+                  ),
+                ),
+              );
+            requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }, PHOTO);
+        await control('Previous photo').click();
+        const moved = await counted('1 of 4');
+        const hits = await page.evaluate(() => window.stripHits);
+        const shut = await escape();
+        return {
+          pass:
+            zoomed.scale === 4 &&
+            moved &&
+            hits.length > 0 &&
+            hits.every(Boolean) &&
+            shut,
+          zoomed,
+          frames: hits.length,
+          covered: hits.filter((hit) => !hit).length,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-back-forward', async () => {
+        const start = await read();
+        await open();
+        const opened = await read();
+        await page.goBack();
+        const closedByBack = await hidden(viewer);
+        const focus = await focusUntil(page, exactly(`button"${lead}"@page`));
+        const back = await read();
+        await page.goForward();
+        const reopened = await counted('1 of 4');
+        const forward = await read();
+        await focusUntil(page, /@dialog$/);
+        await page.keyboard.press('ArrowRight');
+        const moved = await counted('2 of 4');
+        const replaced = await read();
+        await page.goBack();
+        const closedAfterMove = await hidden(viewer);
+        const after = await read();
+        return {
+          pass:
+            opened.state === '{"edition":2,"photo":0}' &&
+            closedByBack &&
+            focus === `button"${lead}"@page` &&
+            back.state === start.state &&
+            reopened &&
+            forward.state === opened.state &&
+            moved &&
+            replaced.length === opened.length &&
+            replaced.state === '{"edition":2,"photo":1}' &&
+            closedAfterMove &&
+            after.state === start.state &&
+            [opened, back, forward, replaced, after].every(
+              (r) => r.path === start.path,
+            ),
+          start,
+          opened,
+          focus,
+          back,
+          forward,
+          replaced,
+          after,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-leave-cleans-up', async () => {
+        await open();
+        const lock = () =>
+          page.evaluate(() => ({
+            inert: !!document.querySelector('[inert]'),
+            overflow: getComputedStyle(document.documentElement).overflow,
+          }));
+        const during = await lock();
+        // Past the article to the list, as a link elsewhere would.
+        await page.evaluate(() => history.go(-2));
+        const left = await until(
+          page,
+          async () => (await read()).place === 'list',
+        );
+        const gone = await hidden(viewer);
+        const after = await lock();
+        await page.getByRole('button', { name: 'Read the article' }).click();
+        await open();
+        const again = await focusInfo(page);
+        const shut = await escape();
+        return {
+          pass:
+            during.inert &&
+            during.overflow === 'hidden' &&
+            left &&
+            gone &&
+            !after.inert &&
+            after.overflow !== 'hidden' &&
+            again === 'div"A harbour at dawn"@dialog' &&
+            shut,
+          during,
+          after,
+          again,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-reload-reopens', async () => {
+        const start = await read();
+        await open(market);
+        await page.reload();
+        const reopened = await counted('2 of 4');
+        const name = await stage.getAttribute('aria-label');
+        const reloaded = await read();
+        await focusUntil(page, /@dialog$/);
+        const shut = await escape();
+        const after = await read();
+        return {
+          pass:
+            reopened &&
+            name === 'The market square' &&
+            reloaded.state === '{"edition":2,"photo":1}' &&
+            shut &&
+            after.state === start.state &&
+            after.path === start.path,
+          start,
+          reloaded,
+          after,
+        };
+      }),
+    );
+
+    results.push(
+      await attemptOn(errors, 'photo-failed', async () => {
+        await open(bridge);
+        const third = await counted('3 of 4');
+        await focusUntil(page, /@dialog$/);
+        await page.keyboard.press('ArrowRight');
+        const moved = await counted('4 of 4');
+        const alert = await viewer
+          .getByRole('alert')
+          .textContent({ timeout: 5000 })
+          .catch(() => null);
+        const name = await stage.getAttribute('aria-label');
+        const zoomIn = await control('Zoom in').isDisabled();
+        const next = await control('Next photo').isDisabled();
+        const shut = await escape();
+        return {
+          pass:
+            third &&
+            moved &&
+            alert === 'The photo could not be loaded.' &&
+            name === 'A photo that is missing' &&
+            zoomIn &&
+            next &&
+            shut,
+          alert,
+          name,
+          zoomIn,
+          next,
+        };
+      }),
+    );
+  } finally {
+    await context.close();
+  }
+
+  // Each layout check opens its own page, so they run side by side; the
+  // results keep their order.
+  const layouts = [
+    [375, 812],
+    [1280, 800],
+  ].flatMap(([width, height]) =>
+    ['light', 'dark'].map((colorScheme) => [width, height, colorScheme]),
+  );
+  results.push(
+    ...(await Promise.all(
+      layouts.map(([width, height, colorScheme]) =>
+        attempt(`photo-layout-${width}-${colorScheme}`, async () => {
+          const own = await newPage(browser, {
+            viewport: { width, height },
+            colorScheme,
+            reducedMotion: 'reduce',
+          });
+          try {
+            await article(own.page);
+            await openOn(own.page);
+            await own.page.addScriptTag({ content: contrastScript });
+            const m = await own.page.evaluate((photo) => {
+              const dialog = document.querySelector('[role=dialog]');
+              const box = (el) => {
+                const r = el.getBoundingClientRect();
+                return [r.left, r.top, r.right, r.bottom].map(
+                  (n) => Math.round(n * 10) / 10,
+                );
+              };
+              return {
+                stage: box(dialog.querySelector('[data-photo-viewer=stage]')),
+                photo: box(dialog.querySelector(photo)),
+                buttons: [...dialog.querySelectorAll('button')].map((b) => ({
+                  name: b.getAttribute('aria-label'),
+                  box: box(b),
+                  color: getComputedStyle(b).color,
+                })),
+                contrast: window.uiContrast(dialog),
+              };
+            }, PHOTO);
+            const [left, top, right, bottom] = m.photo;
+            const centred =
+              Math.abs(left + right - width) < 1 &&
+              Math.abs(top + bottom - height) < 1 &&
+              (Math.abs(right - left - width) < 1 ||
+                Math.abs(bottom - top - height) < 1);
+            const targets = m.buttons.every(
+              ({ box: [l, t, r, b] }) =>
+                r - l >= 44 &&
+                b - t >= 44 &&
+                l >= 0 &&
+                t >= 0 &&
+                r <= width &&
+                b <= height,
+            );
+            return {
+              pass:
+                JSON.stringify(m.stage) ===
+                  JSON.stringify([0, 0, width, height]) &&
+                centred &&
+                m.buttons.length === 6 &&
+                targets &&
+                m.buttons.every((b) => b.color === 'rgb(255, 255, 255)') &&
+                m.contrast.length > 0 &&
+                m.contrast.every((r) => r.pass),
+              photo: m.photo,
+              buttons: m.buttons,
+              failing: m.contrast.filter((r) => !r.pass),
+            };
+          } finally {
+            errors.push(...own.errors.map((e) => `layout ${width}: ${e}`));
+            await own.context.close();
+          }
+        }),
+      ),
+    )),
+  );
+
+  // An app's actions beside the viewer's own controls, on narrow phones: the
+  // controls wrap without overlapping, and Close stays a whole 44px target
+  // inside the screen.
+  results.push(
+    ...(await Promise.all(
+      [320, 375].map((width) =>
+        attempt(`photo-toolbar-actions-${width}`, async () => {
+          const own = await newPage(browser, {
+            viewport: { width, height: 640 },
+            reducedMotion: 'reduce',
+          });
+          try {
+            await own.page.goto(origin + '/list?screen=photos&toolbar=actions');
+            await own.page.locator(PHOTO).waitFor();
+            const controls = await own.page.evaluate(() =>
+              [
+                ...document.querySelectorAll(
+                  '[data-slot=photo-viewer-toolbar] :is(button, input)',
+                ),
+              ].map((el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                  name: el.getAttribute('aria-label') ?? el.textContent,
+                  box: [r.left, r.top, r.right, r.bottom],
+                };
+              }),
+            );
+            const inside = controls.every(
+              ({ box: [l, t, r] }) => l >= 0 && t >= 0 && r <= width + 0.5,
+            );
+            const apart = controls.every(({ box: a }, i) =>
+              controls
+                .slice(i + 1)
+                .every(
+                  ({ box: b }) =>
+                    a[2] <= b[0] + 0.5 ||
+                    b[2] <= a[0] + 0.5 ||
+                    a[3] <= b[1] + 0.5 ||
+                    b[3] <= a[1] + 0.5,
+                ),
+            );
+            const close = controls.at(-1);
+            return {
+              pass:
+                controls.length === 6 &&
+                close?.name === 'Close' &&
+                close.box[2] - close.box[0] >= 44 &&
+                close.box[3] - close.box[1] >= 44 &&
+                inside &&
+                apart,
+              controls,
+            };
+          } finally {
+            errors.push(...own.errors.map((e) => `toolbar ${width}: ${e}`));
+            await own.context.close();
+          }
+        }),
+      ),
+    )),
+  );
+
+  results.push(
+    await attempt('photo-real-pinch', async () => {
+      if (engine !== 'chromium')
+        return { pass: false, skip: 'no synthesized pinch outside Chromium' };
+      const own = await newPage(browser, {
+        viewport: { width: 375, height: 812 },
+        hasTouch: true,
+        isMobile: true,
+      });
+      try {
+        await article(own.page, (l) => l.tap());
+        await openOn(own.page, lead, (l) => l.tap());
+        const before = await viewOf(own.page);
+        const cdp = await own.context.newCDPSession(own.page);
+        // Two fingers on the photo, moved apart to twice their distance.
+        await cdp.send('Input.synthesizePinchGesture', {
+          x: 187,
+          y: 406,
+          scaleFactor: 2,
+          relativeSpeed: 400,
+          gestureSourceType: 'touch',
+        });
+        const after = await viewOf(own.page);
+        const page = await own.page.evaluate(
+          () => window.visualViewport?.scale,
+        );
+        return {
+          pass: after.scale > before.scale * 1.5 && page === 1,
+          before,
+          after,
+          page,
+        };
+      } finally {
+        errors.push(...own.errors.map((e) => `photo-real-pinch: ${e}`));
+        await own.context.close();
+      }
+    }),
+  );
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
   return results;
 }
