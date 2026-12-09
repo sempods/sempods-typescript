@@ -123,6 +123,10 @@ it('asks again a second after the app kept it open', () => {
   expect(onIndexChange.mock.calls).toEqual([[null], [null]]);
 });
 
+/** The strip, whose ease ends a move. */
+const strip = () =>
+  document.querySelector<HTMLElement>('[data-slot=photo-viewer-strip]')!;
+
 /** The viewer on an app that takes each move. */
 function Gallery() {
   const [index, setIndex] = useState<number | null>(0);
@@ -140,6 +144,7 @@ it('asks for the next photo and follows the app’s answer', async () => {
   await waitFor(() =>
     expect(screen.getByTestId('index').textContent).toBe('1'),
   );
+  fireEvent.transitionEnd(strip());
   screen.getByRole('img', { name: 'The market square' });
   screen.getByText('2 of 3');
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -224,47 +229,57 @@ it('shows nothing while closed', () => {
 it('moves at the end of the strip’s ease, not at a photo’s', () => {
   render(<Gallery />);
   fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
-  const strip = document.querySelector('[data-slot=photo-viewer-strip]')!;
+  expect(screen.getByTestId('index').textContent).toBe('1');
   fireEvent.transitionEnd(
     document.querySelector('[data-slot=photo-viewer-photo]')!,
   );
   screen.getByText('1 of 3');
-  fireEvent.transitionEnd(strip);
+  fireEvent.transitionEnd(strip());
   screen.getByText('2 of 3');
-  expect(screen.getByTestId('index').textContent).toBe('1');
 });
 
-it('stays on its photo, the strip at rest, when React hides it during a move', () => {
-  const requests: (number | null)[] = [];
+it('waits for the app, and stays where it declines', () => {
+  const onIndexChange = vi.fn();
+  render(
+    <PhotoViewer photos={photos} index={0} onIndexChange={onIndexChange} />,
+  );
+  fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
+  expect(onIndexChange.mock.calls).toEqual([[1]]);
+  expect(strip().style.transform).toBe('translateX(0px)');
+  screen.getByText('1 of 3');
+});
+
+it('shows the app’s photo, the strip at rest, when React hides it during a move', () => {
   const viewer = (mode: 'visible' | 'hidden') => (
     <Activity mode={mode}>
-      <PhotoViewer
-        photos={photos}
-        index={0}
-        onIndexChange={(at) => requests.push(at)}
-      />
+      <Gallery />
     </Activity>
   );
   const { rerender } = render(viewer('visible'));
   fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
-  const strip = () =>
-    document.querySelector<HTMLElement>('[data-slot=photo-viewer-strip]')!;
   expect(strip().style.transform).not.toBe('translateX(0px)');
   rerender(viewer('hidden'));
   rerender(viewer('visible'));
   expect(strip().style.transform).toBe('translateX(0px)');
-  screen.getByText('1 of 3');
-  expect(requests).toEqual([]);
+  screen.getByText('2 of 3');
+  expect(screen.getByTestId('index').textContent).toBe('1');
 });
 
-it('keeps the focus in the viewer when a quick second press ends at the last photo', () => {
+it('keeps the focus in the viewer when a move disables the focused button', () => {
   render(<Gallery />);
   const next = screen.getByRole('button', { name: 'Next photo' });
   next.focus();
-  // The second press comes while the strip still eases to the second photo.
+  // A press, then a key while the strip still eases to the second photo.
   fireEvent.click(next);
-  fireEvent.click(next);
-  expect(document.activeElement).toBe(screen.getByRole('img'));
+  fireEvent.keyDown(next, { key: 'ArrowRight' });
+  fireEvent.transitionEnd(strip());
+  expect(next.hasAttribute('disabled')).toBe(true);
+  const photo = screen.getByRole('img', { name: 'An old stone bridge' });
+  expect(document.activeElement).toBe(photo);
+  // The keys still reach the viewer.
+  fireEvent.keyDown(photo, { key: 'ArrowLeft' });
+  fireEvent.transitionEnd(strip());
+  screen.getByText('2 of 3');
 });
 
 it('holds a pinch back over its toolbar and leaves the app’s controls the wheel', () => {

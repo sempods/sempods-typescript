@@ -54,11 +54,12 @@ export interface PhotoViewerProps {
   /** The shown photo's position in `photos`; `null` closes the viewer. */
   readonly index: number | null;
   /**
-   * Asks to show another photo, or with `null` to close. The viewer moves at
-   * once and follows `index` and `photos` when they change; keep the value
-   * on the history entry (`nav.state`), so Back closes the viewer. It counts
-   * on the app to take each move: one the app does not take, such as one a
-   * leave policy refuses, leaves the viewer on the photo it moved to.
+   * Asks to show another photo, or with `null` to close. The viewer shows
+   * the photo at `index` and follows `index` and `photos` when they change:
+   * the app takes a move by setting `index` and declines it by leaving it,
+   * and a swipe that the app has not answered in half a second springs
+   * back. Keep the value on the history entry (`nav.state`), so Back closes
+   * the viewer.
    */
   readonly onIndexChange: (index: number | null) => void;
   /** Controls in the toolbar before Close, such as the app's own actions. */
@@ -212,6 +213,22 @@ function Viewer({
   const snapshot = useSyncExternalStore(state.subscribe, state.getSnapshot);
   useEffect(() => () => state.dispose(), [state]);
 
+  // A control that a render disables while it has the focus hands the focus
+  // to the photo, so the keys still reach the viewer: whatever disabled it,
+  // a press, a key, a swipe or the app. A browser may have moved the focus
+  // to the page already.
+  const focusedRef = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const focused = root?.ownerDocument.activeElement;
+    const control =
+      !focused || focused === root?.ownerDocument.body
+        ? focusedRef.current
+        : focused;
+    if (control?.matches(':disabled') && root?.contains(control))
+      stageRef.current?.focus({ preventScroll: true });
+  });
+
   const stagePoint = (event: { clientX: number; clientY: number }) =>
     pointIn(stageRef.current!, event);
 
@@ -329,7 +346,14 @@ function Viewer({
     return photo ? [{ place, photo }] : [];
   });
   return (
-    <div ref={rootRef} className="absolute inset-0" onKeyDown={onKeyDown}>
+    <div
+      ref={rootRef}
+      className="absolute inset-0"
+      onKeyDown={onKeyDown}
+      onFocus={(event) => {
+        focusedRef.current = event.target;
+      }}
+    >
       {/* The photo comes first, for the focus and for aria-modal. Its area
           keeps clear of the safe-area insets. */}
       <div
@@ -450,7 +474,6 @@ function Viewer({
       )}
       <ViewerControls
         state={state}
-        stageRef={stageRef}
         actionsRef={actionsRef}
         index={snapshot.index}
         count={photos.length}
@@ -469,7 +492,6 @@ function Viewer({
  */
 const ViewerControls = memo(function ViewerControls({
   state,
-  stageRef,
   actionsRef,
   index,
   count,
@@ -479,7 +501,6 @@ const ViewerControls = memo(function ViewerControls({
   requestClose,
 }: {
   readonly state: PhotoViewerState;
-  readonly stageRef: RefObject<HTMLDivElement | null>;
   readonly actionsRef: RefObject<HTMLDivElement | null>;
   readonly index: number;
   readonly count: number;
@@ -490,13 +511,6 @@ const ViewerControls = memo(function ViewerControls({
 }) {
   const t = useAdapterTexts();
   const { messages } = useSdkLocale();
-  // A control that its own press disables hands the focus to the photo,
-  // before the render that disables it, so the focus stays in the viewer.
-  // It asks the state after the move: a move first ends the strip's ease.
-  const press = (action: () => void, disablesItself: () => boolean) => () => {
-    action();
-    if (disablesItself()) stageRef.current?.focus({ preventScroll: true });
-  };
   return (
     <>
       <div
@@ -520,30 +534,21 @@ const ViewerControls = memo(function ViewerControls({
           <ViewerButton
             aria-label={t.zoomOut}
             isDisabled={!zoomed}
-            onPress={press(
-              () => state.step(-1),
-              () => !state.zoom().zoomed,
-            )}
+            onPress={() => state.step(-1)}
           >
             <ZoomOutIcon />
           </ViewerButton>
           <ViewerButton
             aria-label={t.zoomIn}
             isDisabled={!canZoomIn}
-            onPress={press(
-              () => state.step(1),
-              () => state.zoom().atMax,
-            )}
+            onPress={() => state.step(1)}
           >
             <ZoomInIcon />
           </ViewerButton>
           <ViewerButton
             aria-label={t.zoomFit}
             isDisabled={!zoomed}
-            onPress={press(
-              () => state.fit(),
-              () => true,
-            )}
+            onPress={() => state.fit()}
           >
             <ScanIcon />
           </ViewerButton>
@@ -569,10 +574,7 @@ const ViewerControls = memo(function ViewerControls({
             className="absolute top-[calc(50%-1.375rem)] left-[max(0.5rem,env(safe-area-inset-left))] bg-black/50"
             aria-label={t.previousPhoto}
             isDisabled={index === 0}
-            onPress={press(
-              () => state.go(-1),
-              () => state.target() === 0,
-            )}
+            onPress={() => state.go(-1)}
           >
             <ChevronLeftIcon />
           </ViewerButton>
@@ -580,10 +582,7 @@ const ViewerControls = memo(function ViewerControls({
             className="absolute top-[calc(50%-1.375rem)] right-[max(0.5rem,env(safe-area-inset-right))] bg-black/50"
             aria-label={t.nextPhoto}
             isDisabled={index === count - 1}
-            onPress={press(
-              () => state.go(1),
-              () => state.target() === count - 1,
-            )}
+            onPress={() => state.go(1)}
           >
             <ChevronRightIcon />
           </ViewerButton>

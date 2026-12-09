@@ -4,7 +4,6 @@
 import {
   fitView,
   isDoubleTap,
-  isMaxZoom,
   isZoomed,
   onPhoto,
   panBy,
@@ -28,7 +27,8 @@ const KEY_PAN = 80;
 export const STRIP_MS = 250;
 /**
  * When the strip's move counts at the latest: it counts at the end of its
- * ease, and this ends a move whose ease never ends, as in a hidden page.
+ * ease, and this ends a move whose ease never ends, as in a hidden page. A
+ * swipe the app has not answered by then springs back.
  */
 export const STRIP_LATEST_MS = 2 * STRIP_MS;
 /** A pointer that moves further than this is no tap. */
@@ -53,7 +53,7 @@ export interface ViewerHost {
   /** The address of the photo at a position, if there is one. */
   src(index: number): string | undefined;
   readonly count: number;
-  /** Asks the app to show another photo. */
+  /** Asks the app to show another photo; it does by changing its index. */
   request(index: number): void;
   requestClose(): void;
   reducedMotion(): boolean;
@@ -112,10 +112,11 @@ export class PhotoViewerState {
   #host: ViewerHost;
   #snapshot: ViewerSnapshot;
   readonly #listeners = new Set<() => void>();
-  /** Moves the viewer asked for that the app has not answered yet. */
-  #pending: number[] = [];
-  /** The app's `index` at the last `sync`. */
-  #appIndex: number;
+  /** The viewer's last request that the app has not answered yet. */
+  #asked: {
+    readonly timer: ReturnType<typeof setTimeout>;
+    readonly target: number;
+  } | null = null;
   /** The shown photo's address: its view and a gesture belong to it. */
   #shownSrc: string | undefined;
   /** The strip's ease to a neighbour: its position and its address. */
@@ -131,7 +132,6 @@ export class PhotoViewerState {
 
   constructor(index: number, host: ViewerHost) {
     this.#host = host;
-    this.#appIndex = index;
     this.#shownSrc = host.src(index);
     this.#snapshot = {
       index,
@@ -170,18 +170,17 @@ export class PhotoViewerState {
 
   /**
    * Brings the viewer in line with the app's photos (the host) and `index`,
-   * on every render. What is under way belongs to a photo by its address:
-   * the view and a gesture to the shown one, the strip's ease to the
-   * neighbour it moves to.
+   * on every render: the viewer shows the app's photo, or eases there. What
+   * is under way belongs to a photo by its address: the view and a gesture
+   * to the shown one, the strip's ease to the neighbour it moves to.
    */
   sync(index: number, host: ViewerHost) {
     this.#host = host;
     if (host.src(this.#snapshot.index) !== this.#shownSrc) {
       // The app's photos changed under the shown one: the viewer shows what
-      // the app's index names now. Its moves still unanswered named the old
-      // positions.
-      this.#pending = [];
-      this.#appIndex = index;
+      // the app's index names now. A request still unanswered named an old
+      // position.
+      this.#forget();
       return this.#show(index, host.src(index) === this.#shownSrc);
     }
     const settle = this.#settle;
@@ -190,22 +189,43 @@ export class PhotoViewerState {
       this.#cancelStrip();
       this.#springBack();
     }
-    if (index === this.#appIndex) return;
-    this.#appIndex = index;
-    // An answer to a move of the viewer's, or a move of the app's own.
-    const at = this.#pending.indexOf(index);
-    if (at >= 0) {
-      this.#pending.splice(0, at + 1);
-      return;
-    }
-    this.#pending = [];
-    if (index !== this.#snapshot.index) this.#show(index, false);
+    if (index !== this.target()) this.#move(index);
   }
 
   /**
-   * Shows the app's photo at `index`. A move of the viewer's still easing
-   * is neither shown nor asked for; the view and a gesture stay only with
-   * the same photo.
+   * The app's index names another photo: an answer to the viewer's request
+   * or a move of the app's own. The strip eases to a neighbour, back to the
+   * shown photo it had not left yet, and otherwise the photo shows at once.
+   */
+  #move(index: number) {
+    this.#forget();
+    if (this.#settle && index === this.#snapshot.index) {
+      this.#cancelStrip();
+      return this.#springBack();
+    }
+    this.finishStrip();
+    if (
+      Math.abs(index - this.#snapshot.index) === 1 &&
+      !this.#host.reducedMotion()
+    ) {
+      const direction = index - this.#snapshot.index;
+      this.#set({
+        offset: -direction * (this.#snapshot.stage.width + GAP),
+        ease: 'strip',
+      });
+      this.#settle = {
+        timer: setTimeout(() => this.finishStrip(), STRIP_LATEST_MS),
+        target: index,
+        src: this.#host.src(index),
+      };
+      return;
+    }
+    this.#show(index, false);
+  }
+
+  /**
+   * Shows the app's photo at `index` at once. The view and a gesture stay
+   * only with the same photo.
    */
   #show(index: number, same: boolean) {
     this.#cancelStrip();
@@ -233,31 +253,19 @@ export class PhotoViewerState {
     return placed(this.size(), stage, view);
   }
 
-  /** Whether the shown photo is larger than its fit, and at its largest. */
-  zoom(): { readonly zoomed: boolean; readonly atMax: boolean } {
-    const size = this.size();
-    const view = this.view();
-    const stage = this.#snapshot.stage;
-    return size && view
-      ? {
-          zoomed: isZoomed(view, size, stage),
-          atMax: isMaxZoom(view, size, stage),
-        }
-      : { zoomed: false, atMax: false };
-  }
-
   /** The photo the viewer shows once the strip's ease ends. */
   target(): number {
     return this.#settle?.target ?? this.#snapshot.index;
   }
 
   /**
-   * The viewer leaves the page, or React hides it: a move under way is
-   * dropped, so a viewer shown again stays on its photo with the strip at
+   * The viewer leaves the page, or React hides it: a move under way ends at
+   * the app's photo, so a viewer shown again shows it with the strip at
    * rest, and the fingers then down no longer count.
    */
   dispose() {
-    this.#cancelStrip();
+    this.finishStrip();
+    this.#forget();
     this.#pointers.clear();
     this.#gesture = null;
     this.#set({ offset: 0, ease: null });
@@ -311,13 +319,14 @@ export class PhotoViewerState {
   /** Ends a running ease of the strip: at its end, or at once. */
   finishStrip() {
     const settle = this.#cancelStrip();
-    if (settle) this.#arrive(settle.target);
+    if (settle)
+      this.#set({ index: settle.target, view: null, offset: 0, ease: null });
   }
 
-  #arrive(target: number) {
-    this.#set({ index: target, view: null, offset: 0, ease: null });
-    this.#pending.push(target);
-    this.#host.request(target);
+  /** Drops the last request: the app answered it, or it no longer counts. */
+  #forget() {
+    if (this.#asked) clearTimeout(this.#asked.timer);
+    this.#asked = null;
   }
 
   /** The strip eases back to the shown photo. */
@@ -325,21 +334,24 @@ export class PhotoViewerState {
     if (this.#snapshot.offset !== 0) this.#set({ offset: 0, ease: 'strip' });
   }
 
-  /** Shows the neighbour in `direction`, easing the strip there. */
+  /**
+   * Asks the app for the neighbour in `direction` of the photo the viewer
+   * shows, eases to, or asked for last. The viewer moves once the app's
+   * index does; a swipe's strip waits where the finger left it, and springs
+   * back if the app has not answered in time.
+   */
   go(direction: -1 | 1) {
-    this.finishStrip();
-    const target = this.#snapshot.index + direction;
+    const target = (this.#asked?.target ?? this.target()) + direction;
     if (target < 0 || target >= this.#host.count) return;
-    if (this.#host.reducedMotion()) return this.#arrive(target);
-    this.#set({
-      offset: -direction * (this.#snapshot.stage.width + GAP),
-      ease: 'strip',
-    });
-    this.#settle = {
-      timer: setTimeout(() => this.finishStrip(), STRIP_LATEST_MS),
+    this.#forget();
+    this.#asked = {
+      timer: setTimeout(() => {
+        this.#asked = null;
+        if (!this.#settle && !this.#gesture) this.#springBack();
+      }, STRIP_LATEST_MS),
       target,
-      src: this.#host.src(target),
     };
+    this.#host.request(target);
   }
 
   #zoomTo(view: PhotoView, ease: boolean) {

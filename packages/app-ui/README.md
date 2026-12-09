@@ -1030,18 +1030,19 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   height while they scroll, and is not announced: the app announces it
   itself when it must. Keep it text: the focus stays in the field, so offer
   an action such as signing in again outside it.
-- **`PhotoViewer`**: photos full screen, to zoom into and to move between,
-  such as an article's lead and inline photos. It is the kit's modal: the
-  page behind is inert, Escape closes it and the focus returns to the
-  control that opened it. `photos` lists `{ src, alt }` in reading order,
-  `index` is the shown photo or `null` while closed, and `onIndexChange`
-  asks for another photo or, with `null`, to close; the viewer moves at
-  once and follows `index` and `photos` when they change, so the app takes
-  each move it asks for. The viewer reads each photo's size once it has
-  loaded, so the app passes none; it loads the neighbours of the shown photo
-  in advance. The photo fits the screen and is
-  never enlarged beyond its own pixels; it zooms up to four screen pixels
-  per photo pixel, and a zoomed photo's edges stay at the screen's.
+- **`PhotoViewer`**: photos full screen, to zoom into and to move between, such
+  as an article's lead and inline photos. It is the kit's modal: the page behind
+  is inert, Escape closes it and the focus returns to the control that opened
+  it. `photos` lists `{ src, alt }` in reading order, `index` is the shown photo
+  or `null` while closed, and `onIndexChange` asks for another photo or, with
+  `null`, to close. The viewer shows the photo at `index` and follows `index`
+  and `photos` when they change: the app takes a move by setting `index` and
+  declines it by leaving it, and a swipe that the app has not answered in half a
+  second springs back. The viewer reads each photo's size once it has loaded, so
+  the app passes none; it loads the neighbours of the shown photo in advance.
+  The photo fits the screen and is never enlarged beyond its own pixels; it
+  zooms up to four screen pixels per photo pixel, and a zoomed photo's edges
+  stay at the screen's.
 
   - Touch: two fingers pinch and pan, one finger pans a zoomed photo, a
     double-tap toggles zoom at that point, and a swipe moves to the
@@ -1053,8 +1054,9 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
     and `-` zoom, `0` shows the whole photo, and the arrow keys pan a zoomed
     photo and otherwise move between photos. The toolbar's 44px buttons
     zoom out, zoom in, show the whole photo and close, with the app's
-    `actions` before Close; Previous and Next sit at the sides. A button
-    that its own press disables passes the focus to the photo.
+    `actions` before Close, which keeps its place while the others wrap on
+    a narrow screen; Previous and Next sit at the sides. A button that a
+    press, a key or a swipe disables passes the focus to the photo.
 
   A counter ("2 of 5") announces the move to another photo. The texts follow
   the SDK provider's language; `aria-label` renames the dialog, "Photo" by
@@ -2982,14 +2984,12 @@ evidence from a real Pod, an installed PWA, iOS or a human test.
   and adds no insets. Its behaviour with an open keyboard is checked by
   shrinking the viewport, as `interactive-widget=resizes-content` does; a real
   Android keyboard in landscape is not checked (#314).
-- `PhotoViewer`'s gestures are checked with synthetic Pointer Events in
-  every engine and with one pinch that Chromium synthesizes, not on an
-  iPhone, an Android phone or a trackpad. Photos run left to right, also in
-  a right-to-left app: a swipe to the left and the right arrow key move to
-  the next photo. A move the app does not take, such as one a leave policy
-  refuses, leaves the viewer on the photo it moved to. A picture that the
-  browser reports without a size (a `naturalWidth` or `naturalHeight` of 0)
-  shows as one that could not be loaded.
+- `PhotoViewer`'s gestures are checked with synthetic Pointer Events in every
+  engine and with one pinch that Chromium synthesizes, not on an iPhone, an
+  Android phone or a trackpad. Photos run left to right, also in a right-to-left
+  app: a swipe to the left and the right arrow key move to the next photo. A
+  picture that the browser reports without a size (a `naturalWidth` or
+  `naturalHeight` of 0) shows as one that could not be loaded.
 - The UI layer adds about 97 KB of gzipped JavaScript to an app (measured in
   the spike with the same components).
 

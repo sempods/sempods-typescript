@@ -13238,7 +13238,8 @@ async function markdown({ browser, origin, engine }) {
  * the keyboard, Enter on a photo opens the viewer and Escape returns the
  * focus to the same photo, the lead's and an inline one's. The viewer is a
  * named modal dialog with `aria-modal`, the page behind it inert and not
- * scrolling, and Tab stays in it. The keys, the buttons, the mouse and touch
+ * scrolling, and Tab stays in it. A button that a key disables hands the
+ * focus to the photo. The keys, the buttons, the mouse and touch
  * zoom around the right point and pan; the arrow keys at fit and swipes move
  * between photos in the viewer's one history entry, and a zoomed photo pans
  * to its edge before the move goes on to the next photo. Zoom and the strip
@@ -13563,6 +13564,42 @@ async function photoViewer({ browser, origin, engine }) {
           fitted,
           handed,
           handedBack,
+        };
+      }),
+    );
+
+    // A key that disables the focused button: the focus goes to the photo,
+    // and the next key still reaches the viewer.
+    results.push(
+      await attemptOn(errors, 'photo-keys-disable-focused', async () => {
+        await open();
+        await control('Next photo').focus();
+        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+        const last = await counted('4 of 4');
+        const toPhoto = await focusUntil(page, /^div/);
+        await page.keyboard.press('ArrowLeft');
+        const back = await counted('3 of 4');
+        await control('Zoom in').focus();
+        // The bridge, 600 × 400, fits at 1; two steps reach 4.
+        for (let i = 0; i < 2; i++) await page.keyboard.press('=');
+        const atMax = await view();
+        const zoomToPhoto = await focusUntil(page, /^div/);
+        await page.keyboard.press('-');
+        const out = await view();
+        const shut = await escape();
+        return {
+          pass:
+            last &&
+            toPhoto === 'div"A photo that is missing"@dialog' &&
+            back &&
+            atMax.scale === 4 &&
+            zoomToPhoto === 'div"An old stone bridge"@dialog' &&
+            out.scale === 2 &&
+            shut,
+          toPhoto,
+          atMax,
+          zoomToPhoto,
+          out,
         };
       }),
     );

@@ -213,8 +213,16 @@ describe('touch', () => {
 
 describe('swipes', () => {
   it('move to the next photo past a fifth of the width', () => {
-    const { state, requests } = viewer();
+    const { state, requests, app } = viewer();
     drag(state, { x: 900, y: 300 }, { x: 600, y: 320 }, { ms: 50 });
+    // The strip waits where the finger left it until the app answers.
+    expect(requests).toEqual([1]);
+    expect(state.getSnapshot()).toMatchObject({
+      index: 0,
+      offset: -300,
+      ease: null,
+    });
+    app(1);
     expect(state.getSnapshot()).toMatchObject({
       index: 0,
       offset: -(1200 + GAP),
@@ -234,11 +242,25 @@ describe('swipes', () => {
     expect(requests).toEqual([1]);
   });
 
+  it('spring back when the app does not answer in time', () => {
+    const { state, requests, app } = viewer();
+    drag(state, { x: 900, y: 300 }, { x: 600, y: 320 }, { ms: 50 });
+    expect(requests).toEqual([1]);
+    app(0);
+    vi.advanceTimersByTime(STRIP_LATEST_MS);
+    expect(state.getSnapshot()).toMatchObject({
+      index: 0,
+      offset: 0,
+      ease: 'strip',
+    });
+  });
+
   it('move with a flick, and at once under reduced motion', () => {
-    const { state, requests } = viewer({ index: 1, reduced: true });
+    const { state, requests, app } = viewer({ index: 1, reduced: true });
     drag(state, { x: 300, y: 300 }, { x: 340, y: 300 }, { steps: 4, ms: 10 });
-    expect(state.getSnapshot()).toMatchObject({ index: 0, offset: 0 });
     expect(requests).toEqual([0]);
+    app(0);
+    expect(state.getSnapshot()).toMatchObject({ index: 0, offset: 0 });
   });
 
   it('spring back when short, and stop at the first photo', () => {
@@ -267,12 +289,11 @@ describe('swipes', () => {
   });
 
   it('finish at once when a new touch begins', () => {
-    const { state, requests } = viewer();
-    state.go(1);
+    const { state, app } = viewer();
+    app(1);
     expect(state.getSnapshot().index).toBe(0);
     state.pointerDown(1, { x: 10, y: 10 }, at());
     expect(state.getSnapshot()).toMatchObject({ index: 1, offset: 0 });
-    expect(requests).toEqual([1]);
   });
 });
 
@@ -300,8 +321,9 @@ describe('keys', () => {
   });
 
   it('move between photos at fit', () => {
-    const { state, requests } = viewer({ index: 1, reduced: true });
+    const { state, requests, app } = viewer({ index: 1, reduced: true });
     expect(state.key('ArrowLeft')).toBe(true);
+    app(0);
     expect(state.key('ArrowLeft')).toBe(true);
     expect(state.getSnapshot().index).toBe(0);
     expect(state.key('ArrowUp')).toBe(false);
@@ -311,17 +333,32 @@ describe('keys', () => {
 });
 
 describe('the app’s index', () => {
-  it('answers the viewer’s own moves without a jump back', () => {
+  it('moves only when the app answers, asking on from its last request', () => {
     const { state, requests, app } = viewer({ reduced: true });
     state.go(1);
     state.go(1);
     expect(requests).toEqual([1, 2]);
-    // The answer to the first move, rendered twice.
+    expect(state.getSnapshot().index).toBe(0);
+    // The answer to the first request, rendered twice.
     app(1);
     app(1);
-    expect(state.getSnapshot().index).toBe(2);
+    expect(state.getSnapshot().index).toBe(1);
     app(2);
     expect(state.getSnapshot().index).toBe(2);
+  });
+
+  it('stays with the app when it declines a move or skips one', () => {
+    const { state, requests, app } = viewer({ reduced: true });
+    state.go(1);
+    state.go(-1);
+    expect(requests).toEqual([1, 0]);
+    // A transition commits only the app's last index, the one it had.
+    app(0);
+    vi.advanceTimersByTime(STRIP_LATEST_MS);
+    expect(state.getSnapshot().index).toBe(0);
+    // A later move of the app's own shows, not taken for an old answer.
+    app(1);
+    expect(state.getSnapshot().index).toBe(1);
   });
 
   it('moves the viewer when the app changes it', () => {
@@ -331,33 +368,45 @@ describe('the app’s index', () => {
     expect(state.getSnapshot()).toMatchObject({ index: 2, view: null });
   });
 
-  it('drops a move of the viewer’s still easing when the app moves', () => {
-    const { state, requests, app } = viewer();
-    state.go(1);
+  it('goes on from a move still easing when the app moves again', () => {
+    const { state, app } = viewer();
+    app(1);
     app(2);
     expect(state.getSnapshot()).toMatchObject({
-      index: 2,
-      offset: 0,
-      ease: null,
+      index: 1,
+      offset: -(1200 + GAP),
+      ease: 'strip',
     });
     vi.advanceTimersByTime(STRIP_LATEST_MS);
     expect(state.getSnapshot().index).toBe(2);
-    expect(requests).toEqual([]);
+  });
+
+  it('eases back when the app returns before the strip arrives', () => {
+    const { state, app } = viewer();
+    app(1);
+    app(0);
+    expect(state.getSnapshot()).toMatchObject({
+      index: 0,
+      offset: 0,
+      ease: 'strip',
+    });
+    vi.advanceTimersByTime(STRIP_LATEST_MS);
+    expect(state.getSnapshot().index).toBe(0);
   });
 });
 
 it('zooms the photo the strip arrives at by its own size', () => {
   // The next photo, 100 × 100, fits at 1: 100 × 100 at (550, 250).
   const small = { width: 100, height: 100 };
-  const { state } = viewer({ sizes: [big, small, big] });
-  state.go(1);
+  const { state, app } = viewer({ sizes: [big, small, big] });
+  app(1);
   state.wheel(-100, 0, false, { x: 600, y: 300 });
   expect(state.getSnapshot().index).toBe(1);
   const view = state.view()!;
   expect(view.scale).toBeCloseTo(Math.exp(0.2));
   expect((600 - view.x) / view.scale).toBeCloseTo(50);
   expect((300 - view.y) / view.scale).toBeCloseTo(50);
-  state.go(-1);
+  app(0);
   state.key('+');
   expect(state.getSnapshot().index).toBe(0);
   expect(state.view()!.scale).toBe(0.75);
@@ -372,27 +421,35 @@ describe('the app’s photos changing', () => {
     ['one put before it', ['new', ...three], 2],
     ['the shown one gone', ['photo-0', 'photo-2'], 1],
   ] as const;
-  // What is under way, and for each change what the viewer shows then, by
-  // address; `*` keeps the zoom.
-  const cases: [string, (state: PhotoViewerState) => void, string[]][] = [
-    ['nothing', () => {}, ['photo-1', 'photo-1', 'new', 'photo-1', 'photo-2']],
+  // What is under way, the app's index after each change where it is not
+  // the middle photo's, and what the viewer shows then, by address; `*`
+  // keeps the zoom.
+  type Start = (state: PhotoViewerState, app: (index: number) => void) => void;
+  const cases: [string, Start, readonly number[] | null, string[]][] = [
+    [
+      'nothing',
+      () => {},
+      null,
+      ['photo-1', 'photo-1', 'new', 'photo-1', 'photo-2'],
+    ],
     [
       'a zoom',
       (state) => state.key('+'),
+      null,
       ['photo-1*', 'photo-1*', 'new', 'photo-1*', 'photo-2'],
     ],
     [
+      // The app moved on to the third photo, and keeps it where it stays.
       'the strip’s ease to the next photo',
-      (state) => state.go(1),
-      ['photo-2', 'photo-1', 'new', 'photo-1', 'photo-2'],
+      (_, app) => app(2),
+      [2, 1, 2, 3, 1],
+      ['photo-2', 'photo-1', 'photo-2', 'photo-2', 'photo-2'],
     ],
     [
-      'a move the app has not answered',
-      (state) => {
-        state.go(1);
-        state.finishStrip();
-      },
-      ['photo-2', 'photo-1', 'photo-2', 'photo-1', 'photo-2'],
+      'a request the app has not answered',
+      (state) => state.go(1),
+      null,
+      ['photo-1', 'photo-1', 'new', 'photo-1', 'photo-2'],
     ],
     [
       'a pinch',
@@ -401,16 +458,18 @@ describe('the app’s photos changing', () => {
         state.pointerDown(2, { x: 700, y: 300 }, at());
         state.pointerMove(2, { x: 800, y: 300 }, at());
       },
+      null,
       ['photo-1*', 'photo-1*', 'new', 'photo-1*', 'photo-2'],
     ],
   ];
-  for (const [label, start, shows] of cases)
+  for (const [label, start, indexes, shows] of cases)
     it(`keeps ${label} with its photo`, () => {
-      changes.forEach(([change, srcs, index], column) => {
+      changes.forEach(([change, srcs, middle], column) => {
         const cell = `${label}, ${change}`;
+        const index = indexes?.[column] ?? middle;
         const { state, requests, app } = viewer({ index: 1 });
         state.loaded('new', big);
-        start(state);
+        start(state, (at) => app(at));
         const asked = requests.length;
         app(index, srcs);
         vi.advanceTimersByTime(STRIP_LATEST_MS);
@@ -421,16 +480,9 @@ describe('the app’s photos changing', () => {
           shows[column],
         );
         expect(shown.offset, cell).toBe(0);
-        // The viewer shows the app's photo or one it asked for, and asks
-        // for no other.
-        expect(
-          shown.index === index || requests.includes(shown.index),
-          cell,
-        ).toBe(true);
-        expect(
-          requests.slice(asked).every((at) => at === shown.index),
-          cell,
-        ).toBe(true);
+        // The viewer shows the app's photo, and asks for no other.
+        expect(shown.index, cell).toBe(index);
+        expect(requests.slice(asked), cell).toEqual([]);
       });
     });
 
@@ -448,11 +500,10 @@ describe('the app’s photos changing', () => {
 });
 
 it('ends a move under way when the stage changes size', () => {
-  const { state, requests } = viewer();
-  state.go(1);
+  const { state, app } = viewer();
+  app(1);
   state.resize({ width: 600, height: 600 });
   expect(state.getSnapshot()).toMatchObject({ index: 1, offset: 0 });
-  expect(requests).toEqual([1]);
 });
 
 it('keeps a zoomed photo at the centre when the stage changes size', () => {

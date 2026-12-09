@@ -446,8 +446,8 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     on the photo, and Escape returns it to the same photo; the dialog is
     named and modal (`aria-modal`), the page behind it inert and not
     scrolling, and Tab stays inside. `+`, `0` and the arrows zoom and pan
-    by fixed steps, the buttons zoom and fit, and one that disables
-    itself passes the focus to the photo; the wheel zooms around the
+    by fixed steps, the buttons zoom and fit, and a button that its press
+    or a key disables passes the focus to the photo; the wheel zooms around the
     pointer, a click toggles zoom at that point, a drag pans and a click
     beside the photo closes; synthetic touch pinches around the fingers'
     middle, double-taps, swipes to the next photo and back, and pans a
