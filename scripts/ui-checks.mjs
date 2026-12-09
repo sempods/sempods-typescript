@@ -4794,12 +4794,20 @@ async function review({ browser, origin, engine }) {
       await title.inputValue(),
       await description.inputValue(),
     ];
-    const write = page.waitForRequest(
-      (r) => r.method() === 'PATCH' && r.url().includes('/_system/resources/'),
-    );
-    await page.keyboard.press('Enter');
-    const ifMatch = (await write).headers()['if-match'];
-    await hidden(section);
+    // Continue already hid the review. The store holds the write once the
+    // Pod has answered it. The save ends, and the dialog closes, once the
+    // editor has also read the saved version back (writes claim no
+    // version); only then is nothing left for the next check's navigation
+    // to cancel, which WebKit reports as a page error (#487).
+    const [answer] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.request().method() === 'PATCH' && r.url() === resource,
+      ),
+      page.keyboard.press('Enter'),
+    ]);
+    const ifMatch = answer.request().headers()['if-match'];
+    const status = answer.status();
+    const closed = await hidden(dialog);
     const body = (await storedTasks(origin)).find(
       (t) => t.context === work && t.body['@id'] === iri,
     )?.body;
@@ -4816,6 +4824,8 @@ async function review({ browser, origin, engine }) {
         continued[0] === MINE &&
         continued[1] === NOTE &&
         ifMatch === compared &&
+        status === 204 &&
+        closed &&
         value('name') === MINE &&
         value('description') === NOTE,
       order,
@@ -4824,6 +4834,8 @@ async function review({ browser, origin, engine }) {
       continued,
       ifMatch,
       compared,
+      status,
+      closed,
       stored: { name: value('name'), description: value('description') },
     };
   };
