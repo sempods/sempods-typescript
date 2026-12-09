@@ -4852,11 +4852,9 @@ async function search({ browser, origin }) {
             ?.textContent
         : null;
     });
-    // React Aria says the active option itself on Apple devices.
-    const apple = await on.evaluate(() =>
-      /^(Mac|iPhone|iPad)/.test(window.navigator.platform),
-    );
-    return { active, apple, ...(await heard(on)) };
+    // React Aria leaves the active option to the screen reader, also on Apple
+    // devices: since react-aria 3.54 it says only a section change.
+    return { active, ...(await heard(on)) };
   };
   const checks = {
     // Typing opens the suggestions; arrows move, Enter chooses one and the
@@ -5012,19 +5010,12 @@ async function search({ browser, origin }) {
         [{ items: [alice, bob] }, '2 Vorschläge.'],
       ]);
       await de.context.close();
-      const expected = (texts, heard) =>
-        [...texts, ...(heard.apple ? ['Alice'] : [])].join('|');
       return {
         pass:
           en.active === 'Alice' &&
-          en.said.join('|') ===
-            expected(
-              english.map(([, text]) => text),
-              en,
-            ) &&
+          en.said.join('|') === english.map(([, text]) => text).join('|') &&
           german.active === 'Alice' &&
-          german.said.join('|') ===
-            expected(['Suche läuft …', '2 Vorschläge.'], german) &&
+          german.said.join('|') === 'Suche läuft …|2 Vorschläge.' &&
           de.errors.length === 0,
         en,
         german,
@@ -5251,10 +5242,7 @@ async function search({ browser, origin }) {
         [{ items: pictured }, '3 suggestions.'],
       ];
       const said = await searchHeard(page, 'en', steps);
-      const expected = [
-        ...steps.map(([, text]) => text),
-        ...(said.apple ? ['Alice'] : []),
-      ];
+      const expected = steps.map(([, text]) => text);
       return {
         pass:
           media === 3 &&

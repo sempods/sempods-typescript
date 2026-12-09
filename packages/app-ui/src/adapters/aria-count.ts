@@ -14,9 +14,8 @@
  * leave out one message that is exactly that count as React Aria says it in
  * its locale (aria-count-text.ts). Such a message is expected only in that
  * commit's task, or, when React Aria creates its region with it, as its
- * delayed first message. Other messages, such as VoiceOver's active option
- * or another component's announcement, also one with the same number, are
- * kept.
+ * delayed first message. Other messages, such as another component's
+ * announcement, also one with the same number, are kept.
  *
  * The delayed first message comes from a 100ms timer React Aria sets as it
  * creates its region, in an effect after the field's: on a slow device the

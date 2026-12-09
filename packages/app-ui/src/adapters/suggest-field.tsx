@@ -322,8 +322,9 @@ function FollowSuggest({ suggest }: { readonly suggest: boolean }) {
  * commit in which the list opens or the number of options changes while it
  * is open, it tells aria-count.ts the count React Aria announces in that
  * commit's effects, which run after this one's. The field's status says how
- * many there are; the active option's text, which React Aria announces for
- * VoiceOver, and other components' announcements still reach the announcer.
+ * many there are; other components' announcements still reach the
+ * announcer. Screen readers read the active option from
+ * aria-activedescendant, VoiceOver too since react-aria 3.54.
  */
 function QuietCount() {
   const state = useContext(ComboBoxStateContext);
