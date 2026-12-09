@@ -1000,9 +1000,9 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   in part or completely, in the SDK provider's language, and each change
   once. It is the only voice for them: React Aria's own option count for
   the field ("0 options available." while the first results load) stays
-  out of React Aria's announcer, while the active suggestion, which React
-  Aria says for VoiceOver, and other components' announcements still
-  reach it. It is 44px high,
+  out of React Aria's announcer, while other components' announcements
+  still reach it; screen readers read the active suggestion themselves.
+  It is 44px high,
   as are the suggestions, and draws one focus cue, the outline around the
   whole field. `labelHidden` names it for assistive technology only, for a
   bar whose placeholder and place say what it is. `suggest={false}` is for

@@ -199,8 +199,9 @@ it('speaks only in the provider language under a German browser locale (#326)', 
   expect(heard()).toEqual(['Suche läuft …', '2 Vorschläge.']);
 });
 
-it('leaves the active suggestion to React Aria for VoiceOver (#326)', async () => {
-  // React Aria announces the active option itself on Apple devices.
+it('leaves the active suggestion to the screen reader on Apple devices (#326)', async () => {
+  // Since react-aria 3.54 VoiceOver reads the active option from
+  // aria-activedescendant; React Aria announces only a section change.
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
   const flat: Suggestion = { id: 'https://pod.example/flat3', label: 'Flat 3' };
   render(<Field items={[alice, flat]} />);
@@ -209,8 +210,8 @@ it('leaves the active suggestion to React Aria for VoiceOver (#326)', async () =
   await key('ArrowDown');
   await key('ArrowDown');
   expect(active()).toBe('Flat 3');
-  // Its count on opening ("2 options available.") stays out.
-  expect(heard()).toEqual(['2 suggestions.', 'Alice', 'Flat 3']);
+  // Neither its count on opening ("2 options available.") nor an option.
+  expect(heard()).toEqual(['2 suggestions.']);
 });
 
 it.each([
