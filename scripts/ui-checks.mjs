@@ -8425,12 +8425,83 @@ async function menuDialog({ browser, origin, engine }) {
 }
 
 /**
+ * Gives headless WebKit an iPhone's five touch points; it reports none. Only
+ * with touch points does React Aria defer a popover's reveal. On a Mac host
+ * React Aria also takes the page for an iPad.
+ */
+const iPhoneTouchPoints = (context) =>
+  context.addInitScript(() =>
+    Object.defineProperty(window.Navigator.prototype, 'maxTouchPoints', {
+      get: () => 5,
+      configurable: true,
+    }),
+  );
+
+/**
+ * Records in `document.body.dataset.raced` whether Escape came while the
+ * popover with this `data-slot` was still hidden: until React Aria reveals
+ * it, an inline opacity of 0 hides it. A popover that already leaves does
+ * not count.
+ */
+const recordRace = (page, slot) =>
+  page.evaluate(
+    (slot) =>
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key !== 'Escape') return;
+          const el = document.querySelector(
+            `[data-slot=${slot}]:not([data-exiting])`,
+          );
+          document.body.dataset.raced = String(el?.style.opacity === '0');
+        },
+        true,
+      ),
+    slot,
+  );
+
+/**
+ * Presses Escape from the page one frame after a new popover with this
+ * `data-slot` is placed, a frame before React Aria reveals it on a device
+ * with touch points. On loaded runners a key from Playwright missed those
+ * two frames five times in a row (#452, #494). A popover already in the
+ * page, such as one still leaving, does not count.
+ */
+const escapeInFrame = (page, slot) =>
+  page.evaluate((slot) => {
+    const selector = `[data-slot=${slot}]`;
+    const earlier = new Set(document.querySelectorAll(selector));
+    const press = () =>
+      requestAnimationFrame(() => {
+        const target = document.activeElement ?? document.body;
+        for (const type of ['keydown', 'keyup'])
+          target.dispatchEvent(
+            new window.KeyboardEvent(type, {
+              key: 'Escape',
+              code: 'Escape',
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+      });
+    const observer = new MutationObserver(() => {
+      const placed = [...document.querySelectorAll(selector)].some(
+        (el) => !earlier.has(el),
+      );
+      if (!placed) return;
+      observer.disconnect();
+      press();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }, slot);
+
+/**
  * On a touch screen (#426), a menu tapped open again after its dialog was
  * dismissed, or tapped open on its own, and closed with Escape at once: the
  * popover leaves and the focus returns to the menu's button, in both colour
- * schemes. In Chromium Escape must come before React Aria reveals the
- * popover; there the old popover stayed with `data-exiting` and kept the
- * focus.
+ * schemes. In Chromium and WebKit Escape must come before React Aria
+ * reveals the popover; there the old popover stayed with `data-exiting` and
+ * kept the focus.
  */
 async function menuDialogTouch({ browser, origin, engine }) {
   const { context, page, errors } = await newPage(browser, {
@@ -8438,32 +8509,21 @@ async function menuDialogTouch({ browser, origin, engine }) {
     hasTouch: true,
     isMobile: engine !== 'firefox',
   });
+  if (engine === 'webkit') await iPhoneTouchPoints(context);
   const menu = page.getByRole('button', { name: 'Menu', exact: true });
-  const popover = page.locator('[data-slot=dropdown-menu-content]');
-  // Chromium reports touch points, so React Aria shows the popover two frames
-  // after placing it and hides it until then with an inline opacity of 0.
-  // WebKit reports none and shows it at once; there the case is an ordinary
-  // Escape.
-  const mustRace = engine === 'chromium';
+  const slot = 'dropdown-menu-content';
+  const popover = page.locator(`[data-slot=${slot}]`);
+  // With touch points React Aria shows the popover two frames after placing
+  // it and hides it until then with an inline opacity of 0. Firefox's touch
+  // points are not emulated; there the case is an ordinary Escape.
+  const mustRace = engine !== 'firefox';
   /** One run of the sequence; `raced` when Escape came before the reveal. */
   const run = async (scheme, how) => {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(origin + '/?screen=menu-confirm');
     await menu.waitFor();
     await settle(page);
-    await page.evaluate(() =>
-      window.addEventListener(
-        'keydown',
-        (event) => {
-          if (event.key !== 'Escape') return;
-          const el = document.querySelector(
-            '[data-slot=dropdown-menu-content]',
-          );
-          document.body.dataset.raced = String(el?.style.opacity === '0');
-        },
-        true,
-      ),
-    );
+    await recordRace(page, slot);
     if (how === 'after-dialog') {
       // Dismiss the dialog without waiting for the menu's exit.
       await menu.tap();
@@ -8473,9 +8533,9 @@ async function menuDialogTouch({ browser, origin, engine }) {
         .getByRole('button', { name: 'Cancel' })
         .tap();
     }
+    await escapeInFrame(page, slot);
     await menu.tap();
-    await page.getByRole('menuitem', { name: 'Rename list' }).waitFor();
-    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => 'raced' in document.body.dataset);
     const raced =
       (await page.evaluate(() => document.body.dataset.raced)) === 'true';
     const closed = await gone(popover, 3000);
@@ -8488,9 +8548,9 @@ async function menuDialogTouch({ browser, origin, engine }) {
       for (const how of ['after-dialog', 'plain']) {
         results.push(
           await attemptOn(errors, `menu-touch-${how}-${scheme}`, async () => {
-            // Under load Escape can miss the two frames; a run that passed
-            // without landing in them runs again, up to five times. A run
-            // that failed ends the check.
+            // Should a run still pass without landing before the reveal, it
+            // runs again, up to five times. A run that failed ends the
+            // check.
             const ok = (o) => o.closed && o.back === 'button "Menu"';
             let outcome;
             let runs = 0;
@@ -8535,46 +8595,10 @@ async function popoverTouch({ browser, origin, engine }) {
     hasTouch: true,
     isMobile: engine !== 'firefox',
   });
-  // Headless WebKit reports no touch points; an iPhone reports five. Only
-  // with touch points does React Aria defer a popover's reveal, by two
-  // frames, or for a text field until the on-screen keyboard opens; in
+  // For a text field React Aria waits until the on-screen keyboard opens; in
   // WebKit it shows the list as soon as the screen shrinks, while the list's
-  // own transitions still run. On a Mac host React Aria also takes the page
-  // for an iPad.
-  if (engine === 'webkit')
-    await context.addInitScript(() =>
-      Object.defineProperty(window.Navigator.prototype, 'maxTouchPoints', {
-        get: () => 5,
-        configurable: true,
-      }),
-    );
-  /**
-   * Presses Escape from the page one frame after the popover is placed, a
-   * frame before React Aria reveals it. On a loaded runner a key from
-   * Playwright missed those two frames five times in a row.
-   */
-  const escapeInFrame = (slot) =>
-    page.evaluate((slot) => {
-      const press = () =>
-        requestAnimationFrame(() => {
-          const target = document.activeElement ?? document.body;
-          for (const type of ['keydown', 'keyup'])
-            target.dispatchEvent(
-              new window.KeyboardEvent(type, {
-                key: 'Escape',
-                code: 'Escape',
-                bubbles: true,
-                cancelable: true,
-              }),
-            );
-        });
-      const observer = new MutationObserver(() => {
-        if (!document.querySelector(`[data-slot=${slot}]`)) return;
-        observer.disconnect();
-        press();
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-    }, slot);
+  // own transitions still run.
+  if (engine === 'webkit') await iPhoneTouchPoints(context);
   const kinds = {
     popover: {
       slot: 'popover-content',
@@ -8620,20 +8644,8 @@ async function popoverTouch({ browser, origin, engine }) {
     await page.goto(origin + '/?screen=popovers');
     await trigger.waitFor();
     await settle(page);
-    await page.evaluate(
-      (slot) =>
-        window.addEventListener(
-          'keydown',
-          (event) => {
-            if (event.key !== 'Escape') return;
-            const el = document.querySelector(`[data-slot=${slot}]`);
-            document.body.dataset.raced = String(el?.style.opacity === '0');
-          },
-          true,
-        ),
-      slot,
-    );
-    if (inFrame) await escapeInFrame(slot);
+    await recordRace(page, slot);
+    if (inFrame) await escapeInFrame(page, slot);
     await open(trigger);
     if (inFrame)
       await page.waitForFunction(() => 'raced' in document.body.dataset);

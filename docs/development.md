@@ -173,8 +173,11 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     dialog still play the menu's exit animation; on a touch screen (#426) the
     menu tapped open again after its dialog was dismissed, or tapped open on
     its own, and closed with Escape at once leaves and returns the focus to
-    its button; in Chromium Escape must come before React Aria reveals the
-    popover, with up to five runs to land there;
+    its button; WebKit reports an iPhone's five touch points, so React Aria
+    defers the reveal there too; in Chromium and WebKit Escape must come
+    before React Aria reveals the popover, with up to five runs to land
+    there; in every engine the page itself presses Escape one frame after
+    the popover is placed (#494);
   - the kit's other popovers on `?screen=popovers` on a touch screen (#452),
     in light and dark: a `DateChooser`, a `Select` and a `SuggestField`,
     each tapped open and closed with Escape at once, leave and keep the
