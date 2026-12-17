@@ -4447,6 +4447,95 @@ async function screenFooter({ browser, origin, engine }) {
         await page.unroute('**/_system/resources/**');
       }
     };
+  // A footer that wraps (#498): German labels on a 320px phone, the
+  // editor's Löschen, Abbrechen and Speichern in two rows, and the creation
+  // form with a picker beside its actions (added to the footer here, after
+  // it was measured). With the caret at the end of a long text, a keyboard
+  // leaves 410px; a new line typed there shows above the footer's top, not
+  // behind its second row: the frame reserves the footer's height.
+  const wrapped = {
+    editor: { dialog: 'Details', field: 'Beschreibung' },
+    creation: { dialog: 'Neue Aufgabe', field: 'Notizen' },
+  };
+  for (const form of Object.keys(forms))
+    checks[`screen-footer-${form}-wrapped-caret`] = async () => {
+      await cdp?.send('Emulation.setSafeAreaInsetsOverride', {
+        insets: { top: 0, bottom: 0, left: 0, right: 0 },
+      });
+      await page.setViewportSize({ width: 320, height: 810 });
+      await page.goto(origin + forms[form].address + '?lang=de');
+      const dialog = page.getByRole('dialog', { name: wrapped[form].dialog });
+      const field = dialog.getByRole('textbox', {
+        name: wrapped[form].field,
+        exact: true,
+      });
+      await field.waitFor();
+      await settle(page);
+      if (form === 'creation')
+        await dialog.evaluate((host, selector) => {
+          const picker = document.createElement('span');
+          picker.textContent = 'In: Persönliche Aufgaben';
+          picker.style.cssText =
+            'display:inline-flex;align-items:center;min-height:44px';
+          host.querySelector(selector).append(picker);
+        }, forms[form].footer);
+      await field.fill(
+        Array.from({ length: 14 }, (_, i) => `Zeile ${i + 1}`).join('\n'),
+      );
+      await field.evaluate((el) => {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      });
+      await page.setViewportSize({ width: 320, height: 410 });
+      await settle(page);
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('Neue Zeile');
+      await page.waitForTimeout(200);
+      const m = await field.evaluate((el, selector) => {
+        const host = el.closest('[role=dialog]');
+        const footer = host.querySelector(selector);
+        const f = footer.getBoundingClientRect();
+        const header = host.children[0].getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        // The caret's line ends the text: the field's last line, whether
+        // the field grows with its text or scrolls to its end. The browser
+        // reveals the caret, as tall as the font and centred in the line,
+        // not the whole line box.
+        const line = parseFloat(style.lineHeight);
+        const font = parseFloat(style.fontSize);
+        const caretBottom =
+          r.bottom -
+          parseFloat(style.paddingBottom) -
+          parseFloat(style.borderBottomWidth) -
+          (line - font) / 2;
+        const hit = document.elementFromPoint(
+          (r.left + r.right) / 2,
+          caretBottom - font / 2,
+        );
+        return {
+          typed: el.value.endsWith('\nNeue Zeile'),
+          sticky: getComputedStyle(footer).position,
+          footerHeight: f.height,
+          footerTop: f.top,
+          headerBottom: header.bottom,
+          caretBottom,
+          font,
+          hit: hit === el,
+        };
+      }, forms[form].footer);
+      return {
+        pass:
+          m.typed &&
+          m.sticky === 'sticky' &&
+          // Wrapped: taller than one row of 44px actions (one row is 77px).
+          m.footerHeight > 100 &&
+          m.caretBottom <= m.footerTop + 0.5 &&
+          m.caretBottom - m.font >= m.headerBottom - 0.5 &&
+          m.hit,
+        ...m,
+      };
+    };
   const results = [];
   try {
     for (const [id, run] of Object.entries(checks)) {

@@ -213,7 +213,10 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     focus to it (#471), and one it answers with a conflict while they are
     scrolled to their end focuses the review's heading at the top of the
     visible part, its actions above the footer at 740 × 360 and scrolling
-    with it on the phone (#437);
+    with it on the phone (#437); with German labels at 320 × 810, the
+    editor's three actions and the creation form's actions beside a picker
+    wrapping to two rows, a keyboard leaving 410px and a new line typed at
+    the end of a long text shows its caret above the footer (#498);
   - the review of the README's task dialog after the person's own Save
     meets another client's change (`?screen=review`, #437): at 375 × 812 and
     692 × 800 its heading focused and in view with **Continue with my

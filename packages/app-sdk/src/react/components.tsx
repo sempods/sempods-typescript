@@ -625,7 +625,6 @@ export function ResourceEditor<D, U = D>({
     readonly editor: Editor<D, U>;
     readonly done: boolean;
   } | null>(null);
-  const reviewing = !!editor?.state.review;
   // Where the person's own step moves the focus, once, after the render
   // that shows its target, if that editor is still the one shown; `shown`
   // brings a review it opened without the focus into a host frame's view.
@@ -742,20 +741,32 @@ export function ResourceEditor<D, U = D>({
     focusing,
     acting,
   ]);
-  // In a host frame the review's actions stick above the editor's own
-  // actions, which wrap to more rows when they do not fit: their height.
+  // In a host frame the plain editor's actions are the frame's footer, which
+  // wraps to more rows when they do not fit: its height. The frame keeps a
+  // focused field clear of it (`--sempods-frame-footer`), and the review's
+  // actions stick above it (`--sp-footer`).
   useEffect(() => {
-    const review = reviewSection.current;
+    const root = section.current;
     const row = actions.current;
-    const Observer = review?.ownerDocument.defaultView?.ResizeObserver;
-    if (!reviewing || !review || !row || !Observer) return;
-    const measure = () =>
-      review.style.setProperty('--sp-footer', `${row.offsetHeight}px`);
+    const frame = root?.closest<HTMLElement>('[data-sempods-frame]');
+    const Observer = root?.ownerDocument.defaultView?.ResizeObserver;
+    if (!ready || presentation !== 'plain') return;
+    if (!root || !row || !frame || !Observer) return;
+    const measure = () => {
+      const height = `${row.offsetHeight}px`;
+      root.style.setProperty('--sp-footer', height);
+      frame.style.setProperty('--sempods-frame-footer', height);
+    };
     measure();
+    // The border box: the frame's bottom padding is part of the footer.
     const observer = new Observer(measure);
-    observer.observe(row);
-    return () => observer.disconnect();
-  }, [reviewing]);
+    observer.observe(row, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--sp-footer');
+      frame.style.removeProperty('--sempods-frame-footer');
+    };
+  }, [presentation, ready]);
   if (!editor || editor.state.phase === 'loading')
     return <Notice>{m.loading}</Notice>;
   const state = editor.state;
