@@ -62,6 +62,7 @@ it.each([
       'useMessages',
       'useNotice',
       'useNotices',
+      'usePodActions',
       'usePodContexts',
       'usePodList',
       'usePodLoad',

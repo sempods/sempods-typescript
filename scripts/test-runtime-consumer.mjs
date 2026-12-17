@@ -1762,7 +1762,7 @@ try {
   await presetDraft.fill('Keep this draft');
   await podActions(page);
   await page
-    .getByRole('button', { name: 'Change sharing', exact: true })
+    .getByRole('button', { name: 'Change sharing …', exact: true })
     .click();
   await page.getByRole('alertdialog').waitFor();
   await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
@@ -1772,7 +1772,7 @@ try {
   await podActions(page);
   await Promise.all([
     page.waitForURL('**/callback?**'),
-    page.getByRole('button', { name: 'Change sharing', exact: true }).click(),
+    page.getByRole('button', { name: 'Change sharing …', exact: true }).click(),
   ]);
   await page.waitForURL('**/app?identity=preset');
   await presetDraft.waitFor();
@@ -1796,7 +1796,8 @@ try {
       const appUrl =
         origin + '/app?identity=signout-' + surface + '-' + language;
       const signIn = language === 'en' ? 'Sign in' : 'Anmelden';
-      // Management's actions for the Pod sign out on this device (#386).
+      // Management removes a Pod; the app's own panel signs out on this
+      // device (`usePodActions({ signOut: true })`, #499).
       const signOut =
         language === 'en'
           ? 'Sign out on this device'
@@ -1832,8 +1833,10 @@ try {
           },
         });
       });
-      await podActions(page);
-      await page.getByRole('button', { name: signOut, exact: true }).click();
+      await page
+        .getByRole('region', { name: 'Own Pod panel', exact: true })
+        .getByRole('button', { name: signOut, exact: true })
+        .click();
       // The gate offers the retry of the sign-out, never a sign-in (#238).
       const gate = page.locator('[data-sempods-ui="gate"]');
       const notice = gate.getByRole('alert');
@@ -1996,7 +1999,7 @@ try {
       );
     });
   const changeSharing = appDialog.getByRole('button', {
-    name: 'Change sharing',
+    name: 'Change sharing …',
     exact: true,
   });
   await taskTitle.fill('Unsaved title');
@@ -2194,7 +2197,7 @@ try {
     // The Pod's actions hold Change sharing (#386).
     const more = podActionsButton(region);
     const retry = region.getByRole('button', {
-      name: de ? 'Freigabe ändern' : 'Change sharing',
+      name: de ? 'Freigaben ändern …' : 'Change sharing …',
       exact: true,
     });
     consent = 'deny';

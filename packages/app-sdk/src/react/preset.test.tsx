@@ -104,7 +104,7 @@ it('shows configured-context absence without offering another context, and recov
   );
   expect(screen.queryByLabelText('Data context')).toBeNull();
   expect(runtime.getSnapshot()[0]!.selectedContext).toBeNull();
-  expect(screen.getByRole('button', { name: 'Change sharing' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Change sharing …' })).toBeTruthy();
   f.setCatalogue(async () => catalogue([missing], []));
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check access' }));

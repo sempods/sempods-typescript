@@ -423,7 +423,7 @@ export const englishMessages: SdkMessages = {
     connect: 'Connect',
     podUrl: 'Pod URL',
     signIn: 'Sign in',
-    updateAccess: 'Change sharing',
+    updateAccess: 'Change sharing …',
     presetContextUnavailable:
       'The configured context is not readable on this Pod.',
     disconnect: 'Sign out',
@@ -623,7 +623,7 @@ export const germanMessages: SdkMessages = {
     connect: 'Verbinden',
     podUrl: 'Pod-URL',
     signIn: 'Anmelden',
-    updateAccess: 'Freigabe ändern',
+    updateAccess: 'Freigaben ändern …',
     presetContextUnavailable:
       'Der konfigurierte Kontext ist auf diesem Pod nicht lesbar.',
     disconnect: 'Abmelden',

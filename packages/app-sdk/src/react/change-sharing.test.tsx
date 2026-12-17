@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Which controls change sharing (#362): each one labelled "Change sharing" or
+ * Which controls change sharing (#362): each one labelled "Change sharing …" or
  * sharing more Contexts asks the Pod for its consent page; a sign-in, also
  * the app's own `authorize(id)`, may reuse the grant.
  */
@@ -130,7 +130,7 @@ it('asks for consent when the gate offers to grant missing required scopes', asy
   const navigations = f.navigate.mock.calls.length;
   await act(async () =>
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Change sharing' }),
+      await screen.findByRole('button', { name: 'Change sharing …' }),
     ),
   );
   await leaves(f, navigations);

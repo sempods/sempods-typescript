@@ -125,7 +125,7 @@ it('offers the saved Pods by keyboard and signs in to a chosen one again without
   expect(input.value).toBe(pod);
   // Already readable: asked for access again, not switched to or added.
   const button = action(group)!;
-  expect(button.textContent).toBe('Change sharing');
+  expect(button.textContent).toBe('Change sharing …');
   await act(async () => fireEvent.submit(input.closest('form')!));
   await waitFor(() => expect(f.navigate).toHaveBeenCalledTimes(2));
   // Changing sharing asks for the consent page (#362).
@@ -144,7 +144,7 @@ it('matches a typed address of a connected Pod instead of connecting it again', 
     return found;
   });
   fireEvent.change(input, { target: { value: 'pod.example/alice/' } });
-  expect(action(group)?.textContent).toBe('Change sharing');
+  expect(action(group)?.textContent).toBe('Change sharing …');
   await act(async () => fireEvent.submit(input.closest('form')!));
   await waitFor(() => expect(f.navigate).toHaveBeenCalledTimes(2));
   // Changing sharing asks for the consent page (#362).

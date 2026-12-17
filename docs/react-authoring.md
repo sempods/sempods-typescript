@@ -182,6 +182,7 @@ The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
 | [Name a row's source](#naming-a-rows-source)                                      | `useContextSources` (React), `SourceBadge` (app-ui)                        | Optional `podNames`; `of({ connection, context })` per row                   |
 | [Share more Contexts with the app](#changing-what-the-app-may-access)             | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
 | [Add another Pod while signed in](#adding-another-pod-while-signed-in)            | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
+| [Pod actions in an own panel](#pod-actions-in-an-own-panel)                       | `usePodActions` (React)                                                    | Optional `podView`, `signOut`; `of(id)` per row, `run(id, key)`              |
 | [Create in another Context](#creating-in-an-explicit-context)                     | `useCreation` with `context` (React), `bindCreation` (app)                 | The Context IRI; one hook per Context                                        |
 | [Read across the Pod](#pod-overviews-with-contexts-on-demand)                     | `usePodLoad` (React)                                                       | `pod.sparql.select`/`construct`; provider `contextSelection="on-demand"`     |
 | [Search across Pods](#search-across-pods)                                         | `usePodLoad` with `runtime.bindPod(id)` (React)                            | `pod.find(text)`; one source per connection                                  |
@@ -767,7 +768,7 @@ const lists = useContexts();
   reads still happen once.
 - While mounted, `AppAccess` shows no chooser (only its loading status until
   the hook selects) and management names only the selected Context. Sign-in,
-  recovery, **Change sharing** and **Sign out on this device** stay in
+  recovery, **Change sharing …** and **Remove from this device** stay in
   `AppAccess`.
 
 The [TODO example](../examples/todo/src/app.tsx) puts `ContextSwitch` (below)
@@ -1735,12 +1736,16 @@ function AppContent() {
   inspects it: it never switches Pods or changes the Context or a draft.
 - A row's marker says **Selected** for the Pod the app works in, or
   **Signed out**, **Unavailable** (unreachable) or **Session ended**. Its
-  actions are **Change sharing**, **Use this Pod** for another connected Pod
-  (a guarded switch, asking before drafts are left), and **Sign out on this
-  device**; a signed-out Pod offers **Sign in** and **Remove from this
-  device**, an unreachable one **Try again**. Sign-out and removal stay on
-  this device; revoking access is the Pod's consent behind **Change
-  sharing**. Signing out of or removing a Pod that is not the selected one
+  actions are **Change sharing …** (`controls.updateAccess`; the "…" says
+  the Pod's page follows), **Use this Pod** for another connected Pod (a
+  guarded switch, asking before drafts are left), and **Remove from this
+  device**, which signs out and removes the address in one step; a
+  signed-out Pod offers **Sign in** and **Remove from this device**, an
+  unreachable one **Try again**. Removal stays on this device; revoking
+  access is the Pod's consent behind **Change sharing …**. An app can name
+  its Contexts in that label, for example
+  `messages={{ controls: { updateAccess: 'Share lists …' } }}` on the
+  provider. Signing out of or removing a Pod that is not the selected one
   keeps the selected Pod's drafts, also those of SDK forms and editors in
   an explicit Context; it asks only about work that may belong to that Pod,
   such as an app's own `useDraftGuard` with the `connection` or `explicit`
@@ -1767,6 +1772,54 @@ function AppContent() {
   sharing** ([changing sharing](#changing-what-the-app-may-access)). Opening
   the dialog sends one catalogue request for the selected Pod and no extra
   label reads.
+
+### Pod actions in an own panel
+
+An app that lists its Pods in a panel of its own, such as a sources panel
+beside a full-screen view, takes each Pod's actions from `usePodActions`
+instead of rebuilding them from `useApp()` and `useAppState()`. Management
+renders from the same list, so labels, guards and session states match
+`AppAccess`:
+
+```tsx
+function PodRows() {
+  const { connections } = useAppState();
+  const pods = usePodActions({ podView: 'combined' });
+  return connections.map((connection) => {
+    const { actions, held, failure } = pods.of(connection.id);
+    return (
+      <div key={connection.id} role="group" aria-label={connection.podUrl}>
+        {actions.map((action) => (
+          <button
+            key={action.key}
+            disabled={held}
+            onClick={() => void pods.run(connection.id, action.key)}
+          >
+            {action.label}
+          </button>
+        ))}
+        {failure && <p role="alert">{failure}</p>}
+      </div>
+    );
+  });
+}
+```
+
+- Call it once for the panel: its actions share one guard, so one action
+  runs at a time, a guarded change holds every Pod, and **Try again** holds
+  only its own. The control that started an action gets the focus back.
+- Keys are stable: `share`, `sign-in`, `use`, `sign-out`, `remove`,
+  `retry`. Leave an action out or place it elsewhere by its key; keep the
+  rest. `share` always opens the Pod's consent page
+  (`intent: 'change-sharing'`).
+- `podView` is as on `AppAccess`: only `'selected'` (the default) offers
+  `use`. `signOut: true` adds **Sign out on this device** beside **Remove
+  from this device**, for example on shared devices; by default removal
+  signs out too.
+- Disable a row's actions while `held`, and show `failure` in its row.
+  Check what the app may use in a Pod when its row opens
+  (`useApp().refreshContexts(id)`), as management does, rather than with a
+  button of its own.
 
 ### Startup screen and static splash
 

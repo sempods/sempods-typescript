@@ -187,7 +187,7 @@ it('shows only the address field when the runtime does not remember Pods', async
       <AppAccess appName="Shopping" open />
     </SempodsProvider>,
   );
-  const action = await podAction('Sign out on this device');
+  const action = await podAction('Remove from this device');
   await act(async () => action.click());
   await waitFor(() => expect(runtime.getSnapshot()).toEqual([]));
   expect(screen.queryByRole('list', { name: texts.en.list })).toBeNull();
@@ -337,8 +337,8 @@ it('names the active Pod in management beside a remembered one, each in its row'
   expect(within(alice).getByText('Selected')).toBeTruthy();
   expect(within(bob).getByText('Signed out')).toBeTruthy();
   expect(await podActionNames('pod.example/alice')).toEqual([
-    'Change sharing',
-    'Sign out on this device',
+    'Change sharing …',
+    'Remove from this device',
   ]);
   expect(await podActionNames('pod.example/bob')).toEqual([
     'Sign in',

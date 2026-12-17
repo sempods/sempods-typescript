@@ -3,7 +3,7 @@ export const actionsName = /^(Actions for|Aktionen für) /;
 
 /**
  * The button of a Pod row in AppAccess management (#386) that holds its
- * actions, such as **Change sharing** and **Sign out on this device**: of the
+ * actions, such as **Change sharing …** and **Remove from this device**: of the
  * Pod named `pod`, else of the only row.
  */
 export function podActionsButton(scope, pod) {

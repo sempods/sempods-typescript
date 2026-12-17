@@ -472,8 +472,9 @@ function App() {
     // Reading without a token: opening a Pod ends the gate in place.
     ...(gateSettings || noticesBeside ? { signIn: 'optional' as const } : {}),
   });
-  if (gateSettings || noticesBeside)
-    Object.assign(window, { gateRuntime: runtime });
+  // Checks drive the runtime where the page has no control for it, such as
+  // a sign-out that keeps the address (management removes a Pod, #499).
+  Object.assign(window, { gateRuntime: runtime });
   const appSettings = {
     label: lang === 'de' ? 'Einstellungen' : 'Settings',
     content: <SettingsChoices lang={lang} setLang={setLang} />,

@@ -10,6 +10,7 @@ import {
   UpdateNotice,
   useAppState,
   useCreation,
+  usePodActions,
   useResourceEditor,
   useWorkflowAccess,
 } from '@sempods/app-sdk/react';
@@ -137,6 +138,31 @@ function ModalEvidence() {
     </>
   );
 }
+/**
+ * An app's own Pod panel with the SDK's per-Pod actions (#499). It places
+ * only the sign-out; the gate and management keep the others.
+ */
+function OwnPodPanel() {
+  const pods = usePodActions({ signOut: true });
+  const { connections } = useAppState();
+  return (
+    <section aria-label="Own Pod panel">
+      {connections.map((entry) => {
+        const { actions, held } = pods.of(entry.id);
+        const own = actions.filter((action) => action.key === 'sign-out');
+        return own.map((action) => (
+          <button
+            key={entry.id + action.key}
+            disabled={held}
+            onClick={() => void pods.run(entry.id, action.key)}
+          >
+            {action.label}
+          </button>
+        ));
+      })}
+    </section>
+  );
+}
 function Evidence() {
   const state = useAppState();
   const [open, setOpen] = useState(false);
@@ -160,10 +186,13 @@ function Evidence() {
         </output>
       </div>
       {signOutUI ? (
-        <AppAccess
-          appName="Sign-out fixture"
-          open={state.connections.length > 0}
-        />
+        <>
+          <OwnPodPanel />
+          <AppAccess
+            appName="Sign-out fixture"
+            open={state.connections.length > 0}
+          />
+        </>
       ) : modal ? (
         <ModalEvidence />
       ) : accessUI ? (

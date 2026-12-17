@@ -111,12 +111,255 @@ export function useAccessAction() {
 /** How the app's view uses its Pods; see `AppAccessProps.podView`. */
 export type PodView = 'selected' | 'combined';
 
-interface PodAction {
-  readonly key: string;
+/**
+ * A stable name for each Pod action, so an app can place or leave one out:
+ * `share` opens the Pod's consent page to change what this app may use
+ * there, `sign-in` signs in to a signed-out Pod, `use` makes another Pod the
+ * one a single-Pod view works in, `sign-out` signs out on this device and
+ * keeps the address (only with `signOut: true`), `remove` signs out and
+ * removes the address from this device, `retry` tries an unreachable Pod or
+ * an unsaved sign-out or removal again.
+ */
+export type PodActionKey =
+  'share' | 'sign-in' | 'use' | 'sign-out' | 'remove' | 'retry';
+
+/** One action a Pod offers now, labelled from the SDK's locale. */
+export interface PodAction {
+  readonly key: PodActionKey;
   readonly label: string;
+}
+
+/** What `usePodActions` offers for one Pod. */
+export interface PodActionRow {
+  /** The actions in display order; none for a Pod being removed. */
+  readonly actions: readonly PodAction[];
+  /**
+   * Whether this Pod's actions are unavailable now: during startup, without
+   * durable storage, during a guarded change of any Pod, or while an action
+   * of this Pod runs. Disable them; do not hide them.
+   */
+  readonly held: boolean;
+  /** The localized failure of this Pod's last action, for its row. */
+  readonly failure: string | null;
+}
+
+/** Options of `usePodActions`. */
+export interface PodActionsOptions {
+  /**
+   * How the app's view uses its Pods, as `AppAccessProps.podView`: only
+   * `'selected'` offers `use` for a Pod other than the selected one.
+   * Default `'selected'`.
+   */
+  readonly podView?: PodView;
+  /**
+   * Also offers `sign-out` (sign out on this device, keep the address) beside
+   * `remove`. Off by default: removing signs out too, and a sign-out that
+   * keeps the address is easily taken for revoking access (#499).
+   */
+  readonly signOut?: boolean;
+}
+
+/** The per-Pod actions of `AppAccess`, for an app's own Pod panel. */
+export interface PodActions {
+  /** The actions of one connection (`Connection.id`); none for an unknown one. */
+  of(connectionId: string): PodActionRow;
+  /**
+   * Runs one of the actions `of` offers now, through the same guard as
+   * `AppAccess`: one action at a time, a guarded change holds every Pod, a
+   * retry only its own. The control that started it gets the focus back once
+   * it is enabled again. An action no longer offered (the Pod changed
+   * meanwhile) does nothing. Settles when the action did; a failure shows in
+   * `of(connectionId).failure`, never as a rejection.
+   */
+  run(connectionId: string, key: PodActionKey): Promise<void>;
+}
+
+/** A Pod action with what it does. */
+interface RunnablePodAction extends PodAction {
   readonly run: () => Promise<unknown>;
   /** Unguarded and for this Pod alone: it holds only this Pod's actions. */
   readonly own?: boolean;
+}
+
+/**
+ * The actions each Pod offers, as in `AppAccess`'s **Pods & sharing**: an
+ * app that lists Pods in its own panel renders them from here, so its labels,
+ * guards and session states cannot drift from the SDK's (#499). Use one call
+ * for the whole panel: its actions share one guard. `share` always asks the
+ * Pod's consent page (`intent: 'change-sharing'`), never reuses the grant.
+ *
+ * @example
+ * const pods = usePodActions({ podView: 'combined' });
+ * const { actions, held, failure } = pods.of(connection.id);
+ * actions.map((action) => (
+ *   <button key={action.key} disabled={held}
+ *     onClick={() => void pods.run(connection.id, action.key)}>
+ *     {action.label}
+ *   </button>
+ * ));
+ */
+export function usePodActions(options: PodActionsOptions = {}): PodActions {
+  return usePodActionsWith(useAccessAction(), options);
+}
+
+/** `usePodActions` on a guard the caller shares with its other controls. */
+function usePodActionsWith(
+  guard: ReturnType<typeof useAccessAction>,
+  { podView = 'selected', signOut: offerSignOut = false }: PodActionsOptions,
+) {
+  const app = useApp();
+  const state = useAppState();
+  const { messages: m, error } = useSdkLocale();
+  const combined = podView === 'combined';
+  const activeId = state.activeId;
+  // The Pod every start connects under `optional`.
+  const defaultPodUrl = defaultPod(state);
+  const actionsOf = (entry: Connection): readonly RunnablePodAction[] => {
+    const s = entry.session;
+    const signIn = state.signIn !== 'none';
+    const anonymous = entry.reading === 'anonymous';
+    // Any connected Pod can become the selected one, as with the former
+    // Pod selector; one that does not read then asks to sign in or retry.
+    // A remembered Pod is signed in to instead.
+    const remembered =
+      (s.kind === 'signed-out' && entry.reading === null) ||
+      (s.kind === 'ended' && s.forget === true);
+    const use: RunnablePodAction[] =
+      !combined && entry.id !== activeId && !remembered
+        ? [
+            {
+              key: 'use',
+              label: m.controls.usePod ?? m.controls.choosePod,
+              run: () => app.selectConnection(entry.id),
+            },
+          ]
+        : [];
+    const signInAction: RunnablePodAction[] = signIn
+      ? [
+          {
+            key: 'sign-in',
+            label: m.controls.signIn,
+            run: () => app.authorize(entry.id),
+          },
+        ]
+      : [];
+    // Removing the saved address; it signs out first (`forget`), so a
+    // signed-in Pod goes in one step. It never revokes access.
+    const remove: RunnablePodAction[] = signIn
+      ? [
+          {
+            key: 'remove',
+            label:
+              m.controls.removeSavedPod ??
+              m.controls.forget ??
+              m.controls.remove,
+            run: () => app.forget(entry.id),
+          },
+        ]
+      : [];
+    // Signing out and keeping the address, where the app asks for it; also
+    // without sign-in, where nothing can be removed (#499).
+    const leave: RunnablePodAction[] = [
+      ...(offerSignOut || !signIn
+        ? [
+            {
+              key: 'sign-out' as const,
+              label: m.controls.disconnectHere ?? m.controls.disconnect,
+              run: () => app.disconnect(entry.id),
+            },
+          ]
+        : []),
+      ...remove,
+    ];
+    switch (s.kind) {
+      case 'active':
+      case 'renewing':
+        return [
+          ...(signIn
+            ? [
+                {
+                  key: 'share' as const,
+                  label: m.controls.updateAccess,
+                  run: () =>
+                    app.authorize(entry.id, { intent: 'change-sharing' }),
+                },
+              ]
+            : []),
+          ...use,
+          ...leave,
+        ];
+      case 'signed-out':
+        // The default Pod's own connection, read without a token and never
+        // signed in to, has no saved address to remove: every start lists
+        // it again, with the Pod's address as its ID (`Connection.id`). Any
+        // other Pod added that way is remembered by its address (#372), also
+        // one that became the default Pod later.
+        return [
+          ...signInAction,
+          ...use,
+          ...(anonymous && s.problem === undefined && entry.id === defaultPodUrl
+            ? []
+            : remove),
+        ];
+      // A Pod still restoring can already be signed out of or removed.
+      case 'restoring':
+        return [...use, ...leave];
+      case 'ended':
+        if (s.saved === false)
+          return [
+            {
+              key: 'retry',
+              label: m.controls.retry,
+              run: () =>
+                s.forget ? app.forget(entry.id) : app.disconnect(entry.id),
+            },
+          ];
+        if (s.forget) return [];
+        if (s.restorable)
+          return [
+            {
+              key: 'retry',
+              label: m.controls.retry,
+              run: () => app.retryRestore(entry.id),
+              own: true,
+            },
+            ...use,
+            ...leave,
+          ];
+        // Reading without a token has no session to sign out of.
+        return [...signInAction, ...use, ...(anonymous ? remove : leave)];
+      default:
+        return [];
+    }
+  };
+  const entryOf = (connectionId: string) =>
+    state.connections.find((entry) => entry.id === connectionId);
+  const { act, unavailable, holds, failureOf } = guard;
+  return {
+    of(connectionId: string): PodActionRow {
+      const entry = entryOf(connectionId);
+      const failure = failureOf(connectionId);
+      return {
+        actions: entry
+          ? actionsOf(entry).map(({ key, label }) => ({ key, label }))
+          : [],
+        held: unavailable || holds(connectionId),
+        failure: failure ? error(failure.cause) : null,
+      };
+    },
+    run(connectionId: string, key: PodActionKey): Promise<void> {
+      const entry = entryOf(connectionId);
+      const action = entry
+        ? actionsOf(entry).find((candidate) => candidate.key === key)
+        : undefined;
+      if (!action) return Promise.resolve();
+      return act(
+        action.run,
+        action.own ? connectionId : undefined,
+        connectionId,
+      );
+    },
+  };
 }
 
 /**
@@ -157,7 +400,10 @@ export function PodManagement({
   const state = useAppState();
   const { messages: m, error } = useSdkLocale();
   const id = useId();
-  const { act, unavailable, holds, failure, failureOf } = useAccessAction();
+  const guard = useAccessAction();
+  const { act, failure } = guard;
+  // The rows render from the list an app's own panel gets (#499).
+  const pods = usePodActionsWith(guard, { podView });
   const combined = podView === 'combined';
   const connections = state.connections;
   const activeId = state.activeId;
@@ -279,116 +525,6 @@ export function PodManagement({
     if (s.kind === 'signed-out') return m.controls.signedOut;
     return undefined;
   };
-  // The Pod every start connects under `optional`.
-  const defaultPodUrl = defaultPod(state);
-  const actionsOf = (entry: Connection): readonly PodAction[] => {
-    const s = entry.session;
-    const signIn = state.signIn !== 'none';
-    const anonymous = entry.reading === 'anonymous';
-    // Any connected Pod can become the selected one, as with the former
-    // Pod selector; one that does not read then asks to sign in or retry.
-    // A remembered Pod is signed in to instead.
-    const remembered =
-      (s.kind === 'signed-out' && entry.reading === null) ||
-      (s.kind === 'ended' && s.forget === true);
-    const use: PodAction[] =
-      !combined && entry.id !== activeId && !remembered
-        ? [
-            {
-              key: 'use',
-              label: m.controls.usePod ?? m.controls.choosePod,
-              run: () => app.selectConnection(entry.id),
-            },
-          ]
-        : [];
-    const signInAction: PodAction[] = signIn
-      ? [
-          {
-            key: 'sign-in',
-            label: m.controls.signIn,
-            run: () => app.authorize(entry.id),
-          },
-        ]
-      : [];
-    const signOut: PodAction = {
-      key: 'sign-out',
-      label: m.controls.disconnectHere ?? m.controls.disconnect,
-      run: () => app.disconnect(entry.id),
-    };
-    // Removing the saved address, not signing out and not revoking access.
-    const remove: PodAction[] = signIn
-      ? [
-          {
-            key: 'remove',
-            label:
-              m.controls.removeSavedPod ??
-              m.controls.forget ??
-              m.controls.remove,
-            run: () => app.forget(entry.id),
-          },
-        ]
-      : [];
-    switch (s.kind) {
-      case 'active':
-      case 'renewing':
-        return [
-          ...(signIn
-            ? [
-                {
-                  key: 'share',
-                  label: m.controls.updateAccess,
-                  run: () =>
-                    app.authorize(entry.id, { intent: 'change-sharing' }),
-                },
-              ]
-            : []),
-          ...use,
-          signOut,
-        ];
-      case 'signed-out':
-        // The default Pod's own connection, read without a token and never
-        // signed in to, has no saved address to remove: every start lists
-        // it again, with the Pod's address as its ID (`Connection.id`). Any
-        // other Pod added that way is remembered by its address (#372), also
-        // one that became the default Pod later.
-        return [
-          ...signInAction,
-          ...use,
-          ...(anonymous && s.problem === undefined && entry.id === defaultPodUrl
-            ? []
-            : remove),
-        ];
-      // A Pod still restoring can already be signed out of.
-      case 'restoring':
-        return [...use, signOut];
-      case 'ended':
-        if (s.saved === false)
-          return [
-            {
-              key: 'retry',
-              label: m.controls.retry,
-              run: () =>
-                s.forget ? app.forget(entry.id) : app.disconnect(entry.id),
-            },
-          ];
-        if (s.forget) return [];
-        if (s.restorable)
-          return [
-            {
-              key: 'retry',
-              label: m.controls.retry,
-              run: () => app.retryRestore(entry.id),
-              own: true,
-            },
-            ...use,
-            signOut,
-          ];
-        // Reading without a token has no session to sign out of.
-        return [...signInAction, ...use, ...(anonymous ? remove : [signOut])];
-      default:
-        return [];
-    }
-  };
   // Another Pod can be connected: not in a single-Pod app, not without
   // sign-in and not once every permitted Pod is connected.
   const canAdd =
@@ -403,7 +539,10 @@ export function PodManagement({
   // close: no button would close them any more.
   const menuEntry =
     menu === null ? undefined : connections.find((entry) => entry.id === menu);
-  if (menu !== null && (!menuEntry || actionsOf(menuEntry).length === 0))
+  if (
+    menu !== null &&
+    (!menuEntry || pods.of(menuEntry.id).actions.length === 0)
+  )
     setMenu(null);
 
   // A press outside a Pod's actions and their button closes them; one
@@ -450,13 +589,11 @@ export function PodManagement({
           const rowId = `${id}-${entry.id}`;
           const name = nameOf(entry);
           const marker = markerOf(entry);
-          const actions = actionsOf(entry);
+          const { actions, held, failure: ownFailure } = pods.of(entry.id);
           const open = isOpen(entry);
           const s = entry.session;
           const failedSave = s.kind === 'ended' && s.saved === false;
           const actionsLabel = m.podActions?.(name) ?? name;
-          const held = unavailable || holds(entry.id);
-          const ownFailure = failureOf(entry.id);
           return (
             <div
               key={entry.id}
@@ -539,11 +676,7 @@ export function PodManagement({
                     disabled={held}
                     onRun={(action) => {
                       closeMenu();
-                      void act(
-                        action.run,
-                        action.own ? entry.id : undefined,
-                        entry.id,
-                      );
+                      void pods.run(entry.id, action.key);
                     }}
                   />
                 )}
@@ -557,7 +690,7 @@ export function PodManagement({
                 </p>
               )}
               {/* A failed action of this Pod, also one that held the view. */}
-              {ownFailure && <p role="alert">{error(ownFailure.cause)}</p>}
+              {ownFailure && <p role="alert">{ownFailure}</p>}
               <div
                 id={`${rowId}-details`}
                 className="sp-pod-details"
