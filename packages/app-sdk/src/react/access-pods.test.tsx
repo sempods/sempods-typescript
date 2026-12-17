@@ -121,13 +121,13 @@ it('marks the selected Pod, loads another Pod’s access when its row opens and 
   // Inspecting is not switching.
   expect(within(row('pod.example/bob')).getByText('Selected')).toBeTruthy();
   expect(await podActionNames('pod.example/alice')).toEqual([
-    'Change sharing',
+    'Change sharing …',
     'Use this Pod',
-    'Sign out on this device',
+    'Remove from this device',
   ]);
   expect(await podActionNames('pod.example/bob')).toEqual([
-    'Change sharing',
-    'Sign out on this device',
+    'Change sharing …',
+    'Remove from this device',
   ]);
   // Switching asks before leaving the draft.
   const use = await podAction('Use this Pod', 'pod.example/alice');
@@ -171,8 +171,8 @@ it('shows a combined view without a selected Pod or a switch, with the app’s l
     // Several Pods: each row closed until opened.
     expect(podToggle(row(name)).getAttribute('aria-expanded')).toBe('false');
     expect(await podActionNames(name)).toEqual([
-      'Change sharing',
-      'Sign out on this device',
+      'Change sharing …',
+      'Remove from this device',
     ]);
   }
 });
@@ -375,7 +375,7 @@ it('focuses the Pod just opened once no other permitted Pod is left to connect',
   expect(document.activeElement).toBe(podToggle(bobs));
 });
 
-it('signs out of another Pod keeping the selected Pod’s drafts, also in an explicit Context', async () => {
+it('removes another Pod keeping the selected Pod’s drafts, also in an explicit Context', async () => {
   const { f, runtime } = await alicesAndBobs();
   f.setCatalogue(async (url) =>
     url.startsWith(bob) ? catalogue([club], [club], bob) : catalogue(),
@@ -411,15 +411,15 @@ it('signs out of another Pod keeping the selected Pod’s drafts, also in an exp
   const title = screen.getByLabelText('Title') as HTMLInputElement;
   await waitFor(() => expect(title.disabled).toBe(false));
   fireEvent.change(title, { target: { value: 'Club evening' } });
-  const signOut = await podAction(
-    'Sign out on this device',
+  const remove = await podAction(
+    'Remove from this device',
     'pod.example/alice',
   );
-  await act(async () => signOut.click());
+  await act(async () => remove.click());
   await waitFor(() =>
     expect(
-      runtime.getSnapshot().find((entry) => entry.podUrl === pod)?.session.kind,
-    ).toBe('signed-out'),
+      runtime.getSnapshot().find((entry) => entry.podUrl === pod),
+    ).toBeUndefined(),
   );
   expect(screen.queryByRole('button', { name: 'Discard changes' })).toBeNull();
   expect(title.value).toBe('Club evening');
@@ -434,18 +434,11 @@ it('moves a focus lost with a removed Pod’s row to the list', async () => {
     </SempodsProvider>,
   );
   await screen.findByRole('dialog', { name: 'Pods & sharing' });
-  const signOut = await podAction(
-    'Sign out on this device',
+  // Removing a signed-in Pod signs out and forgets it in one step (#499).
+  const remove = await podAction(
+    'Remove from this device',
     'pod.example/alice',
   );
-  await act(async () => signOut.click());
-  // Her saved address is removed once she is signed out.
-  await waitFor(() =>
-    expect(
-      runtime.getSnapshot().find((entry) => entry.podUrl === pod)?.session.kind,
-    ).toBe('signed-out'),
-  );
-  const remove = await podAction(/^Remove/, 'pod.example/alice');
   await act(async () => remove.click());
   await waitFor(() =>
     expect(
@@ -503,7 +496,7 @@ it('marks an unreachable Pod and offers its retry while the other Pod stays usab
   expect(await podActionNames('pod.example/bob')).toEqual([
     'Try again',
     'Use this Pod',
-    'Sign out on this device',
+    'Remove from this device',
   ]);
   fireEvent.click(podToggle(unreachable));
   expect(
@@ -512,7 +505,7 @@ it('marks an unreachable Pod and offers its retry while the other Pod stays usab
     ),
   ).toBeTruthy();
   expect(await podActionNames('pod.example/alice')).toContain(
-    'Sign out on this device',
+    'Remove from this device',
   );
   // While Bob's Pod is asked again, only Bob's actions wait.
   let answer = () => {};
@@ -525,11 +518,11 @@ it('marks an unreachable Pod and offers its retry while the other Pod stays usab
   await act(async () => retry.click());
   expect(
     (
-      await podAction('Sign out on this device', 'pod.example/bob')
+      await podAction('Remove from this device', 'pod.example/bob')
     ).hasAttribute('disabled'),
   ).toBe(true);
   expect(
-    (await podAction('Change sharing', 'pod.example/alice')).hasAttribute(
+    (await podAction('Change sharing …', 'pod.example/alice')).hasAttribute(
       'disabled',
     ),
   ).toBe(false);
@@ -562,7 +555,7 @@ it('starts no second redirect from the app once management closed', async () => 
   );
   await screen.findByRole('dialog', { name: 'Pods & sharing' });
   const navigations = f.navigate.mock.calls.length;
-  const sharing = await podAction('Change sharing', 'pod.example/alice');
+  const sharing = await podAction('Change sharing …', 'pod.example/alice');
   await act(async () => sharing.click());
   await waitFor(() =>
     expect(f.navigate).toHaveBeenCalledTimes(navigations + 1),
@@ -601,7 +594,7 @@ it('stays on the page when another Pod’s redirect did not leave', async () => 
   await screen.findByRole('dialog', { name: 'Pods & sharing' });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   cleanups.push(() => vi.useRealTimers());
-  const sharing = await podAction('Change sharing', 'pod.example/alice');
+  const sharing = await podAction('Change sharing …', 'pod.example/alice');
   await act(async () => sharing.click());
   await waitFor(() => expect(f.navigate).toHaveBeenCalled());
   await waitFor(() =>
@@ -643,7 +636,9 @@ it('stays on the page when another Pod’s redirect did not leave', async () => 
   expect(
     screen.getByRole('button', { name: 'Host' }).closest('[inert]'),
   ).toBeNull();
-  expect(await podActionNames('pod.example/alice')).toContain('Change sharing');
+  expect(await podActionNames('pod.example/alice')).toContain(
+    'Change sharing …',
+  );
 });
 
 it('asks about each Pod redirect after its own while', async () => {
@@ -660,7 +655,7 @@ it('asks about each Pod redirect after its own while', async () => {
     runtime.getSnapshot().find((entry) => entry.podUrl === pod)!;
   const navigations = f.navigate.mock.calls.length;
   const share = async () => {
-    const sharing = await podAction('Change sharing', 'pod.example/alice');
+    const sharing = await podAction('Change sharing …', 'pod.example/alice');
     await act(async () => sharing.click());
     await waitFor(() => expect(alice().session.kind).toBe('leaving'));
   };
@@ -737,7 +732,7 @@ it('offers no other action once another Pod leaves for its sign-in', async () =>
   );
   await screen.findByRole('dialog', { name: 'Pods & sharing' });
   const navigations = f.navigate.mock.calls.length;
-  const sharing = await podAction('Change sharing', 'pod.example/alice');
+  const sharing = await podAction('Change sharing …', 'pod.example/alice');
   await act(async () => sharing.click());
   await waitFor(() =>
     expect(f.navigate).toHaveBeenCalledTimes(navigations + 1),
@@ -804,7 +799,7 @@ it('shows a failed Change sharing in its Pod’s row', async () => {
       : original(url, init),
   );
   const navigations = f.navigate.mock.calls.length;
-  const sharing = await podAction('Change sharing', 'pod.example/alice');
+  const sharing = await podAction('Change sharing …', 'pod.example/alice');
   await act(async () => sharing.click());
   await waitFor(() =>
     expect(within(row('pod.example/alice')).getByRole('alert')).toBeTruthy(),

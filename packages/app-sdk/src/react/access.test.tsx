@@ -37,6 +37,7 @@ import {
 import {
   podAction,
   podActionNames,
+  podActions,
   podToggle,
 } from './pod-actions.helpers.test.js';
 import { createBrowserRuntime } from '../runtime/runtime.js';
@@ -76,10 +77,6 @@ it.each([
       language === 'en'
         ? 'Sign-out was not saved on this device. Try signing out again.'
         : 'Die Abmeldung wurde auf diesem Gerät nicht gespeichert. Versuche erneut, dich abzumelden.';
-    const label =
-      language === 'en'
-        ? 'Sign out on this device'
-        : 'Auf diesem Gerät abmelden';
     const again = language === 'en' ? 'Try again' : 'Erneut versuchen';
     const ui = (
       <StrictMode>
@@ -100,13 +97,15 @@ it.each([
       </StrictMode>
     );
     const first = render(ui);
-    const button = await podAction(label);
+    await podActions();
     const write = vi
       .spyOn(IDBObjectStore.prototype, 'put')
       .mockImplementation(() => {
         throw new Error('private fixture storage detail');
       });
-    await act(async () => button.click());
+    // A sign-out from the app's own controls: management offers removal
+    // instead, unless an app asks for it (`usePodActions`, #499).
+    await act(async () => void (await runtime.disconnect(id)));
     const notice = await screen.findByRole('alert');
     expect(notice.textContent).toBe(text);
     expect(screen.getAllByText(text)).toHaveLength(1);
@@ -170,7 +169,7 @@ it.each([
 
 it('offers the sign-out retry, not a sign-in, in open modal management after a failed sign-out', async () => {
   const f = fixture();
-  const { runtime } = await f.login();
+  const { runtime, id } = await f.login();
   cleanups.push(() => runtime.dispose());
   render(
     <SempodsProvider runtime={runtime}>
@@ -179,17 +178,14 @@ it('offers the sign-out retry, not a sign-in, in open modal management after a f
   );
   const management = () =>
     document.querySelector<HTMLElement>('[data-sempods-ui="management"]')!;
-  const signOut = await podAction('Sign out on this device');
-  expect(management().contains(signOut)).toBe(true);
-  await waitFor(() =>
-    expect((signOut as HTMLButtonElement).disabled).toBe(false),
-  );
+  expect(management().contains(await podActions())).toBe(true);
   const write = vi
     .spyOn(IDBObjectStore.prototype, 'put')
     .mockImplementation(() => {
       throw new Error('private fixture storage detail');
     });
-  await act(async () => signOut.click());
+  // A sign-out from the app's own controls (#499).
+  await act(async () => void (await runtime.disconnect(id)));
   await waitFor(() =>
     expect(
       document
@@ -561,8 +557,8 @@ it.each([
     {
       heading: 'Pods & sharing',
       actions: 'Actions for pod.example/alice',
-      change: 'Change sharing',
-      signOut: 'Sign out on this device',
+      change: 'Change sharing …',
+      remove: 'Remove from this device',
     },
   ],
   [
@@ -570,12 +566,12 @@ it.each([
     {
       heading: 'Pods & Freigaben',
       actions: 'Aktionen für pod.example/alice',
-      change: 'Freigabe ändern',
-      signOut: 'Auf diesem Gerät abmelden',
+      change: 'Freigaben ändern …',
+      remove: 'Von diesem Gerät entfernen',
     },
   ],
 ] as const)(
-  'names a Pod’s actions once and says that signing out stays on this device (%s)',
+  'names a Pod’s actions once and removes a signed-in Pod in one step (%s)',
   async (language, text) => {
     const f = fixture();
     const logged = await f.login();
@@ -590,15 +586,18 @@ it.each([
       screen.getByRole('heading', { level: 2, name: text.heading }),
     ).toBeTruthy();
     expect(screen.getByRole('region', { name: text.heading })).toBeTruthy();
-    expect(await podActionNames()).toEqual([text.change, text.signOut]);
+    expect(await podActionNames()).toEqual([text.change, text.remove]);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     // The actions are a group named for their Pod, and take the focus.
     const menu = screen.getByRole('group', { name: text.actions });
     expect(menu.contains(document.activeElement)).toBe(true);
-    const signOut = within(menu).getByRole('button', { name: text.signOut });
-    await act(async () => signOut.click());
+    const remove = within(menu).getByRole('button', { name: text.remove });
+    await act(async () => remove.click());
+    // Signed out and forgotten (#499).
     await waitFor(() =>
-      expect(logged.runtime.getSnapshot()[0]?.session.kind).toBe('signed-out'),
+      expect(
+        logged.runtime.getSnapshot().some((entry) => entry.id === logged.id),
+      ).toBe(false),
     );
   },
 );
@@ -692,7 +691,7 @@ it('hides usable/read-only access, keeps drafts through read loss, and guards ex
     screen.getByRole('heading', { level: 2, name: 'Pods & sharing' }),
   ).toBeTruthy();
   const navigations = f.navigate.mock.calls.length;
-  fireEvent.click(await podAction('Change sharing'));
+  fireEvent.click(await podAction('Change sharing …'));
   expect(await screen.findByRole('alertdialog')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
   expect((draft as HTMLInputElement).value).toBe('Keep this');
@@ -701,7 +700,7 @@ it('hides usable/read-only access, keeps drafts through read loss, and guards ex
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   fireEvent.click(
     await waitFor(async () => {
-      const button = (await podAction('Change sharing')) as HTMLButtonElement;
+      const button = (await podAction('Change sharing …')) as HTMLButtonElement;
       expect(button.disabled).toBe(false);
       return button;
     }),
@@ -745,8 +744,8 @@ it('keeps the current target and draft when sign-in preparation for a known othe
   const alice = screen.getByRole('group', { name: 'pod.example/alice' });
   expect(within(alice).getByText('Selected')).toBeTruthy();
   expect(await podActionNames('pod.example/alice')).toEqual([
-    'Change sharing',
-    'Sign out on this device',
+    'Change sharing …',
+    'Remove from this device',
   ]);
   expect(screen.getByRole('group', { name: 'pod.example/bob' })).toBe(bob);
   expect(f.navigate).toHaveBeenCalledTimes(navigations);
@@ -1021,7 +1020,7 @@ it('keeps an address-free sign-out for a session with a hidden address', async (
     </SempodsProvider>,
   );
   // Missing required scopes block: the person may decline to share more.
-  await screen.findByRole('button', { name: 'Change sharing' });
+  await screen.findByRole('button', { name: 'Change sharing …' });
   expect(screen.queryByText('Manage saved Pods')).toBeNull();
   expect(document.body.textContent).not.toContain(
     pod.replace(/^https?:\/\//, ''),
@@ -1155,13 +1154,13 @@ it.each([
     const mounted = render(ui('single'));
     if (manage)
       expect(await podActionNames()).toEqual([
-        'Change sharing',
-        'Sign out on this device',
+        'Change sharing …',
+        'Remove from this device',
       ]);
     else {
       await screen.findByRole('button', { name: 'Check access' });
       expect(
-        screen.getByRole('button', { name: 'Change sharing' }),
+        screen.getByRole('button', { name: 'Change sharing …' }),
       ).toBeTruthy();
     }
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
@@ -1178,8 +1177,8 @@ it.each([
     ).toBeTruthy();
     if (manage) {
       mounted.rerender(ui('single'));
-      const signOut = await podAction('Sign out on this device');
-      await act(async () => signOut.click());
+      const remove = await podAction('Remove from this device');
+      await act(async () => remove.click());
       // Without a connection, single mode still permits the configured first sign-in.
       expect(
         await screen.findByRole('button', { name: 'Sign in' }),
@@ -1204,7 +1203,7 @@ it.each([false, true])(
       </SempodsProvider>
     );
     const view = render(ui('single'));
-    await screen.findByRole('button', { name: 'Change sharing' });
+    await screen.findByRole('button', { name: 'Change sharing …' });
     const input = screen.getByRole<HTMLInputElement>('combobox', {
       name: 'Pod address',
     });
@@ -1310,7 +1309,7 @@ it.each(['on-demand', 'required'] as const)(
     expectNoSurface();
     // Explicit management still shows the connection and its actions.
     fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
-    expect(await podActionNames()).toEqual(['Sign out on this device']);
+    expect(await podActionNames()).toEqual(['Remove from this device']);
     fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
     expectNoSurface();
     await act(async () => discovery.resolve());
@@ -1851,7 +1850,7 @@ it.each(['missing scopes', 'ended session'] as const)(
         screen.getByText('Review required feature access: tasks.'),
       ).toBeTruthy();
       expect(
-        screen.getByRole('button', { name: 'Change sharing' }),
+        screen.getByRole('button', { name: 'Change sharing …' }),
       ).toBeTruthy();
     } else {
       await waitFor(() =>
@@ -1910,8 +1909,8 @@ it.each(['en', 'de'] as const)(
     expect(row.contains(select)).toBe(true);
     expect(await podActionNames()).toEqual(
       de
-        ? ['Freigabe ändern', 'Auf diesem Gerät abmelden']
-        : ['Change sharing', 'Sign out on this device'],
+        ? ['Freigaben ändern …', 'Von diesem Gerät entfernen']
+        : ['Change sharing …', 'Remove from this device'],
     );
     const another = within(region).getByRole('button', {
       name: de ? 'Weiteren Pod verbinden' : 'Connect another Pod',
@@ -1983,8 +1982,8 @@ it('keeps sign-in to a new Pod first and open without a connection, and omits it
     </SempodsProvider>,
   );
   expect(await podActionNames()).toEqual([
-    'Change sharing',
-    'Sign out on this device',
+    'Change sharing …',
+    'Remove from this device',
   ]);
   expect(screen.queryByText('Connect another Pod')).toBeNull();
   expect(screen.queryByLabelText('Pod address')).toBeNull();
@@ -2123,7 +2122,7 @@ it.each(['app', 'management'] as const)(
     const navigations = f.navigate.mock.calls.length;
     if (from === 'management') {
       fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
-      fireEvent.click(await podAction('Change sharing'));
+      fireEvent.click(await podAction('Change sharing …'));
     } else fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     await waitFor(() =>
       expect(f.navigate).toHaveBeenCalledTimes(navigations + 1),

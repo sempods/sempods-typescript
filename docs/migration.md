@@ -4,6 +4,27 @@ Use this guide when moving an older frontend onto app-sdk, changing a deployment
 identity or updating a preview SDK. It describes a deliberate migration, not an
 automatic conversion of legacy app data or stored credentials.
 
+## Pending release: Pod actions for an app's own panel
+
+The source adds `usePodActions` to `@sempods/app-sdk/react` and changes the
+actions of `AppAccess`'s **Pods & sharing** (#499). This is not part of
+published 0.10.0; upgrade all three SDK packages together after the containing
+release exists.
+
+- **Remove from this device** now also signs out a signed-in, restoring or
+  unreachable Pod, in one step (`forget`). Its row no longer offers **Sign out
+  on this device**. Tests or guides that name that action in management use
+  removal instead; an app that wants it in its own panel passes
+  `usePodActions({ signOut: true })`. `useApp().disconnect(id)` is unchanged.
+- The sharing action is labelled **Change sharing …** / **Freigaben ändern …**
+  (`controls.updateAccess`), in management, the sign-in prompt and
+  `ContextAccess`. Tests that find it by its old name change with it; an app
+  can name its Contexts there, for example
+  `messages={{ controls: { updateAccess: 'Bereiche freigeben …' } }}`.
+- An app that rebuilt the per-Pod actions from `useApp()` and `useAppState()`
+  renders them from `usePodActions` instead
+  ([Pod actions in an own panel](react-authoring.md#pod-actions-in-an-own-panel)).
+
 ## From 0.9.0 to 0.10.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to

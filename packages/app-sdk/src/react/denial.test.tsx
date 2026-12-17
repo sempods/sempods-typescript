@@ -44,7 +44,7 @@ const text = {
     unchanged:
       'The change was not confirmed: the consent was cancelled or declined at the Pod. This app goes on with its current session.',
     signIn: 'Sign in',
-    change: 'Change sharing',
+    change: 'Change sharing …',
     loginRequired:
       'The pod asked you to sign in at its provider first. Sign in there, then try again.',
   },
@@ -55,7 +55,7 @@ const text = {
     unchanged:
       'Die Änderung wurde nicht bestätigt: Die Zustimmung wurde beim Pod abgebrochen oder abgelehnt. Diese App arbeitet mit ihrer bisherigen Sitzung weiter.',
     signIn: 'Anmelden',
-    change: 'Freigabe ändern',
+    change: 'Freigaben ändern …',
     loginRequired:
       'Der Pod verlangt, dass du dich zuerst bei seinem Anbieter anmeldest. Melde dich dort an und versuche es dann erneut.',
   },

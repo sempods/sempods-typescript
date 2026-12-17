@@ -322,7 +322,7 @@ export async function checkWidgets(page, origin, data) {
     .click();
   await podActions(page);
   await page
-    .getByRole('button', { name: 'Change sharing', exact: true })
+    .getByRole('button', { name: 'Change sharing …', exact: true })
     .click();
   await page.getByRole('alertdialog').waitFor();
   await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
@@ -363,7 +363,7 @@ export async function checkWidgets(page, origin, data) {
   // Programmatic click deliberately bypasses inert hit testing; the action must guard too.
   await podActionsButton(page).evaluate((button) => button.click());
   await page
-    .getByRole('button', { name: 'Change sharing', exact: true })
+    .getByRole('button', { name: 'Change sharing …', exact: true })
     .evaluate((button) => button.click());
   assert.equal(await page.getByRole('alertdialog').count(), 0);
   assert.equal(new URL(page.url()).pathname, '/app');
@@ -396,7 +396,7 @@ export async function checkWidgets(page, origin, data) {
   await page.unroute('**/widgets-pod/_system/resources/**', lost);
   await podActions(page);
   await page
-    .getByRole('button', { name: 'Change sharing', exact: true })
+    .getByRole('button', { name: 'Change sharing …', exact: true })
     .click();
   await page.getByRole('alertdialog').waitFor();
   await page.getByRole('button', { name: 'Keep editing', exact: true }).click();

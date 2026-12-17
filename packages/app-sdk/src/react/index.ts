@@ -17,6 +17,15 @@ export type {
   AccessPromptProps,
   AccessPromptsProps,
 } from './access-prompts.js';
+export { usePodActions } from './access-pods.js';
+export type {
+  PodAction,
+  PodActionKey,
+  PodActionRow,
+  PodActions,
+  PodActionsOptions,
+  PodView,
+} from './access-pods.js';
 export { Notices, useNotice, useNotices } from './notices.js';
 export type {
   Notice,

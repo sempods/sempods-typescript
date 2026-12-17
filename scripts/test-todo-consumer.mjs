@@ -954,7 +954,7 @@ try {
     await menu(page, 'Pods & sharing');
     await podActions(page);
     await page
-      .getByRole('button', { name: 'Change sharing', exact: true })
+      .getByRole('button', { name: 'Change sharing …', exact: true })
       .click();
     await page.getByRole('alertdialog').waitFor();
     await page
@@ -1443,7 +1443,7 @@ try {
     );
     await podActions(page);
     await page
-      .getByRole('button', { name: 'Change sharing', exact: true })
+      .getByRole('button', { name: 'Change sharing …', exact: true })
       .click();
     await page.getByRole('alertdialog').waitFor();
     // The reset's margin:0 does not move the confirmation off centre.
@@ -1519,7 +1519,7 @@ try {
     );
     await podActions(management);
     const [itemFill, , , itemBorder] = await look(
-      management.getByRole('button', { name: 'Change sharing', exact: true }),
+      management.getByRole('button', { name: 'Change sharing …', exact: true }),
     );
     assert.deepEqual(
       [itemFill, itemBorder],
@@ -1602,7 +1602,7 @@ try {
     await page.route('**/.well-known/oauth-protected-resource', holdDiscovery);
     await podActions(page);
     await page
-      .getByRole('button', { name: 'Change sharing', exact: true })
+      .getByRole('button', { name: 'Change sharing …', exact: true })
       .click();
     await discoveryStarted;
     const newDraft = page.getByLabel('New task', { exact: true });

@@ -35,7 +35,7 @@ async function openPodActions(pod?: string) {
 
 /**
  * Opens a Pod row's actions (unless open) and returns the one named
- * `action`, for example "Sign out on this device".
+ * `action`, for example "Remove from this device".
  */
 export async function podAction(action: string | RegExp, pod?: string) {
   return within(await openPodActions(pod)).getByRole('button', {

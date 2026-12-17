@@ -7,7 +7,7 @@
 // { id, pass, ... }.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { actionsName, podActions, podActionsButton } from './pod-actions.mjs';
+import { actionsName, podActionsButton } from './pod-actions.mjs';
 
 const contrastScript = readFileSync(
   join(import.meta.dirname, 'ui-contrast.js'),
@@ -1269,8 +1269,8 @@ async function interaction({ browser, origin, engine }) {
             box.x + box.width <= viewport.width &&
             group.role === 'group' &&
             actionsName.test(group.name ?? '') &&
-            names.includes('Change sharing') &&
-            names.includes('Sign out on this device') &&
+            names.includes('Change sharing …') &&
+            names.includes('Remove from this device') &&
             firstFocused &&
             actionsGone &&
             backOnMore &&
@@ -6947,7 +6947,8 @@ async function accessSettings({ browser, origin, engine }) {
   } finally {
     await ending.context.close();
   }
-  // A remembered Pod: signed in, then signed out through management.
+  // A remembered Pod: signed in, then signed out keeping its address, as an
+  // app's own panel does (`usePodActions({ signOut: true })`, #499).
   const remembered = await newPage(browser);
   try {
     const p = remembered.page;
@@ -6956,21 +6957,14 @@ async function accessSettings({ browser, origin, engine }) {
         'remembered-pod-gate-and-forget-without-writes',
         async () => {
           await signIn(p, origin);
-          await p.getByRole('button', { name: 'Menu', exact: true }).click();
-          await p.getByRole('menuitem', { name: 'Pods & sharing' }).click();
-          // Management stays open above the gate after the sign-out.
-          const sheet = p.getByRole('dialog', { name: /Pods & sharing/ });
-          // The Pod's own actions sign out on this device (#386).
-          await podActions(sheet);
-          await sheet
-            .getByRole('button', { name: 'Sign out on this device' })
-            .click();
+          await p.evaluate(async () => {
+            const [entry] = window.gateRuntime.getSnapshot();
+            await window.gateRuntime.disconnect(entry.id);
+          });
           const gate = p.locator('dialog[data-sempods-ui="gate"]');
           await gate
             .getByRole('button', { name: 'Sign in', exact: true })
             .waitFor();
-          await sheet.getByRole('button', { name: 'Close' }).click();
-          await gone(sheet);
           await gate.getByRole('button', { name: 'Settings' }).click();
           const dialog = p.locator('dialog[data-sempods-ui="settings"]');
           await dialog.getByRole('radio', { name: 'Deutsch' }).check();
@@ -7272,7 +7266,7 @@ async function addPod({ browser, origin, engine }) {
         const label = await primary.textContent();
         const count = await pods.getByRole('listitem').count();
         return {
-          pass: label === 'Change sharing' && count === 1,
+          pass: label === 'Change sharing …' && count === 1,
           label,
           count,
         };
