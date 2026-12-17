@@ -111,6 +111,15 @@ export interface AppAccessProps {
    */
   readonly podViewDescription?: ReactNode;
   /**
+   * Management also offers **Sign out on this device** beside **Remove from
+   * this device**: it signs out and keeps the address, so the next visit
+   * waits for **Sign in**. For an app that signs in on its own
+   * (`firstSignIn: 'silent'`), where a removed Pod signs in again without a
+   * click. Off by default: removing signs out too (#499). With
+   * `rememberPods: false` both remove the address.
+   */
+  readonly signOut?: boolean;
+  /**
    * Shows management (`open`) as a modal dialog with a title and a close
    * button; Escape, the close button and a click beside it call this, which
    * should set `open` to false. Without it, management renders in place.
@@ -390,9 +399,10 @@ function AccessSection({
   style,
   podView = 'selected',
   podViewDescription,
+  signOut = false,
   add: addStep,
 }: ContextAccessProps &
-  Pick<AppAccessProps, 'podView' | 'podViewDescription'> & {
+  Pick<AppAccessProps, 'podView' | 'podViewDescription' | 'signOut'> & {
     readonly manage: boolean;
     readonly asDialog?: boolean;
     /** The dialog's own step, whose back action is in its header. */
@@ -551,6 +561,7 @@ function AccessSection({
               podAddress={podAddress}
               podView={podView}
               podViewDescription={podViewDescription}
+              signOut={signOut}
               add={add}
               notice={notice}
               {...(podAddressPrefix !== undefined ? { podAddressPrefix } : {})}
@@ -944,6 +955,7 @@ function ManagementConnections({
   podAddressPrefix,
   podView,
   podViewDescription,
+  signOut,
   add,
   notice,
 }: {
@@ -957,6 +969,7 @@ function ManagementConnections({
   readonly body: ConnectionBody;
   readonly podView: PodView;
   readonly podViewDescription?: ReactNode;
+  readonly signOut: boolean;
   readonly add: AddStep;
   readonly notice: boolean;
 }) {
@@ -972,6 +985,7 @@ function ManagementConnections({
       podNames={podNames}
       podView={podView}
       podViewDescription={podViewDescription}
+      signOut={signOut}
       contextRequired={contextRequired}
       switching={switching}
       recheck={recheck}

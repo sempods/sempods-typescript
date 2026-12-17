@@ -1634,26 +1634,27 @@ const counts = usePodLoads(
 
 ### AppAccess props
 
-| Prop                     | Type                              | Effect                                                                                                                                 |
-| ------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `appName`                | `string` (required)               | The app's name on sign-in and recovery                                                                                                 |
-| `icon`                   | `ReactNode`                       | Decorative app icon, usually `<img src="/icon.png" alt="" />`                                                                          |
-| `description`            | `ReactNode`                       | One line under the name on sign-in only; never sent to the Pod, not a consent purpose or scope                                         |
-| `podNames`               | `Record<string, string>`          | Exact canonical Pod URL → display name; the address stays visible, duplicates are disambiguated                                        |
-| `podAddress`             | `'visible'` \| `'hidden'`         | `'hidden'` omits the address at sign-in while exactly one Pod is permitted; see [sign-in](#sign-in-and-pod-addresses)                  |
-| `podAddressPrefix`       | `string`                          | Initial editable address, default `https://sempods.org/`; empty disables it. Never changes permitted Pods or a configured target.      |
-| `open`                   | `boolean`                         | Host-owned **Pods & sharing** management; never starts a login, demands discovery in on-demand mode                                    |
-| `onClose`                | `() => void`                      | Management as a modal dialog; Escape, **Close** and a click beside it call this to reset `open`. Without it, management is in place    |
-| `podView`                | `'selected'` \| `'combined'`      | How the app's view uses its Pods: `selected` (default) marks the active Pod **Selected**; `combined` shows several at once, no switch  |
-| `podViewDescription`     | `ReactNode`                       | With `podView="combined"`: one short line above management's Pod list on which Pods this view shows                                    |
-| `only`                   | `'management'`                    | Renders management alone (while `open`), for an app that places the gate, Context surface and prompts itself                           |
-| `focusTarget`            | `RefObject<HTMLElement \| null>`  | Focus returns here when the focused surface hides after its guarded transition (not for visible retry or error feedback)               |
-| `settings`               | `{ label, content, icon? }`       | The app's own settings while the gate blocks, in a dialog above it; see [settings before sign-in](#app-settings-before-sign-in)        |
-| `startup`                | `'screen'` \| `'none'`            | `'screen'` (default) shows the [startup screen](#startup-screen-and-static-splash) while the app starts; `'none'` leaves it to the app |
-| `mode`                   | `'single'` \| `'multiple'`        | `'single'` hides adding another Pod once one is selected; presentation only, enforce with runtime `allowedPods`                        |
-| `headingLevel`           | `1` \| `2`                        | Default: `h1` for first sign-in, `h2` for recovery and management. Use `2` under a host title                                          |
-| `components.Connections` | `ComponentType<ConnectionsProps>` | Replaces the connection view; see [replacing it](#replacing-the-connection-view)                                                       |
-| `className`, `style`     | `string`, `CSSProperties`         | Styling of the gate and the Context surface, for example `--sempods-*` tokens, which also cover the gate's whole layer                 |
+| Prop                     | Type                              | Effect                                                                                                                                    |
+| ------------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `appName`                | `string` (required)               | The app's name on sign-in and recovery                                                                                                    |
+| `icon`                   | `ReactNode`                       | Decorative app icon, usually `<img src="/icon.png" alt="" />`                                                                             |
+| `description`            | `ReactNode`                       | One line under the name on sign-in only; never sent to the Pod, not a consent purpose or scope                                            |
+| `podNames`               | `Record<string, string>`          | Exact canonical Pod URL → display name; the address stays visible, duplicates are disambiguated                                           |
+| `podAddress`             | `'visible'` \| `'hidden'`         | `'hidden'` omits the address at sign-in while exactly one Pod is permitted; see [sign-in](#sign-in-and-pod-addresses)                     |
+| `podAddressPrefix`       | `string`                          | Initial editable address, default `https://sempods.org/`; empty disables it. Never changes permitted Pods or a configured target.         |
+| `open`                   | `boolean`                         | Host-owned **Pods & sharing** management; never starts a login, demands discovery in on-demand mode                                       |
+| `onClose`                | `() => void`                      | Management as a modal dialog; Escape, **Close** and a click beside it call this to reset `open`. Without it, management is in place       |
+| `podView`                | `'selected'` \| `'combined'`      | How the app's view uses its Pods: `selected` (default) marks the active Pod **Selected**; `combined` shows several at once, no switch     |
+| `podViewDescription`     | `ReactNode`                       | With `podView="combined"`: one short line above management's Pod list on which Pods this view shows                                       |
+| `signOut`                | `boolean`                         | Management also offers **Sign out on this device** (keeps the address) beside removal; default off. For apps with `firstSignIn: 'silent'` |
+| `only`                   | `'management'`                    | Renders management alone (while `open`), for an app that places the gate, Context surface and prompts itself                              |
+| `focusTarget`            | `RefObject<HTMLElement \| null>`  | Focus returns here when the focused surface hides after its guarded transition (not for visible retry or error feedback)                  |
+| `settings`               | `{ label, content, icon? }`       | The app's own settings while the gate blocks, in a dialog above it; see [settings before sign-in](#app-settings-before-sign-in)           |
+| `startup`                | `'screen'` \| `'none'`            | `'screen'` (default) shows the [startup screen](#startup-screen-and-static-splash) while the app starts; `'none'` leaves it to the app    |
+| `mode`                   | `'single'` \| `'multiple'`        | `'single'` hides adding another Pod once one is selected; presentation only, enforce with runtime `allowedPods`                           |
+| `headingLevel`           | `1` \| `2`                        | Default: `h1` for first sign-in, `h2` for recovery and management. Use `2` under a host title                                             |
+| `components.Connections` | `ComponentType<ConnectionsProps>` | Replaces the connection view; see [replacing it](#replacing-the-connection-view)                                                          |
+| `className`, `style`     | `string`, `CSSProperties`         | Styling of the gate and the Context surface, for example `--sempods-*` tokens, which also cover the gate's whole layer                    |
 
 ### What AppAccess shows
 
@@ -1745,7 +1746,11 @@ function AppContent() {
   guarded switch, asking before drafts are left), and **Remove from this
   device**, which signs out and removes the address in one step; a
   signed-out Pod offers **Sign in** and **Remove from this device**, an
-  unreachable one **Try again**. Removal stays on this device; revoking
+  unreachable one **Try again**. An app that signs in on its own
+  (`firstSignIn: 'silent'`) passes `signOut` to also offer **Sign out on
+  this device**: a removed Pod signs in again on the next visit without a
+  click, a signed-out one waits for **Sign in**. With `rememberPods: false`
+  both remove the address. Removal stays on this device; revoking
   access is the Pod's consent behind **Change sharing …**. An app can name
   its Contexts in that label, for example
   `messages={{ controls: { updateAccess: 'Share lists …' } }}` on the

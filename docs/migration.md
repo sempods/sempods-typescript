@@ -14,8 +14,10 @@ release exists.
 - **Remove from this device** now also signs out a signed-in, restoring or
   unreachable Pod, in one step (`forget`). Its row no longer offers **Sign out
   on this device**. Tests or guides that name that action in management use
-  removal instead; an app that wants it in its own panel passes
-  `usePodActions({ signOut: true })`. `useApp().disconnect(id)` is unchanged.
+  removal instead. An app that wants it back passes `signOut` to `AppAccess`,
+  or `usePodActions({ signOut: true })` in its own panel; an app with
+  `firstSignIn: 'silent'` needs it to let a person sign out and stay signed
+  out. `useApp().disconnect(id)` is unchanged.
 - The sharing action is labelled **Change sharing …** / **Freigaben ändern …**
   (`controls.updateAccess`), in management, the sign-in prompt and
   `ContextAccess`. Tests that find it by its old name change with it; an app
