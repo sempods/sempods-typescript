@@ -286,6 +286,13 @@ export default { root: 'app', plugins: [tailwindcss()], build: { outDir: 'dist',
     'data-exiting\\:animate-out',
   ])
     assert.ok(css.includes(candidate), `built CSS lacks ${candidate}`);
+  // The documented marker of the kit's stylesheet (#496) survives the
+  // production build.
+  assert.match(
+    css,
+    /--sempods-app-ui-loaded:\s*1\b/,
+    'built CSS lacks the stylesheet marker',
+  );
 
   if (args.includes('--keep')) {
     // Debugging: keep the built app and a Pod running until interrupted.
