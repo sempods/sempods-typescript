@@ -1816,8 +1816,12 @@ function PodRows() {
   `use`. `signOut: true` adds **Sign out on this device** beside **Remove
   from this device**, for example on shared devices; by default removal
   signs out too.
-- Disable a row's actions while `held`, and show `failure` in its row.
-  Check what the app may use in a Pod when its row opens
+- Disable a row's actions while `held`, and show `failure` in its row. A
+  held Pod's `run` does nothing either, and `run` always checks the Pod's
+  current actions, also when an app's menu kept it from an earlier render.
+- `failure` also says when a sign-out or removal could not be saved on this
+  device; it stays until **Try again** saves it, also in a panel mounted later.
+- Check what the app may use in a Pod when its row opens
   (`useApp().refreshContexts(id)`), as management does, rather than with a
   button of its own.
 

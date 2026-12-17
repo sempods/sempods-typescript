@@ -218,6 +218,79 @@ it('removes a signed-in Pod in one step', async () => {
   );
 });
 
+it.each([
+  [
+    'remove',
+    'delete',
+    'This Pod was not forgotten on this device. Try forgetting it again.',
+  ],
+  [
+    'sign-out',
+    'put',
+    'Sign-out was not saved on this device. Try signing out again.',
+  ],
+] as const)(
+  'reports a %s that could not be saved in the Pod’s row until a retry saves it',
+  async (key, method, message) => {
+    const f = fixture();
+    const { runtime, id } = await f.login();
+    cleanups.push(() => runtime.dispose());
+    const view = render(
+      <SempodsProvider runtime={runtime}>
+        <Panel signOut />
+      </SempodsProvider>,
+    );
+    await waitFor(() => expect(keys(pod)).toContain(key));
+    const write = vi
+      .spyOn(IDBObjectStore.prototype, method)
+      .mockImplementation(() => {
+        throw new Error('private fixture storage detail');
+      });
+    // The runtime resolves without saving (`blocked-locally`): no rejection.
+    await act(async () => pods!.run(id, key));
+    await waitFor(() => expect(keys(pod)).toEqual(['retry']));
+    expect(pods!.of(id).failure).toBe(message);
+    expect(within(panelRow(pod)).getByRole('alert').textContent).toBe(message);
+    // It follows the session, so a panel mounted later shows it too.
+    view.unmount();
+    render(
+      <SempodsProvider runtime={runtime}>
+        <Panel signOut />
+      </SempodsProvider>,
+    );
+    expect(pods!.of(id).failure).toBe(message);
+    write.mockRestore();
+    await waitFor(() => expect(pods!.of(id).held).toBe(false));
+    await act(async () => pods!.run(id, 'retry'));
+    await waitFor(() => expect(pods!.of(id).failure).toBeNull());
+  },
+);
+
+it('checks the Pod’s current actions when a kept `run` is called', async () => {
+  const f = fixture();
+  const { runtime, id } = await f.login();
+  cleanups.push(() => runtime.dispose());
+  render(
+    <SempodsProvider runtime={runtime}>
+      <Panel />
+    </SempodsProvider>,
+  );
+  await waitFor(() => expect(keys(pod)).toEqual(['share', 'remove']));
+  // An app's menu keeps the command from this render.
+  const { run } = pods!;
+  await act(async () => void (await runtime.disconnect(id)));
+  await waitFor(() => expect(keys(pod)).toEqual(['sign-in', 'remove']));
+  const authorize = vi.spyOn(runtime, 'beginAuthorization');
+  const navigations = f.navigate.mock.calls.length;
+  await act(async () => run(id, 'share'));
+  expect(authorize).not.toHaveBeenCalled();
+  expect(f.navigate).toHaveBeenCalledTimes(navigations);
+  expect(runtime.getSnapshot()[0]?.session).toEqual({
+    kind: 'signed-out',
+    problem: 'disconnected',
+  });
+});
+
 it('offers a signed-out Pod its sign-in and removal, and shows a failed sign-in in its row', async () => {
   const { f, runtime } = await alicesAndBobs();
   await runtime.disconnect(idOf(runtime, pod));
@@ -263,6 +336,10 @@ it('offers an unreachable Pod its retry, holding only that Pod meanwhile', async
   const retried = pods!.run(idOf(next, bob), 'retry');
   await waitFor(() => expect(pods!.of(idOf(next, bob)).held).toBe(true));
   expect(pods!.of(idOf(next, pod)).held).toBe(false);
+  // The hold also binds a panel that calls `run` without its disabled state.
+  const forget = vi.spyOn(next, 'forget');
+  await act(async () => pods!.run(idOf(next, bob), 'remove'));
+  expect(forget).not.toHaveBeenCalled();
   await act(async () => answer());
   await act(async () => retried);
   await waitFor(() =>

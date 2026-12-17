@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useApp, useAppState } from './app.js';
+import { useCommands } from './commands.js';
 import { useSdkLocale } from './locale.js';
 import { AccessNotice, endedMessage } from './components.js';
 import { contextName, distinctName, podName } from './names.js';
@@ -68,7 +69,9 @@ export function useAccessAction() {
   /**
    * Runs `task`, holding the actions of `scope` (all of them without one).
    * Its failure shows for `row` when given, else for that scope: an action of
-   * one Pod that holds the whole view still reports in that Pod's row.
+   * one Pod that holds the whole view still reports in that Pod's row. It
+   * does not start while that row's own action runs, nor while any guarded
+   * action does, also before the render that disables the controls (#499).
    */
   async function act(
     task: () => Promise<unknown>,
@@ -78,7 +81,13 @@ export function useAccessAction() {
     const key = scope ?? null;
     const reported = row ?? key;
     const flights = inFlight.current;
-    if (unavailable || flights.has(key)) return;
+    if (
+      unavailable ||
+      flights.has(null) ||
+      flights.has(key) ||
+      (row !== undefined && flights.has(row))
+    )
+      return;
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && focused !== document.body)
       actionFocus.current.set(key, focused);
@@ -139,7 +148,11 @@ export interface PodActionRow {
    * of this Pod runs. Disable them; do not hide them.
    */
   readonly held: boolean;
-  /** The localized failure of this Pod's last action, for its row. */
+  /**
+   * The localized failure for this Pod's row: its last action's, else a
+   * sign-out or removal that could not be saved on this device, until a
+   * retry saves it.
+   */
   readonly failure: string | null;
 }
 
@@ -168,8 +181,9 @@ export interface PodActions {
    * `AppAccess`: one action at a time, a guarded change holds every Pod, a
    * retry only its own. The control that started it gets the focus back once
    * it is enabled again. An action no longer offered (the Pod changed
-   * meanwhile) does nothing. Settles when the action did; a failure shows in
-   * `of(connectionId).failure`, never as a rejection.
+   * meanwhile) does nothing: `run` always checks the Pod's current actions,
+   * also when called from an earlier render. Settles when the action did; a
+   * failure shows in `of(connectionId).failure`, never as a rejection.
    */
   run(connectionId: string, key: PodActionKey): Promise<void>;
 }
@@ -199,7 +213,8 @@ interface RunnablePodAction extends PodAction {
  * ));
  */
 export function usePodActions(options: PodActionsOptions = {}): PodActions {
-  return usePodActionsWith(useAccessAction(), options);
+  const { of, run } = usePodActionsWith(useAccessAction(), options);
+  return { of, run };
 }
 
 /** `usePodActions` on a guard the caller shares with its other controls. */
@@ -335,18 +350,18 @@ function usePodActionsWith(
   const entryOf = (connectionId: string) =>
     state.connections.find((entry) => entry.id === connectionId);
   const { act, unavailable, holds, failureOf } = guard;
-  return {
-    of(connectionId: string): PodActionRow {
-      const entry = entryOf(connectionId);
-      const failure = failureOf(connectionId);
-      return {
-        actions: entry
-          ? actionsOf(entry).map(({ key, label }) => ({ key, label }))
-          : [],
-        held: unavailable || holds(connectionId),
-        failure: failure ? error(failure.cause) : null,
-      };
-    },
+  // A sign-out or removal that resolved without being saved (`blocked-locally`)
+  // throws nothing: its message follows the session, until a retry saves it.
+  const unsaved = (entry: Connection | undefined) => {
+    const s = entry?.session;
+    if (s?.kind !== 'ended' || s.saved !== false) return null;
+    return (
+      (s.forget ? m.controls.forgetFailed : m.controls.disconnectFailed) ?? null
+    );
+  };
+  // Resolved against the latest committed render, so a `run` an app kept
+  // from an earlier one never starts an action the Pod no longer offers.
+  const { run } = useCommands([app], {
     run(connectionId: string, key: PodActionKey): Promise<void> {
       const entry = entryOf(connectionId);
       const action = entry
@@ -359,6 +374,22 @@ function usePodActionsWith(
         connectionId,
       );
     },
+  });
+  return {
+    of(connectionId: string): PodActionRow {
+      const entry = entryOf(connectionId);
+      const failure = failureOf(connectionId);
+      return {
+        actions: entry
+          ? actionsOf(entry).map(({ key, label }) => ({ key, label }))
+          : [],
+        held: unavailable || holds(connectionId),
+        failure: failure ? error(failure.cause) : unsaved(entry),
+      };
+    },
+    run,
+    /** The unsaved sign-out or removal alone, for `AppAccess`'s own line. */
+    unsavedOf: (connectionId: string) => unsaved(entryOf(connectionId)),
   };
 }
 
@@ -401,7 +432,7 @@ export function PodManagement({
   const { messages: m, error } = useSdkLocale();
   const id = useId();
   const guard = useAccessAction();
-  const { act, failure } = guard;
+  const { act, failure, failureOf } = guard;
   // The rows render from the list an app's own panel gets (#499).
   const pods = usePodActionsWith(guard, { podView });
   const combined = podView === 'combined';
@@ -589,10 +620,12 @@ export function PodManagement({
           const rowId = `${id}-${entry.id}`;
           const name = nameOf(entry);
           const marker = markerOf(entry);
-          const { actions, held, failure: ownFailure } = pods.of(entry.id);
+          const { actions, held } = pods.of(entry.id);
+          // Each on its own line: an unsaved sign-out or removal, and this
+          // Pod's failed action, also one that held the view.
+          const unsaved = pods.unsavedOf(entry.id);
+          const actionFailure = failureOf(entry.id);
           const open = isOpen(entry);
-          const s = entry.session;
-          const failedSave = s.kind === 'ended' && s.saved === false;
           const actionsLabel = m.podActions?.(name) ?? name;
           return (
             <div
@@ -682,15 +715,11 @@ export function PodManagement({
                 )}
               </div>
               {/* A failed sign-out or removal stays visible, also collapsed. */}
-              {failedSave && (
-                <p role="alert">
-                  {s.forget
-                    ? m.controls.forgetFailed
-                    : m.controls.disconnectFailed}
-                </p>
-              )}
+              {unsaved && <p role="alert">{unsaved}</p>}
               {/* A failed action of this Pod, also one that held the view. */}
-              {ownFailure && <p role="alert">{ownFailure}</p>}
+              {actionFailure && (
+                <p role="alert">{error(actionFailure.cause)}</p>
+              )}
               <div
                 id={`${rowId}-details`}
                 className="sp-pod-details"
