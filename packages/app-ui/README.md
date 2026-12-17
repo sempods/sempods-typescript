@@ -87,6 +87,12 @@ explains the order and which app rules still override SDK rules.
   menus and selects when the person asks for reduced motion
   (`prefers-reduced-motion: reduce`); other animations, such as a spinner,
   keep running.
+- the marker `--sempods-app-ui-loaded: 1` on the root, part of the
+  stylesheet's contract: a tool, such as a theme check, asks whether the kit's
+  stylesheet is active, through any import path, with
+  `getComputedStyle(document.documentElement).getPropertyValue('--sempods-app-ui-loaded').trim() === '1'`
+  instead of looking for internal rules such as the bridge or the variant
+  selectors.
 
 ## The theme contract
 

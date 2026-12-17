@@ -2354,7 +2354,10 @@ background, set `--sempods-field-line` with at least 3:1 contrast.
 
 On Tailwind CSS 4, [@sempods/app-ui](../packages/app-ui/README.md) sets all of
 these tokens from one palette and adds shadcn/ui components that work inside
-SDK editors and beside SDK confirmations.
+SDK editors and beside SDK confirmations. Its stylesheet marks the root with
+`--sempods-app-ui-loaded: 1`, part of its contract: a tool reads that
+property on `document.documentElement` to tell a kit app from one with its own
+styles.
 
 React 19 [hoists the scoped sheets](https://react.dev/reference/react-dom/components/style);
 they need a CSP that allows inline styles, otherwise build presentation from

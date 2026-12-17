@@ -21,6 +21,9 @@
  *   3. The bridge to the SDK's --sempods-* tokens, read from parts 1 and 2.
  *   4. A solid focus outline in the ring colour.
  *   5. No overlay animations for people who ask for reduced motion.
+ *
+ * The root also carries --sempods-app-ui-loaded: 1, a documented marker that
+ * tells a tool this stylesheet is active, however the app imports it.
  */
 
 /* The package's classes are in its built JavaScript, which Tailwind's
@@ -123,6 +126,14 @@
 /* Defaults in the lowest layer without specificity: any :root rule of the
    app's theme.css wins, whatever its layer or order. */
 @layer theme {
+  /* The kit's stylesheet is active: a tool reads
+     getComputedStyle(document.documentElement)
+       .getPropertyValue('--sempods-app-ui-loaded').trim() === '1'
+     instead of looking for internal rules. Part of the contract. */
+  :where(:root) {
+    --sempods-app-ui-loaded: 1;
+  }
+
   /* 1. Palette roles. */
   :where(:root) {
     color-scheme: light dark;

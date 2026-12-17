@@ -3341,6 +3341,36 @@ async function theme({ browser, origin }) {
           }
       }
     }
+    // The documented marker of the kit's stylesheet (#496): set through the
+    // app's import and the host's without Preflight, and gone without the
+    // stylesheet, so a tool can tell a kit app from one with its own styles.
+    await page.goto(origin + '/');
+    results.push(
+      await attempt('stylesheet marker', () =>
+        page.evaluate(async () => {
+          const marker = () =>
+            getComputedStyle(document.documentElement)
+              .getPropertyValue('--sempods-app-ui-loaded')
+              .trim();
+          const link = document.querySelector('link[rel=stylesheet]');
+          const app = marker();
+          await new Promise((resolve, reject) => {
+            link.addEventListener('load', resolve, { once: true });
+            link.addEventListener('error', reject, { once: true });
+            link.setAttribute('href', '/no-preflight.css');
+          });
+          const host = marker();
+          link.remove();
+          const none = marker();
+          return {
+            pass: app === '1' && host === '1' && none === '',
+            app,
+            host,
+            none,
+          };
+        }),
+      ),
+    );
     await page.goto(origin + '/?theme=contrast-control');
     for (const scheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: scheme });

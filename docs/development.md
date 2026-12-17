@@ -256,6 +256,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   - the packed theme checker on the default and fresh palettes across all six
     action combinations in both schemes, including rest and hover parity
     with the reference buttons and controls with known failing roles;
+  - the stylesheet's root marker `--sempods-app-ui-loaded` (#496) in the
+    built CSS, under the app's import and the host without Preflight, and its
+    absence once the stylesheet is gone;
   - rendered contrast (`scripts/ui-contrast.js`): 19 controls that must pass or
     fail as stated, then seven states × two palettes with every action and
     secondary variant × light and dark × 375 and 1280px, including hovered,
