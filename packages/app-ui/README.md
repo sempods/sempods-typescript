@@ -789,7 +789,8 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   ([SDK editor](https://github.com/sempods/sempods-typescript/blob/v0.10.0/docs/react-authoring.md#editing-a-form-useresourceeditor)). The footer's
   divider meets the heading's edges, its actions start and end with the
   fields, it keeps clear of the bottom safe area, and it stays at the bottom
-  edge while the content scrolls. Below 320px high it scrolls with the
+  edge while the content scrolls, and a focused field scrolls clear of its
+  height, wrapped rows included. Below 320px high it scrolls with the
   content, as the heading does. An app's own form gets the same footer from
   `ScreenDialogFooter`, so an app needs no gutter rules of its own.
 
@@ -799,8 +800,11 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   dialog's last content and spans its width. Its actions follow
   `DialogFooter`: one row in reading order, Cancel first and the confirming
   action last, wrapping at the end, with 44px targets. A field reached with
-  Tab scrolls clear of one row of actions; centred, the footer keeps the
-  dialog's rounded corners.
+  Tab, or the caret of one being typed in, scrolls clear of the footer's
+  height, also when its actions wrap to more rows: the footer measures itself
+  and the dialog reserves that height (`--sempods-frame-footer`), as for a
+  plain `ResourceEditor`. Centred, the footer keeps the dialog's rounded
+  corners.
 - **`ContextSwitch`**: the standard header chooser for an app working in one
   Context at a time, across all connected Pods. Supply the app's `title`, an
   optional decorative `icon`, its word for a Context (`label`, e.g. "List"),

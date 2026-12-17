@@ -653,3 +653,56 @@ it('in a host frame an outcome that arrives while hidden does not scroll on reve
   expect(message(notice)).toBeTruthy();
   expect(scrolled).toEqual([]);
 });
+
+// The wrapped height itself is the UI gate's (`screen-footer-*-wrapped-caret`);
+// this proves the contract: in a host frame the plain editor reports its
+// actions' height to the frame (`--sempods-frame-footer`, its scroll padding)
+// and to its review (`--sp-footer`) as it changes, and drops it when it goes;
+// outside a frame it reports nothing (#498).
+it('in a host frame a plain editor tells the frame its footer height (#498)', async () => {
+  let report = () => {};
+  let observed: { target: Element; box?: string | undefined } | undefined;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        report = callback;
+      }
+      observe(target: Element, options?: { box?: string }) {
+        observed = { target, box: options?.box };
+      }
+      disconnect() {}
+    },
+  );
+  let height = 77;
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
+    () => height,
+  );
+  const framed = await setup({
+    presentation: 'plain',
+    closable: true,
+    framed: true,
+  });
+  const frame = framed.editor.closest<HTMLElement>('[data-sempods-frame]')!;
+  const row = framed.editor.querySelector(':scope > .sp-sdk-actions');
+  const footer = () => [
+    frame.style.getPropertyValue('--sempods-frame-footer'),
+    (framed.editor as HTMLElement).style.getPropertyValue('--sp-footer'),
+  ];
+  expect(observed).toEqual({ target: row, box: 'border-box' });
+  expect(footer()).toEqual(['77px', '77px']);
+  height = 129;
+  act(() => report());
+  expect(footer()).toEqual(['129px', '129px']);
+  // Closed, the editor goes and so does its footer.
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await screen.findByText('Closed');
+  expect(footer()).toEqual(['', '']);
+  cleanup();
+  observed = undefined;
+  const plain = await setup({ presentation: 'plain', closable: true });
+  expect(observed).toBeUndefined();
+  expect(
+    (plain.editor as HTMLElement).style.getPropertyValue('--sp-footer'),
+  ).toBe('');
+});

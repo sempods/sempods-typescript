@@ -623,7 +623,11 @@ supplies save, delete, discard and comparison controls around your inputs.
   so an app frame keeps that space as its last box rather than as
   `padding-bottom`; otherwise the row stops short of the edge. Content after
   the editor, or an outcome notice after the row, keeps that space below
-  itself. The frame scrolls a focused field clear of one row of actions. A
+  itself. The frame scrolls a focused field clear of the row's height, also
+  when its actions wrap to more rows: the editor measures the row and sets it
+  on the frame as `--sempods-frame-footer`, its `scroll-padding-bottom` (one
+  row until measured). Below 20rem high the row scrolls with the content and
+  nothing is reserved. A
   message that appears while the editor shows scrolls into view, smoothly
   unless the person prefers reduced motion, and the focus stays where it is:
   each save or delete outcome with a notice (such as "not saved", or a

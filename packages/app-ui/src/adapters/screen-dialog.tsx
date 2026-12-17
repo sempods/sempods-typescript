@@ -1,4 +1,10 @@
-import type { ComponentProps, ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { XIcon } from 'lucide-react';
 import { Heading } from 'react-aria-components';
 import { useSdkLocale } from '@sempods/app-sdk/react';
@@ -91,11 +97,12 @@ export function ScreenDialog({
           bottom space is a last box rather than padding, so a footer can
           cover it and sit on the edge (a sticky one too: Chromium keeps
           sticky boxes inside the scroller's padding). With a footer, a
-          focused field scrolls clear of one row of actions. Centred, the
+          focused field scrolls clear of its height, wrapped rows included,
+          which the footer measures (one row until then). Centred, the
           content clips the footer to the dialog's rounded corners. */}
       <div
         data-sempods-frame=""
-        className="min-h-0 flex-1 overflow-y-auto pt-4 pr-[var(--sempods-frame-right)] pl-[var(--sempods-frame-left)] after:block after:h-[var(--sempods-frame-bottom)] [--sempods-frame-bg:var(--popover)] [--sempods-frame-bottom:1.5rem] [--sempods-frame-left:1.5rem] [--sempods-frame-right:1.5rem] [@media(height<20rem)]:min-h-auto [@media(height<20rem)]:overflow-visible [@media(width<40rem),(height<30rem)]:[--sempods-frame-bottom:calc(1rem_+_env(safe-area-inset-bottom))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-left:calc(1rem_+_env(safe-area-inset-left))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-right:calc(1rem_+_env(safe-area-inset-right))] [@media(width>=40rem)_and_(height>=30rem)]:rounded-b-xl [@media(width>=40rem)_and_(height>=30rem)]:pt-6 has-[[data-slot=screen-dialog-footer]]:scroll-pb-[calc(61px+var(--sempods-frame-bottom))]"
+        className="min-h-0 flex-1 overflow-y-auto pt-4 pr-[var(--sempods-frame-right)] pl-[var(--sempods-frame-left)] after:block after:h-[var(--sempods-frame-bottom)] [--sempods-frame-bg:var(--popover)] [--sempods-frame-bottom:1.5rem] [--sempods-frame-left:1.5rem] [--sempods-frame-right:1.5rem] [@media(height<20rem)]:min-h-auto [@media(height<20rem)]:overflow-visible [@media(width<40rem),(height<30rem)]:[--sempods-frame-bottom:calc(1rem_+_env(safe-area-inset-bottom))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-left:calc(1rem_+_env(safe-area-inset-left))] [@media(width<40rem),(height<30rem)]:[--sempods-frame-right:calc(1rem_+_env(safe-area-inset-right))] [@media(width>=40rem)_and_(height>=30rem)]:rounded-b-xl [@media(width>=40rem)_and_(height>=30rem)]:pt-6 has-[[data-slot=screen-dialog-footer]]:scroll-pb-[var(--sempods-frame-footer,calc(61px+var(--sempods-frame-bottom)))]"
       >
         {children}
       </div>
@@ -112,15 +119,57 @@ export function ScreenDialog({
  * the dialog's bottom edge while the content scrolls; below 320px high, as
  * the heading does, it scrolls with the content. The actions follow
  * `DialogFooter`: one row in reading order, Cancel first and the confirming
- * action last, wrapping at the end. A plain `ResourceEditor` brings the same
- * footer itself.
+ * action last, wrapping at the end. A field the dialog scrolls into view
+ * keeps clear of its height, also when its actions wrap. A plain
+ * `ResourceEditor` brings the same footer itself.
  */
 export function ScreenDialogFooter({
   className,
+  ref,
   ...props
 }: ComponentProps<'div'>) {
+  const own = useRef<HTMLDivElement>(null);
+  // Its height, wrapped rows included, for the frame's scroll padding, as
+  // the SDK's editor footer measures its own.
+  useEffect(() => {
+    const footer = own.current;
+    const frame = footer?.closest<HTMLElement>('[data-sempods-frame]');
+    const Observer = footer?.ownerDocument.defaultView?.ResizeObserver;
+    if (!footer || !frame || !Observer) return;
+    const measure = () =>
+      frame.style.setProperty(
+        '--sempods-frame-footer',
+        `${footer.offsetHeight}px`,
+      );
+    measure();
+    // The border box: the frame's bottom padding is part of the footer.
+    const observer = new Observer(measure);
+    observer.observe(footer, { box: 'border-box' });
+    return () => {
+      observer.disconnect();
+      frame.style.removeProperty('--sempods-frame-footer');
+    };
+  }, []);
+  // The app's own ref too, if any.
+  const footerRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      own.current = node;
+      if (typeof ref !== 'function') {
+        if (ref) ref.current = node;
+        return;
+      }
+      const cleanup = ref(node);
+      return () => {
+        own.current = null;
+        if (typeof cleanup === 'function') cleanup();
+        else ref(null);
+      };
+    },
+    [ref],
+  );
   return (
     <DialogFooter
+      ref={footerRef}
       data-slot="screen-dialog-footer"
       // Bleeds across the frame's padding and pads by it again; the same
       // geometry as the SDK's editor footer in a frame. The fallbacks are
