@@ -66,12 +66,12 @@ Automated checks cover installed packages and browser fixtures. Live-Pod,
 installed-device and independent app-author validation are separate evidence;
 see [development checks](docs/development.md).
 
-For 0.10.0, see the [release notes](docs/releases/0.10.0.md) and
-[upgrade instructions](docs/migration.md#from-090-to-0100).
+For 0.11.0, see the [release notes](docs/releases/0.11.0.md) and
+[upgrade instructions](docs/migration.md#from-0100-to-0110).
 
 ## Supported environments
 
-| Environment                  | Status in 0.10                                                                                                                                                                                                                                                                                          |
+| Environment                  | Status in 0.11                                                                                                                                                                                                                                                                                          |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Node                         | 24.15 or newer (Node 24 LTS), ESM only (`engines` in every package).                                                                                                                                                                                                                                    |
 | Browser tab                  | Current browsers with IndexedDB and Web Locks. Automated browser checks run in Chromium.                                                                                                                                                                                                                |
