@@ -16,6 +16,7 @@ references for the task at hand, not prerequisites to read in order.
 
 ## Find a reference
 
+- [web-mcp](../packages/web-mcp/README.md) exposes anonymous Pod reads and a selected reading profile to a browser agent.
 - [client-sdk](../packages/client-sdk/README.md): portable Pod requests, OAuth and editing.
 - [app-sdk](../packages/app-sdk/README.md): browser sessions, headless authoring and optional React.
 - [app-ui](../packages/app-ui/README.md): shadcn/ui components on React Aria, SDK-aware

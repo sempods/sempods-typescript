@@ -213,6 +213,8 @@ importers:
         specifier: 3.8.9
         version: 3.8.9
 
+  packages/web-mcp: {}
+
 packages:
 
   '@babel/code-frame@7.29.17':

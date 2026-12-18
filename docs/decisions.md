@@ -15,6 +15,10 @@ client-sdk, never the other way round.
 _Why:_ scripts, servers and agents need the protocol without browser storage or
 React; apps need sessions and UI on top of the same client, not a second one.
 
+## Public WebMCP tools as an optional browser package
+
+[web-mcp](../packages/web-mcp/README.md) offers the same anonymous, stateless Pod MCP reads to plain HTML pages and app readers. It has no dependency on the app runtime, React or credential handling. The MCP transport goes directly to a site-selected public endpoint. The app supplies current selection and routing. A host-supplied reading profile describes one interpretation of the data within a context. It grants no access.
+
 ## A UI kit beside the SDK, gated where the SDK changes
 
 `@sempods/app-ui` holds shadcn/ui components on React Aria Components, a few
