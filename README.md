@@ -4,7 +4,9 @@ Reusable modules for apps and scripts that work with sempods data. Connect to a
 Pod, read Linked Data and edit it without losing someone else's changes. People
 keep their data in their Pod; your code supplies the interaction.
 
-This repository develops and publishes three packages:
+The SDK also includes an experimental [WebMCP package](packages/web-mcp/README.md) for anonymous reads on plain websites and public apps. It can be built and packed locally.
+
+The three published packages are listed below.
 
 | Package                                              | Use it for                                                                   | Runs in                      |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------- |

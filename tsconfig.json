@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
+    { "path": "packages/web-mcp" },
     {
       "path": "packages/client-sdk"
     },

@@ -37,7 +37,7 @@ const json = (path, value) => writeFile(path, JSON.stringify(value, null, 2));
 let browser;
 let server;
 try {
-  for (const name of ['client-sdk', 'app-sdk']) {
+  for (const name of ['client-sdk', 'app-sdk', 'web-mcp']) {
     run(
       'pnpm',
       ['pack', '--pack-destination', temp],
@@ -47,7 +47,7 @@ try {
   const archives = (await readdir(temp)).filter((name) =>
     name.endsWith('.tgz'),
   );
-  assert.equal(archives.length, 2);
+  assert.equal(archives.length, 3);
   const tarballs = {};
   for (const name of archives) {
     const path = join(temp, name);
@@ -133,13 +133,13 @@ try {
         : tarballs,
       devDependencies,
     });
-    // Outside the workspace; npm's file dependencies install both tarballs together.
+    // Outside the workspace; npm's file dependencies install the tarballs together.
     run(
       'npm',
       ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
       path,
     );
-    for (const pkg of ['client-sdk', 'app-sdk']) {
+    for (const pkg of ['client-sdk', 'app-sdk', 'web-mcp']) {
       const installed = join(path, 'node_modules/@sempods', pkg);
       assert.equal((await lstat(installed)).isSymbolicLink(), false);
       assert.ok(
@@ -412,7 +412,29 @@ try {
   await writeFile(join(withReact, 'change-sharing.tsx'), sharing);
   appRecipeFiles.push('change-sharing.tsx');
 
+  const webMcp = join(plain, 'node_modules/@sempods/web-mcp');
+  const readme = await readFile(join(webMcp, 'README.md'), 'utf8');
+  const articleExample = readme.match(/```ts\n([\s\S]*?)```/)?.[1];
+  assert.ok(articleExample, 'Missing public reader example');
+  await writeFile(join(plain, 'web-mcp.ts'), articleExample);
   const assets = new Map();
+  assets.set(
+    '/sempods-web-mcp.js',
+    await readFile(join(webMcp, 'dist/sempods-web-mcp.js'), 'utf8'),
+  );
+  const articleModule = await build({
+    absWorkingDir: plain,
+    entryPoints: ['web-mcp.ts'],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    write: false,
+  });
+  assets.set('/web-mcp-article.js', articleModule.outputFiles[0].text);
+  const programme = await readFile(
+    join(root, 'tests/consumers/web-mcp.html'),
+    'utf8',
+  );
   for (const [path, file, react] of [
     [plain, 'browser.ts', false],
     [withReact, 'react.tsx', true],
@@ -428,7 +450,7 @@ try {
         noEmit: true,
         ...(react ? { jsx: 'react-jsx' } : {}),
       },
-      files: [file, ...(react ? appRecipeFiles : [])],
+      files: [file, ...(react ? appRecipeFiles : ['web-mcp.ts'])],
     });
     run(
       process.execPath,
@@ -621,6 +643,9 @@ try {
       });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(metadata));
+    } else if (path === '/programme') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(programme);
     } else if (assets.has(path)) {
       res.writeHead(200, { 'content-type': 'text/javascript' });
       res.end(assets.get(path));
@@ -654,6 +679,11 @@ try {
     new URL(route.request().url()).origin === origin
       ? route.continue()
       : route.abort(),
+  );
+  await page.goto(`${origin}/programme`);
+  assert.equal(
+    await page.locator('output').innerText(),
+    'Evening concert · #Article',
   );
   await page.goto(`${origin}/plain`);
   await page.waitForFunction(() => document.body.dataset.ready === 'true');
@@ -730,7 +760,7 @@ try {
   await page.getByText('My tasks', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    'Packed DOM-only browser discovery, the edit entry, React provider/draft preservation, the exact RDF value form, the verbatim quickstart and PWA entry-only registration passed in Chromium.',
+    'Packed standalone WebMCP with simulated registration and public Pod responses, DOM-only browser discovery, the edit entry, React provider/draft preservation, the exact RDF value form, the verbatim quickstart and PWA entry-only registration passed in Chromium.',
   );
 } finally {
   await browser?.close();

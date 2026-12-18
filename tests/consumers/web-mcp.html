@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Public programme</title>
+  <body>
+    <output>Loading</output>
+    <script type="module">
+      import { installWebMcp } from './sempods-web-mcp.js';
+
+      import { registerArticle } from './web-mcp-article.js';
+
+      // The fixture supplies both sides of the host's public browser boundary.
+      const tools = new Map();
+      Object.defineProperty(window, 'toolManager', {
+        configurable: true,
+        value: {
+          registerTool(tool, { signal }) {
+            tools.set(tool.name, tool);
+            signal.addEventListener('abort', () => tools.delete(tool.name));
+          },
+        },
+      });
+      const pod = 'https://events.example';
+      window.fetch = async (url, init) => {
+        const bases = [
+          pod,
+          'https://sempods.org/fundstueck',
+          'https://sempods.org/aaltra',
+        ];
+        if (
+          !bases.some((base) => url === base + '/_system/mcp') ||
+          init.credentials !== 'omit'
+        ) {
+          throw new Error('Unexpected public request');
+        }
+        const { method, id, params } = JSON.parse(init.body);
+        const reply = (result) => Response.json({ jsonrpc: '2.0', id, result });
+        switch (method) {
+          case 'initialize':
+            return reply({ protocolVersion: params.protocolVersion });
+          case 'notifications/initialized':
+            return new Response(null, { status: 202 });
+          case 'tools/list':
+            return reply({
+              tools: [
+                {
+                  name: 'find',
+                  inputSchema: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: { text: { type: 'string' } },
+                    required: ['text'],
+                  },
+                },
+              ],
+            });
+          case 'tools/call':
+            if (params.name === 'find' && params.arguments.text === 'concert') {
+              return reply({
+                content: [
+                  { type: 'text', text: '[{"name":"Evening concert"}]' },
+                ],
+              });
+            }
+        }
+        throw new Error('Unexpected request');
+      };
+
+      const site = installWebMcp({ publicPods: [pod] });
+      if (await site.ready) {
+        const { pods } = await tools
+          .get('find')
+          .execute(
+            { text: 'concert' },
+            { signal: new AbortController().signal },
+          );
+        site.dispose();
+        if (tools.size)
+          throw new Error('Expected the plain page tools to be removed');
+
+        const lifetime = new AbortController();
+        const url = 'https://app.example/shapes.ttl';
+        const profile = {
+          url,
+          version: '1.0.0',
+          shapes: [
+            {
+              iri: url + '#Article',
+              name: { en: 'Article' },
+              description: {},
+              types: [],
+              fields: [],
+            },
+          ],
+        };
+        await registerArticle('urn:story', profile, lifetime.signal);
+        const run = (name) =>
+          tools.get(name).execute({}, { signal: lifetime.signal });
+        const list = await run('list_pods');
+        const detail = await run('describe_pod');
+        lifetime.abort();
+        if (
+          tools.size === 0 &&
+          list.pods.length === 2 &&
+          detail.pods.length === 1
+        )
+          document.querySelector('output').value =
+            pods[0].result[0].name +
+            ' · ' +
+            detail.pods[0].result.shapes[0].shape;
+      }
+    </script>
+  </body>
+</html>
