@@ -405,6 +405,7 @@ export function PodManagement({
   podNames,
   podView,
   podViewDescription,
+  signOut = false,
   contextRequired,
   switching,
   recheck,
@@ -416,6 +417,8 @@ export function PodManagement({
   readonly podNames?: Readonly<Record<string, string>> | undefined;
   readonly podView: PodView;
   readonly podViewDescription?: ReactNode;
+  /** `AppAccessProps.signOut`. */
+  readonly signOut?: boolean;
   readonly contextRequired: boolean;
   /** The app selects through its own switch (`useContexts`): no chooser here. */
   readonly switching: boolean;
@@ -434,7 +437,7 @@ export function PodManagement({
   const guard = useAccessAction();
   const { act, failure, failureOf } = guard;
   // The rows render from the list an app's own panel gets (#499).
-  const pods = usePodActionsWith(guard, { podView });
+  const pods = usePodActionsWith(guard, { podView, signOut });
   const combined = podView === 'combined';
   const connections = state.connections;
   const activeId = state.activeId;

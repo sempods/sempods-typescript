@@ -29,7 +29,7 @@ import {
   settleLease,
   twoPods,
 } from '../runtime/fixture.test.js';
-import { podActionNames } from './pod-actions.helpers.test.js';
+import { podAction, podActionNames } from './pod-actions.helpers.test.js';
 import { createBrowserRuntime } from '../runtime/runtime.js';
 import type { BrowserRuntime } from '../runtime/types.js';
 
@@ -173,6 +173,51 @@ it.each([
     expect(
       runtime.getSnapshot().find((entry) => entry.podUrl === bob)?.session,
     ).toEqual({ kind: 'signed-out', problem: 'disconnected' });
+  },
+);
+
+it.each([
+  ['en', 'Sign out on this device', 'Remove from this device'],
+  ['de', 'Auf diesem Gerät abmelden', 'Von diesem Gerät entfernen'],
+] as const)(
+  'lets AppAccess offer signing out on this device where the app asks for it (%s)',
+  async (language, signOut, remove) => {
+    const f = fixture();
+    const { runtime, id } = await f.login();
+    cleanups.push(() => runtime.dispose());
+    const view = render(
+      <SempodsProvider runtime={runtime} language={language}>
+        <AppAccess appName="Chat" open signOut />
+      </SempodsProvider>,
+    );
+    const names = await waitFor(async () => {
+      const list = await podActionNames();
+      expect(list).toContain(signOut);
+      return list;
+    });
+    expect(names.slice(-2)).toEqual([signOut, remove]);
+    await act(async () => (await podAction(signOut)).click());
+    // Signed out, the address kept: the next visit waits for a sign-in.
+    await waitFor(() =>
+      expect(runtime.getSnapshot()[0]).toMatchObject({
+        id,
+        session: { kind: 'signed-out', problem: 'disconnected' },
+      }),
+    );
+    view.unmount();
+    // Without the option, management offers only the removal (#499).
+    const other = fixture();
+    const signed = await other.login();
+    cleanups.push(() => signed.runtime.dispose());
+    render(
+      <SempodsProvider runtime={signed.runtime} language={language}>
+        <AppAccess appName="Chat" open />
+      </SempodsProvider>,
+    );
+    await waitFor(async () =>
+      expect((await podActionNames()).at(-1)).toBe(remove),
+    );
+    expect(await podActionNames()).not.toContain(signOut);
   },
 );
 
