@@ -86,12 +86,17 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   healthy Pod, a late answer after the deadline or a sign-out, explicit
   retry, other connections' actions meanwhile), target races and remembered Pods (sign-out and session
   end across a reload, `forget`, `rememberPods: false`, 0.7 records).
-- `test:consumers`: packs client-sdk and app-sdk and installs their tarballs together in
+- `test:consumers`: packs client-sdk, app-sdk and web-mcp and installs their tarballs together in
   fresh directories outside the workspace. Checks packed file allowlists and
   rewritten workspace dependency, rejects linked workspace packages, and verifies
   that the plain installation contains neither React nor its types. The installed
   app-sdk reference is checked on its own: entry present, no contributor
   instructions, every local link and anchor inside the package.
+- Packed [WebMCP](../packages/web-mcp/README.md) runs its standalone ES module on
+  a [plain HTML fixture](../tests/consumers/web-mcp.html) in Chromium. The page
+  supplies an in-memory tool manager and public MCP responses. The article
+  example in the package README compiles against the installed package in the
+  React-free consumer. No browser agent or real Pod is needed.
 - Packed client root: a separate root-only browser bundle retains every export
   with tree-shaking disabled. Its import graph excludes oauth4webapi, React,
   app-sdk and client OAuth/session entry paths. Importing that bundle in Node
@@ -622,10 +627,9 @@ appears. These are Chromium fixture checks, not live-Pod or installed-PWA
 evidence. See [browser runtime](browser-runtime.md) for the implemented API and
 its limits.
 
-No implementation or test command publishes packages; the three packages are
-publishable, the workspace root and examples stay private, and a version tag runs
-the [publish workflow](../.github/workflows/publish.yml). Preserve per-package
-PROVENANCE.md.
+Implementation and test commands use local packages. The [publish workflow](../.github/workflows/publish.yml)
+covers client-sdk, app-sdk and app-ui. WebMCP is experimental and can be packed locally.
+The workspace root and examples stay private. Preserve per-package PROVENANCE.md.
 
 Runtime Pod-reader regressions cover catalogue-free direct binding/SELECT/CONSTRUCT,
 independent read revisions through Context changes, session/grant invalidation,

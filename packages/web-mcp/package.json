@@ -1,0 +1,31 @@
+{
+  "name": "@sempods/web-mcp",
+  "version": "0.0.0",
+  "description": "Anonymous public Pod reads and app reading profiles as WebMCP tools for a browser page.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sempods/sempods-typescript.git",
+    "directory": "packages/web-mcp"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "README.md",
+    "PROVENANCE.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sempods-web-mcp.js": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/sempods-web-mcp.js"
+    }
+  }
+}
