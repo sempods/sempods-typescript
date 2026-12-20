@@ -72,6 +72,16 @@ Both `describe_view` and `describe_pod` can call `loadProfile`. The example reus
 - Use `overview: true`, an absolute `shape_iri` or `predicate_iri` for another lookup. `context_iri` is an array on the tool. A predicate can have separate meanings across shapes or profiles. Preserve their provenance. The pure `describeReadingProfile` helper works outside the browser too.
 - `describe_pod` is enabled when a profile is supplied. Override with `describePod`. A host can provide `show({ pod, resource_iri }, signal)` to offer `show_resource` as a local action. Only open eligible records via the site’s own router. Check the signal before navigating and return whether the operation succeeded. A multi-Pod action needs one `target`. The host can explicitly read a record through `getResource` even outside registration.
 
+## Keep tools across screen changes
+
+The optional `useWebMcpView` hook from `@sempods/app-sdk/react` takes the
+configured reader as `reader`. See **Public screens and WebMCP** in the app SDK’s
+installed `docs/react-authoring.md`. A plain site can also use these features directly.
+
+- `reader.hasSource(pod, context, profile)` checks the declaration locally. Only a sole Pod can be implicit. A supplied context or profile must match a declared binding.
+- Supply `viewSignal: () => currentScreen.signal` with `view`. Replace the screen controller and abort the old one when the selection or language changes. This cancels pending `describe_view`, `describe_pod` and `show_resource` checks. Check the signal immediately before opening a record. A successful `show` can itself replace the screen.
+- Pod reads such as `find` keep running across screen changes. The browser can still cancel each call and ending the registration cancels all calls.
+
 ## Data boundary and transport
 
 Choose distinct HTTPS Pod bases. Never derive them or profile loaders from agent input. All anonymously readable contexts can be queried, including records that the app hides. The Pod enforces access. The adapter sends no credentials, follows no redirects and treats results as untrusted.

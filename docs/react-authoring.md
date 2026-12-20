@@ -177,6 +177,7 @@ The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
 | [Explain an outcome](#notices-updatenotice)                                       | `UpdateNotice` (React)                                                     | `{...creation.notice}` or `{...row.notice}`; `quiet` when the row confirms   |
 | [Open another item](#selection-useselection)                                      | `useSelection` (React)                                                     | Guarded `select(iri)`; `select(null)` closes                                 |
 | [Translate the app's texts](#app-texts-usemessages)                               | `useMessages` (React)                                                      | One `{ en, de }` catalogue outside components                                |
+| [Offer public Pod tools](#public-screens-and-webmcp)                              | `useWebMcpView` (React)                                                    | One public reader, the current selection and a host navigation policy        |
 | [Switch between Contexts](#apps-that-switch-contexts)                             | `useContexts` (React)                                                      | Mount outside `TargetScreen`                                                 |
 | [Switch across Pods](#one-chooser-across-pods)                                    | `usePodContexts` (React)                                                   | Optional `podNames`; `select({ connectionId, contextIri })`                  |
 | [Name a row's source](#naming-a-rows-source)                                      | `useContextSources` (React), `SourceBadge` (app-ui)                        | Optional `podNames`; `of({ connection, context })` per row                   |
@@ -2363,6 +2364,104 @@ const runtime = createBrowserRuntime({
 
 The [runtime guide](browser-runtime.md#apps-without-sign-in) covers requests,
 handles, scopes and the specification rules behind them.
+
+### Public screens and WebMCP
+
+To let a browser agent explore a public article, install the optional
+`@sempods/web-mcp` package alongside the app SDK. During development use the
+locally packed tarballs. Create **one** reader outside rendering from the
+site’s explicit public declarations. A preset, data contract, grant or sign-in
+alone never enables these tools. Apps without a declaration can omit the hook
+or pass `reader: undefined`.
+
+This composition fragment takes the published shapes URL and a lazy, versioned
+profile from the host. The site also offers aaltra’s public events without a
+profile. Replace the example URLs and the host’s publication check with your own.
+
+```tsx
+import { useView, useWebMcpView } from '@sempods/app-sdk/react';
+import { createWebMcp, type ReadingProfile } from '@sempods/web-mcp';
+
+const stories = 'https://sempods.org/fundstueck';
+const events = 'https://sempods.org/aaltra';
+const shapesUrl = 'https://app.example/shapes.ttl';
+
+export function createReader(
+  loadProfile: (signal: AbortSignal) => Promise<ReadingProfile>,
+) {
+  return createWebMcp({
+    publicPods: [
+      {
+        pod: stories,
+        profiles: [
+          {
+            context: stories + '/_system/contexts/main',
+            profile: 'https://app.example/app.jsonld#data',
+            loadProfile,
+          },
+        ],
+      },
+      events,
+    ],
+  });
+}
+
+export function useStoryTools(
+  reader: ReturnType<typeof createReader> | undefined,
+  screen: { url: string; story?: string; preview: boolean },
+  published: (iri: string, signal: AbortSignal) => Promise<boolean>,
+  openStory: (iri: string) => void,
+) {
+  const view = useView();
+  useWebMcpView({
+    reader,
+    source: view,
+    url: screen.url,
+    enabled: !screen.preview,
+    resource: screen.story,
+    shape: '#Article',
+    shapesUrl,
+    async showResource({ pod, resource_iri: iri }, signal) {
+      if (pod !== stories || !(await published(iri, signal))) return false;
+      signal.throwIfAborted();
+      openStory(iri);
+      return true;
+    },
+  });
+}
+```
+
+Call `createReader(loadProfile)` once where the public sources are declared.
+Use one hook for the active screen. Supply a canonical **public** URL and an
+exact resource IRI. The hook uses the SDK language unless you pass `language`.
+It reads only `podUrl` and `contextIri` from a bound view. A null view or a
+source outside the declaration keeps the tools off. With no provider, pass a
+public Pod URL as `source` and the page language explicitly.
+
+- On the article, `describe_pod()` explains the fields of the shape resolved
+  against `shapesUrl`. A full shape IRI also works. Use `profile` to choose a
+  specific declared interpretation.
+- On the archive, omit `resource` to clear the selection and shape. Pass
+  `source: events` for `describe_view()` to identify the event Pod, or omit
+  `source` for an archive spanning both Pods. In either case `describe_pod()`
+  returns the overview of all declared Pods.
+- For an event, pass `source: events`, the event IRI and no shape.
+  The agent then sees only that Pod with a null profile. A missing or invalid
+  base for a local shape also leaves the selection unprofiled.
+- Only supply `showResource` if the host can check publication and route the
+  result. Missing, withdrawn and future records must leave the page unchanged.
+  Check cancellation after asynchronous work and before navigating. The agent
+  can still query **all anonymously readable data** on the listed Pods. Keep
+  embargoed data in a private Context until publication.
+- A change of selection or language cancels pending `describe_view`,
+  `describe_pod` and `show_resource` checks. Independent Pod reads such as
+  `find` continue while the registration stays active.
+- Disable the hook while inactive, previewing or waiting for the first public
+  screen. This cancels discovery and all pending calls and removes the tools.
+  Removing the host callback removes
+  `show_resource`. Without browser support, reading continues without discovery.
+  A setup failure leaves the page usable. Use `onError` for local diagnostics
+  and disable then re-enable to retry.
 
 ### Shared SDK appearance
 

@@ -71,6 +71,7 @@ it.each([
       'useSdkLocale',
       'useSelection',
       'useView',
+      'useWebMcpView',
       'useWorkflowAccess',
     ],
   ],

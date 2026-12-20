@@ -41,6 +41,10 @@ type ProfileCall = 'default' | 'current' | 'filtered' | 'overview';
  * onCall reports only tool names, destinations, outcome and profile selection mode. */
 export interface WebMcpPage {
   view?: () => WebMcpView | undefined;
+  /** Abort on a screen change to cancel describe_view, describe_pod and
+   * pending navigation checks. Pod reads follow the call and registration
+   * lifetimes. Check the signal before navigating. */
+  viewSignal?: () => AbortSignal;
   show?: (
     selection: Selection,
     signal: AbortSignal,
@@ -143,6 +147,10 @@ export function createWebMcp(config: WebMcpConfig) {
 
     function bind(definition: Definition) {
       const { name, description, inputSchema } = definition;
+      const usesView =
+        name === 'describe_view' ||
+        name === 'describe_pod' ||
+        name === 'show_resource';
       const annotations = {
         readOnlyHint: name !== 'show_resource',
         untrustedContentHint: true,
@@ -151,9 +159,12 @@ export function createWebMcp(config: WebMcpConfig) {
         ...definition,
         annotations,
         async execute(args = {}, options) {
-          const signal = options?.signal
+          const call = options?.signal
             ? AbortSignal.any([registered, options.signal])
             : registered;
+          call.throwIfAborted();
+          const screen = usesView ? page.viewSignal?.() : undefined;
+          const signal = screen ? AbortSignal.any([call, screen]) : call;
           signal.throwIfAborted();
           let selected: string[] = [];
           let failed_pods: string[] = [];
@@ -187,7 +198,8 @@ export function createWebMcp(config: WebMcpConfig) {
               selected = [pod];
               const resource_iri = args.resource_iri as string;
               const shown = await page.show!({ pod, resource_iri }, signal);
-              signal.throwIfAborted();
+              // An accepted navigation can itself replace the screen synchronously.
+              (shown ? call : signal).throwIfAborted();
               ok = shown;
               return ok
                 ? { opening: resource_iri }
@@ -317,6 +329,30 @@ export function createWebMcp(config: WebMcpConfig) {
 
   return {
     register,
+    /** Match a host selection against the explicit declarations before
+     * discovery. Only a sole Pod can be implicit. Contexts and profiles
+     * supplied by a bound view must have a matching public binding. */
+    hasSource(pod?: string, context?: string, profile?: string) {
+      try {
+        const source =
+          pod === undefined
+            ? sources.length === 1
+              ? sources[0]
+              : undefined
+            : clients.get(podBase(pod));
+        if (!source) return false;
+        if (context === undefined && profile === undefined) return true;
+        return (
+          bindingsFor(
+            source.profiles,
+            context === undefined ? undefined : [context],
+            profile,
+          ).length > 0
+        );
+      } catch {
+        return false;
+      }
+    },
     async getResource({ pod, resource_iri }: Selection, signal: AbortSignal) {
       const client = clients.get(podBase(pod));
       if (!client) throw new ReadError('Unknown Pod.');

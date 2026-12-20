@@ -11,10 +11,14 @@
 
       // The fixture supplies both sides of the host's public browser boundary.
       const tools = new Map();
+      const requests = [];
+      const registrations = [];
       Object.defineProperty(window, 'toolManager', {
         configurable: true,
         value: {
           registerTool(tool, { signal }) {
+            registrations.push(tool.name);
+            if (tools.has(tool.name)) throw new Error('Duplicate tool');
             tools.set(tool.name, tool);
             signal.addEventListener('abort', () => tools.delete(tool.name));
           },
@@ -34,6 +38,10 @@
           throw new Error('Unexpected public request');
         }
         const { method, id, params } = JSON.parse(init.body);
+        if (method === 'initialize') {
+          requests.push(url);
+          if (window.webMcpTest?.offline) throw new Error('Offline');
+        }
         const reply = (result) => Response.json({ jsonrpc: '2.0', id, result });
         switch (method) {
           case 'initialize':
@@ -108,6 +116,14 @@
             pods[0].result[0].name +
             ' · ' +
             detail.pods[0].result.shapes[0].shape;
+        // The packed React reader uses this same simulated browser and transport.
+        requests.length = registrations.length = 0;
+        window.webMcpTest = {
+          tools,
+          requests,
+          registrations,
+          manager: window.toolManager,
+        };
       }
     </script>
   </body>

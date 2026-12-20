@@ -96,7 +96,11 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   a [plain HTML fixture](../tests/consumers/web-mcp.html) in Chromium. The page
   supplies an in-memory tool manager and public MCP responses. The article
   example in the package README compiles against the installed package in the
-  React-free consumer. No browser agent or real Pod is needed.
+  React-free consumer. The [React reader](../tests/consumers/web-mcp-reader.tsx)
+  creates its two-Pod client from the installed authoring guide. The same
+  simulated browser checks article and archive selection, language, an event
+  without a profile, publication checks, cancellation, preview and cleanup.
+  No browser agent or real Pod is needed.
 - Packed client root: a separate root-only browser bundle retains every export
   with tree-shaking disabled. Its import graph excludes oauth4webapi, React,
   app-sdk and client OAuth/session entry paths. Importing that bundle in Node

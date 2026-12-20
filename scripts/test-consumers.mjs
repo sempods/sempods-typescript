@@ -25,6 +25,7 @@ import {
 } from './consumer-fixture.mjs';
 import { checkReference, ENTRY } from './package-docs.mjs';
 import { examplePackages } from './example-packages.mjs';
+import { checkWebMcpReader } from './check-web-mcp-reader.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const temp = await mkdtemp(join(tmpdir(), 'sempods-consumers-'));
@@ -415,6 +416,14 @@ try {
   );
   await writeFile(join(withReact, 'change-sharing.tsx'), sharing);
   appRecipeFiles.push('change-sharing.tsx');
+  const publicScreen = authoring
+    .split('\n### Public screens and WebMCP\n')[1]
+    ?.match(/```tsx\n([\s\S]*?)```/)?.[1];
+  assert.ok(
+    publicScreen?.includes('useWebMcpView('),
+    'Public screen example missing',
+  );
+  await writeFile(join(withReact, 'public-screen.tsx'), publicScreen);
 
   const webMcp = join(plain, 'node_modules/@sempods/web-mcp');
   const readme = await readFile(join(webMcp, 'README.md'), 'utf8');
@@ -439,10 +448,12 @@ try {
     join(root, 'tests/consumers/web-mcp.html'),
     'utf8',
   );
-  for (const [path, file, react] of [
-    [plain, 'browser.ts', false],
-    [withReact, 'react.tsx', true],
+  for (const [path, file, bundle, recipes] of [
+    [plain, 'browser.ts', '/browser.js', ['web-mcp.ts']],
+    [withReact, 'react.tsx', '/react.js', appRecipeFiles],
+    [withReact, 'web-mcp-reader.tsx', '/web-mcp-reader.js', []],
   ]) {
+    const react = path === withReact;
     await cp(join(root, 'tests/consumers', file), join(path, file));
     await json(join(path, 'tsconfig.browser.json'), {
       compilerOptions: {
@@ -454,7 +465,7 @@ try {
         noEmit: true,
         ...(react ? { jsx: 'react-jsx' } : {}),
       },
-      files: [file, ...(react ? appRecipeFiles : ['web-mcp.ts'])],
+      files: [file, ...recipes],
     });
     run(
       process.execPath,
@@ -478,7 +489,7 @@ try {
       ),
       'Bundle used workspace source',
     );
-    assets.set(react ? '/react.js' : '/browser.js', result.outputFiles[0].text);
+    assets.set(bundle, result.outputFiles[0].text);
   }
   // The quickstart's code blocks, verbatim, as a Vite react-ts app would compile
   // them: a renamed export or changed option breaks this check, not a reader.
@@ -689,6 +700,7 @@ try {
     await page.locator('output').innerText(),
     'Evening concert · #Article',
   );
+  await checkWebMcpReader(page);
   await page.goto(`${origin}/plain`);
   await page.waitForFunction(() => document.body.dataset.ready === 'true');
   assert.equal(
@@ -764,7 +776,7 @@ try {
   await page.getByText('My tasks', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    'Packed standalone WebMCP with simulated registration and public Pod responses, DOM-only browser discovery, the edit entry, React provider/draft preservation, the exact RDF value form, the verbatim quickstart and PWA entry-only registration passed in Chromium.',
+    'Packed standalone and React WebMCP with simulated registration and public Pod responses, DOM-only browser discovery, the edit entry, React provider/draft preservation, the exact RDF value form, the verbatim quickstart and PWA entry-only registration passed in Chromium.',
   );
 } finally {
   await browser?.close();

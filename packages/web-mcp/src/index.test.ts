@@ -218,7 +218,7 @@ it('only navigates through the host and never resolves input as a link', async (
   expect(calls).not.toHaveBeenCalled();
 });
 
-it('cancels a read on navigation and removes tools after partial registration failure', async () => {
+it('cancels reads on registration teardown and removes tools after partial registration failure', async () => {
   const { pod, tools, call, calls, registerTool } = setup();
   const screen = lifetime();
   await pod.register({ view }, screen.signal);
@@ -237,6 +237,84 @@ it('cancels a read on navigation and removes tools after partial registration fa
 });
 
 const second = 'https://example.org/other';
+it('matches only explicitly declared sources, contexts and profiles before discovery', () => {
+  const { pod, post } = setup({
+    publicPods: [
+      {
+        pod: origin,
+        profiles: [
+          {
+            context: 'urn:main',
+            profile: 'urn:reader',
+            loadProfile: async () => {
+              throw new Error('Unnecessary load');
+            },
+          },
+        ],
+      },
+      second,
+    ],
+  });
+  expect(pod.hasSource()).toBe(false);
+  expect(pod.hasSource(origin + '/', 'urn:main', 'urn:reader')).toBe(true);
+  expect(pod.hasSource(origin, 'urn:private')).toBe(false);
+  expect(pod.hasSource(origin, 'urn:main', 'urn:other')).toBe(false);
+  expect(pod.hasSource(second)).toBe(true);
+  expect(pod.hasSource(second, 'urn:main')).toBe(false);
+  expect(pod.hasSource('invalid')).toBe(false);
+  expect(pod.hasSource('https://elsewhere.example')).toBe(false);
+  expect(createWebMcp({ publicPods: [origin] }).hasSource()).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('keeps an independent search running when a previously accepted route commits', async () => {
+  const { pod, calls, call, registerTool } = setup({
+    publicPods: [origin, second],
+  });
+  let screen = lifetime();
+  await pod.register(
+    { viewSignal: () => screen.signal, show: () => true },
+    lifetime().signal,
+  );
+  const count = registerTool.mock.calls.length;
+  expect(
+    await call('show_resource', { target: origin, resource_iri: 'urn:next' }),
+  ).toEqual({ opening: 'urn:next' });
+  const pending = call('find', { text: 'concert', targets: [second] });
+  screen.abort();
+  screen = lifetime();
+  expect(await pending).toEqual({
+    pods: [{ pod: second, ok: true, result: [{ '@id': 'urn:public' }] }],
+  });
+  expect(calls.mock.calls[0]![0].aborted).toBe(false);
+  expect(registerTool).toHaveBeenCalledTimes(count);
+
+  const request = lifetime();
+  const cancelled = call(
+    'find',
+    { text: 'b', targets: [second] },
+    request.signal,
+  );
+  request.abort();
+  await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+  expect(calls.mock.calls[1]![0].aborted).toBe(true);
+});
+
+it.each(['describe_view', 'describe_pod'])(
+  'drops a pending %s result when the screen changes',
+  async (name) => {
+    const { pod, call } = setup({ publicPods: [origin], describePod: true });
+    const screen = lifetime();
+    await pod.register(
+      { view, viewSignal: () => screen.signal },
+      lifetime().signal,
+    );
+    const pending = call(name);
+    screen.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  },
+);
+
 it('routes only to configured sources, including empty targets and single-host navigation', async () => {
   const { pod, call, post, calls } = setup({ publicPods: [source, second] });
   const show = vi.fn(async () => true);
