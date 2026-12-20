@@ -1,8 +1,8 @@
-import { anonymousPod } from './transport.js';
+import { anonymousPod, ToolError } from './transport.js';
 import {
   define,
   iri,
-  targets,
+  pageRead,
   ReadError,
   validate,
   type Definition,
@@ -98,28 +98,25 @@ export function createWebMcp(config: WebMcpConfig) {
       [...clients.values()].map((client) => client.discover(lifetime)),
     );
     lifetime.throwIfAborted();
-    const available = new Map<string, Definition>();
+    const available = new Map<string, Definition[]>();
     for (const result of catalogues) {
       if (result.status === 'fulfilled')
         for (const tool of result.value) {
-          if (!available.has(tool.name)) available.set(tool.name, tool);
+          const versions = available.get(tool.name) ?? [];
+          versions.push(tool);
+          available.set(tool.name, versions);
         }
     }
     if (!available.size)
-      throw new ReadError('Public Pod catalogue unavailable.');
+      throw new ReadError('Public Pod catalogue unavailable.', {
+        cause: catalogues.find((result) => result.status === 'rejected')
+          ?.reason,
+      });
 
     const registration = new AbortController();
     const registered = AbortSignal.any([lifetime, registration.signal]);
     const current = () => currentView(page.view?.(), sources);
-    const definitions = [...available.values()].map(
-      ({ name, description, inputSchema }) =>
-        define(
-          name,
-          description,
-          { ...inputSchema.properties, targets },
-          inputSchema.required,
-        ),
-    );
+    const definitions = [...available.values()].map(pageRead);
     definitions.push(
       define(
         'describe_view',
@@ -264,7 +261,11 @@ export function createWebMcp(config: WebMcpConfig) {
                   return {
                     pod,
                     ok: false,
-                    error: { kind: 'pod_error', message },
+                    error: {
+                      kind:
+                        error instanceof ToolError ? 'tool_error' : 'pod_error',
+                      message,
+                    },
                   };
                 }
               }),
@@ -324,8 +325,9 @@ export function createWebMcp(config: WebMcpConfig) {
   };
 }
 
-/** Install once for a plain page. ready resolves false on unsupported browsers or
- * failed setup. dispose aborts pending work and removes this page's registrations. */
+/** Install once for a plain page. After ready resolves false, error exposes a
+ * setup failure to the host only. It stays undefined when WebMCP is absent or
+ * the host disposed during setup. Dispose to abort requests and release tools. */
 export function installWebMcp(options: WebMcpConfig & WebMcpPage) {
   const client = createWebMcp(options);
   const scope = new AbortController();
@@ -338,6 +340,23 @@ export function installWebMcp(options: WebMcpConfig & WebMcpPage) {
       },
       { signal: scope.signal },
     );
-  const ready = client.register(options, scope.signal).catch(() => false);
-  return { ready, dispose, getResource: client.getResource };
+  let error: Error | undefined;
+  const ready = client
+    .register(options, scope.signal)
+    .catch((cause: unknown) => {
+      if (!scope.signal.aborted)
+        error =
+          cause instanceof Error
+            ? cause
+            : new Error('WebMCP registration failed.', { cause });
+      return false;
+    });
+  return {
+    ready,
+    get error() {
+      return error;
+    },
+    dispose,
+    getResource: client.getResource,
+  };
 }

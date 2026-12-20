@@ -82,6 +82,29 @@ it('does not contact the Pod without WebMCP, or register tools after discovery f
   expect(registerTool).not.toHaveBeenCalled();
 });
 
+it('lets the host distinguish discovery and registration failures from unsupported browsers and disposal', async () => {
+  const { post, registerTool } = setup();
+  const options = { publicPods: [origin] };
+  const offline = new TypeError('Failed to fetch');
+  post.mockRejectedValueOnce(offline);
+  const failed = installWebMcp(options);
+  expect(await failed.ready).toBe(false);
+  expect(failed.error?.cause).toBe(offline);
+
+  const conflict = new Error('Already registered');
+  registerTool.mockImplementationOnce(() => {
+    throw conflict;
+  });
+  const duplicate = installWebMcp(options);
+  expect(await duplicate.ready).toBe(false);
+  expect(duplicate.error).toBe(conflict);
+
+  vi.stubGlobal('document', {});
+  const unsupported = installWebMcp(options);
+  expect(await unsupported.ready).toBe(false);
+  expect(unsupported.error).toBeUndefined();
+});
+
 it('drops an obsolete discovery without caching a partial catalogue', async () => {
   const { pod, post, registerTool } = setup();
   const screen = lifetime();
@@ -103,25 +126,75 @@ it('refuses undeclared arguments and distinguishes failures from empty results',
   ])
     expect(await call('find', args)).toHaveProperty('error');
   expect(calls).not.toHaveBeenCalled();
-  calls.mockResolvedValueOnce({
-    isError: true,
-    content: [{ type: 'text', text: 'private details' }],
-  });
-  expect(await call('find', { text: 'a' })).toMatchObject({
-    partial: true,
-    pods: [
-      {
-        ok: false,
-        error: {
-          message: 'Public read failed. Check the query or resource IRI.',
-        },
-      },
-    ],
-  });
   calls.mockResolvedValueOnce(response([]));
   expect(await call('find', { text: 'a' })).toEqual({
     pods: [{ pod: source.pod, ok: true, result: [] }],
   });
+});
+
+it('preserves useful Pod refusals and keeps unclassified or internal details private', async () => {
+  const { pod, call, calls } = setup();
+  await pod.register({}, lifetime().signal);
+  for (const [tool, args, text, message] of [
+    [
+      'sparql_select',
+      { query: 'SELECT ?s WHERE { ?s ?p }' },
+      'Error (400):\nEncountered "}" at\u0000line 1, column 25',
+      'Error (400): Encountered "}" at line 1, column 25',
+    ],
+    [
+      'get_resource',
+      { resource_iri: 'urn:missing' },
+      'Error (404): Not found',
+      'Error (404): Not found',
+    ],
+    [
+      'get_resource',
+      { resource_iri: 'relative' },
+      'Error: resource_iri must be an absolute IRI: relative',
+      'Error: resource_iri must be an absolute IRI: relative',
+    ],
+    [
+      'find',
+      { text: 'x' },
+      'Error (400): ' + '🌍'.repeat(600),
+      'Error (400): ' + '🌍'.repeat(487),
+    ],
+  ] as const) {
+    calls.mockResolvedValueOnce({
+      isError: true,
+      content: [{ type: 'text', text }],
+    });
+    expect(await call(tool, args)).toEqual({
+      partial: true,
+      failed_pods: [origin],
+      pods: [
+        { pod: origin, ok: false, error: { kind: 'tool_error', message } },
+      ],
+    });
+  }
+  for (const text of [
+    'private details',
+    'Error: connection refused at private host',
+    'Error (500): private details',
+    '',
+  ]) {
+    calls.mockResolvedValueOnce({
+      isError: true,
+      content: [{ type: 'text', text }],
+    });
+    expect(await call('find', { text: 'x' })).toMatchObject({
+      pods: [
+        {
+          ok: false,
+          error: {
+            kind: 'tool_error',
+            message: 'Public read failed. Check the query or resource IRI.',
+          },
+        },
+      ],
+    });
+  }
 });
 
 it('only navigates through the host and never resolves input as a link', async () => {
@@ -255,9 +328,11 @@ it('gives the ToolManager draft agent-visible schemas and aborts even a pending 
   const first = installWebMcp({ publicPods: [origin] });
   first.dispose();
   expect(await first.ready).toBe(false);
+  expect(first.error).toBeUndefined();
   expect(tools.size).toBe(0);
   const site = installWebMcp({ publicPods: [origin] });
   expect(await site.ready).toBe(true);
+  expect(site.error).toBeUndefined();
   expect(tools.get('find')?.naturalLanguageProperties).toMatchObject({
     inputSchema: {
       properties: { ...lookup.properties, targets: { type: 'array' } },
@@ -270,7 +345,85 @@ it('gives the ToolManager draft agent-visible schemas and aborts even a pending 
   expect(tools.size).toBe(0);
 });
 
-it('validates each selected Pod against its own catalogue and rejects a reserved routing key', async () => {
+it('projects only supported optional inputs and refuses unsupported required inputs or reserved routing keys', async () => {
+  const properties = {
+    ...lookup.properties,
+    filter: { type: 'object' },
+    weight: { type: 'number' },
+  };
+  const { pod, tools, call, calls } = setup(undefined, () => ({
+    ...lookup,
+    properties,
+  }));
+  await pod.register({}, lifetime().signal);
+  expect(Object.keys(tools.get('find')!.inputSchema.properties)).toEqual([
+    'text',
+    'targets',
+  ]);
+  expect(await call('find', { text: 'x', filter: {} })).toHaveProperty('error');
+  expect(calls).not.toHaveBeenCalled();
+  expect(await call('find', { text: 'x' })).toMatchObject({
+    pods: [{ ok: true }],
+  });
+
+  for (const schema of [
+    { ...lookup, properties, required: ['text', 'filter'] },
+    { ...lookup, properties: { ...properties, targets: { type: 'object' } } },
+    { ...lookup, properties, additionalProperties: true },
+  ]) {
+    const invalid = setup(undefined, () => schema);
+    await invalid.pod.register({}, lifetime().signal);
+    expect(invalid.tools.has('find')).toBe(false);
+    expect(invalid.tools.has('get_resource')).toBe(true);
+  }
+});
+
+it('advertises all supported fields and only shared requirements in either Pod order', async () => {
+  for (const publicPods of [
+    [origin, second],
+    [second, origin],
+  ]) {
+    const { pod, tools, call, calls, post } = setup({ publicPods }, (url) =>
+      url === source.mcp
+        ? lookup
+        : {
+            ...lookup,
+            properties: {
+              ...lookup.properties,
+              limit: { type: 'integer', maximum: 5 },
+            },
+            required: ['text', 'limit'],
+          },
+    );
+    await pod.register({}, lifetime().signal);
+    expect(tools.get('find')!.inputSchema).toMatchObject({
+      required: ['text'],
+      additionalProperties: false,
+      properties: { limit: { type: 'integer', maximum: 5 } },
+    });
+    expect(
+      await call('find', { targets: [second], text: 'x', limit: 4 }),
+    ).toMatchObject({ pods: [{ pod: second, ok: true }] });
+    expect(
+      JSON.parse(String(post.mock.calls.at(-1)![1].body)).params.arguments,
+    ).toEqual({ text: 'x', limit: 4 });
+    expect(await call('find', { targets: [origin], text: 'x' })).toMatchObject({
+      pods: [{ pod: origin, ok: true }],
+    });
+    expect(await call('find', { text: 'x', limit: 3 })).toMatchObject({
+      partial: true,
+      failed_pods: [origin],
+    });
+    expect(await call('find', { text: 'x' })).toMatchObject({
+      partial: true,
+      failed_pods: [second],
+    });
+    expect(await call('find', { limit: 5 })).toHaveProperty('error');
+    expect(calls).toHaveBeenCalledTimes(4);
+  }
+});
+
+it('accepts different field types at the page and validates each destination before dispatch', async () => {
   const { pod, call, calls } = setup({ publicPods: [origin, second] }, (url) =>
     url === source.mcp
       ? lookup
@@ -285,12 +438,11 @@ it('validates each selected Pod against its own catalogue and rejects a reserved
     failed_pods: [second],
   });
   expect(calls).toHaveBeenCalledTimes(1);
-  const bad = setup(undefined, () => ({
-    ...lookup,
-    properties: { ...lookup.properties, targets: { type: 'string' } },
-  }));
-  await bad.pod.register({}, lifetime().signal);
-  expect(bad.tools.has('find')).toBe(false);
+  expect(await call('find', { targets: [second], text: 2 })).toMatchObject({
+    pods: [{ pod: second, ok: true }],
+  });
+  expect(await call('find', { text: false })).toHaveProperty('error');
+  expect(calls).toHaveBeenCalledTimes(2);
 });
 
 it('requires distinct HTTPS Pod bases and exposes only declared metadata', async () => {

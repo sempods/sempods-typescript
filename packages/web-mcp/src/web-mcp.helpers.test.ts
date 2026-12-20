@@ -40,6 +40,21 @@ export const response = (value: object) => ({
   content: [{ type: 'text', text: JSON.stringify(value) }],
 });
 
+function readInput(name: string) {
+  const field =
+    name === 'get_resource'
+      ? 'resource_iri'
+      : name.startsWith('sparql_')
+        ? 'query'
+        : undefined;
+  return {
+    type: 'object',
+    properties: field ? { [field]: { type: 'string' } } : {},
+    required: field ? [field] : [],
+    additionalProperties: false,
+  };
+}
+
 export function setup(
   config: WebMcpConfig = { publicPods: [origin] },
   findSchema: (url: string) => object = () => lookup,
@@ -67,18 +82,7 @@ export function setup(
           ].map((name) => ({
             name,
             description: 'From the Pod',
-            inputSchema:
-              name === 'find'
-                ? findSchema(_url)
-                : {
-                    type: 'object',
-                    properties:
-                      name === 'get_resource'
-                        ? { resource_iri: { type: 'string' } }
-                        : {},
-                    required: name === 'get_resource' ? ['resource_iri'] : [],
-                    additionalProperties: false,
-                  },
+            inputSchema: name === 'find' ? findSchema(_url) : readInput(name),
           })),
         });
       case 'tools/call':

@@ -12,10 +12,13 @@ From the SDK checkout, run `pnpm build` and `pnpm --filter @sempods/web-mcp pack
 
   const site = installWebMcp({ publicPods: ['https://sempods.org/aaltra'] });
   if (await site.ready) console.info('Public Pod tools ready');
+  else if (site.error) console.warn(site.error.message);
 </script>
 ```
 
-Ask a supporting browser agent to find an upcoming concert and distinguish doors from the start of the show. The page keeps working if registration is unavailable. The package checks for WebMCP before discovery and removes registrations on a non-persisted page exit. Call `site.dispose()` to end the integration earlier. A failed setup resolves `ready` to false. Dispose and install again to retry.
+Ask a supporting browser agent to find an upcoming concert and distinguish doors from the start of the show. The page keeps working if registration is unavailable. The package checks for WebMCP before discovery and removes registrations on a non-persisted page exit. Call `site.dispose()` to end the integration earlier.
+
+If `ready` resolves to false, inspect `site.error` locally. It stays undefined when the browser lacks WebMCP or the page disposed during setup. A registration failure exposes the error to the host. If every catalogue fails, its first failure is available as `site.error.cause`. Check the browser console for network, CORS or content security policy details. Keep diagnostics private. Dispose and install again to retry.
 
 ## Explain a selected article
 
@@ -37,8 +40,7 @@ export async function registerArticle(
         profiles: [
           {
             context: pod + '/_system/contexts/main',
-            profile:
-              'https://danilo.apps.sempods.org/fundstueck/app.jsonld#data',
+            profile: 'https://app.example/fundstueck/app.jsonld#data',
             loadProfile: async () => profile,
           },
         ],
@@ -61,7 +63,9 @@ export async function registerArticle(
 }
 ```
 
-The reusable client returns false without WebMCP and rejects on setup failure. Handle that failure alongside the ordinary page. Abort the lifetime on teardown. The host can return a fresh selection on each call. If multiple profiles apply, the view can supply `context_iri` and `profile`. The app chooses the relevant shape, even when several types or profiles use a field. In a detail result, each field keeps its RDF `path`, localised `name`, `meaning` and optional `next_shape` together. Supply only public information in the callbacks.
+Replace the example profile IRI with your app’s own identifier. The reusable client returns false without WebMCP and rejects on setup failure. Handle that failure alongside the ordinary page. Abort the lifetime on teardown. The host can return a fresh selection on each call. If multiple profiles apply, the view can supply `context_iri` and `profile`. The app chooses the relevant shape, even when several types or profiles use a field. In a detail result, each field keeps its RDF `path`, localised `name`, `meaning` and optional `next_shape` together. Supply only public information in the callbacks.
+
+Both `describe_view` and `describe_pod` can call `loadProfile`. The example reuses an in-memory profile. For a network loader, cache successful loads per binding and version in the host. Invalidate on a version change and allow retries after failure or cancellation.
 
 - `describe_view()` identifies the selected resource and available sources. For a known reading shape it includes the full shape IRI, version and a hint for field help.
 - `describe_pod()` explains the selected fields, even as the first call. Omit the shape on an archive to get an overview. Set `reading_shape: null` for an explicitly unprofiled resource. Failed loads return an error. Missing bindings return `profile: null`. A profile describes the app’s interpretation. Use data reads for actual values.
@@ -72,7 +76,11 @@ The reusable client returns false without WebMCP and rejects on setup failure. H
 
 Choose distinct HTTPS Pod bases. Never derive them or profile loaders from agent input. All anonymously readable contexts can be queried, including records that the app hides. The Pod enforces access. The adapter sends no credentials, follows no redirects and treats results as untrusted.
 
-`list_pods` lists the configured destinations. For `list_contexts`, `find`, `get_resource`, `get_property_values`, `sparql_select` and `sparql_graph`, omitting `targets` sends the full query to **every configured Pod**. Pass an array of listed URLs to restrict this, or `[]` for none. Ordering and limits apply per Pod. Examine `pods` for each source’s `ok` and `result` or `error`. A failed destination yields `partial` and `failed_pods`. Invalid arguments return a top-level error. Never treat a failure as an empty result.
+`list_pods` lists the configured destinations. For `list_contexts`, `find`, `get_resource`, `get_property_values`, `sparql_select` and `sparql_graph`, omitting `targets` sends the full query to **every configured Pod**. Pass an array of listed URLs to restrict this, or `[]` for none. Ordering and limits apply per Pod.
+
+The page advertises all supported fields across the discovered versions of a read. Only fields required by every version are mandatory on the page. A Pod with an unsupported optional field still offers the read without that field. An unsupported required field disqualifies that Pod’s definition. Unknown page arguments produce a top-level error. Each destination checks the full input against its own schema before dispatch. For example, a filter supported by only one Pod can be used there. Other selected Pods reject the call locally instead of running a broader query.
+
+Examine `pods` for each source’s `ok` and `result` or `error`. A failed destination yields `partial` and `failed_pods`. Never treat a failure as an empty result. A Pod’s MCP execution error has kind `tool_error`. Recognised argument errors and 4xx refusals include up to 500 characters of untrusted plain text to help the agent correct its request. Unclassified and internal messages use a generic explanation. Network exceptions and transport responses stay private.
 
 This adapter uses direct stateless JSON responses at `/_system/mcp`, MCP `2025-11-25`, and the closed schemas of the six sempods reads. It expects one catalogue page and a JSON text result. Session-based transports and event streams are outside this scope. For cross-origin use allow the site’s origin, POST and preflight with `Content-Type` and `MCP-Protocol-Version`, and allow the Pod in the page’s connect policy. A Pod that is unavailable during discovery can be retried on a subsequent call to a shared read.
 
@@ -86,3 +94,5 @@ For the [Fundstück adoption test](https://github.com/haed/sempods-apps/issues/3
 2. Reload the page and start a fresh browser AI chat for each question. Ask it to rely only on this tab’s tools. Keep the question identical across versions. Avoid naming a tool, shape or expected answer.
 3. Ask which of the author, editor and contributors is hidden and who chooses the photo and publication day. Separately ask for the event’s doors, show time and advance price. Verify app rules against the published read profile and facts against the actual event.
 4. Count completed invocations and partial failures using `onCall`. Record correctness, unanswered attempts and retries separately. The `default` mode reports a current-shape lookup with no arguments, while `current` includes arguments such as `targets`. An agent can choose other valid paths. Keep browser observations separate from deterministic package tests.
+
+See [source provenance](PROVENANCE.md) for the Fundstück prototype and the parts adapted for this package.

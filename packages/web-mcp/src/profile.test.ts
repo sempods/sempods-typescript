@@ -129,7 +129,9 @@ it('answers directly from the selected profile, even without a prior view call o
   const { pod, call, calls, tools } = reader();
   const onCall = vi.fn();
   await pod.register({ view: () => story, onCall }, lifetime().signal);
-  expect(tools.has('describe_pod')).toBe(true);
+  expect(tools.get('describe_pod')?.annotations.untrustedContentHint).toBe(
+    true,
+  );
   const direct = await call('describe_pod');
   expect(onCall).toHaveBeenLastCalledWith(
     'describe_pod',

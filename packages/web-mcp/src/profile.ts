@@ -20,6 +20,8 @@ export interface ReadingProfile {
 export interface ProfileBinding {
   context: string;
   profile: string;
+  /** May run on each view or profile lookup. The host controls caching and
+   * version changes. Failed or cancelled loads should remain retryable. */
   loadProfile: (signal: AbortSignal) => Promise<ReadingProfile>;
 }
 

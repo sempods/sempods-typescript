@@ -4,6 +4,7 @@ Copyright 2026 Danilo Stein
 This product includes software developed as part of the sempods project
 (https://sempods.org). The public reader adapter and profile projection
 are based on the Fundstück WebMCP prototype in haed/sempods-apps.
+See PROVENANCE.md for source paths and snapshot checksums.
 
 Source code is licensed under the Apache License, Version 2.0 (see LICENSE).
 Documentation is licensed under CC BY 4.0

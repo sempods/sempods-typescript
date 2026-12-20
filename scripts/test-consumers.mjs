@@ -71,7 +71,11 @@ try {
       ),
       'Unexpected packed file',
     );
-    for (const required of ['package/LICENSE', 'package/NOTICE'])
+    for (const required of [
+      'package/LICENSE',
+      'package/NOTICE',
+      'package/PROVENANCE.md',
+    ])
       assert.ok(contents.includes(required), `Missing ${required}`);
     assert.equal(manifest.license, 'Apache-2.0');
     if (manifest.name === '@sempods/app-sdk') {

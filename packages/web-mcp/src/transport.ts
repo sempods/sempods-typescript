@@ -1,8 +1,7 @@
 // Direct anonymous sempods MCP. One client per explicitly configured Pod.
 import {
   isRecord,
-  isSchema,
-  define,
+  readSchema,
   validate,
   ReadError,
   type Args,
@@ -21,6 +20,23 @@ const reads: Record<string, string> = {
     'Read a graph with SPARQL CONSTRUCT or DESCRIBE. SERVICE is unavailable.',
 };
 const protocol = '2025-11-25';
+
+// The direct endpoint uses isError for both correctable refusals and internal
+// exceptions. Only show client errors and recognised argument diagnostics.
+export class ToolError extends ReadError {}
+
+function toolMessage(item: unknown) {
+  const fallback = 'Public read failed. Check the query or resource IRI.';
+  if (!isRecord(item) || item.type !== 'text' || typeof item.text !== 'string')
+    return fallback;
+  const message = item.text.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+  const refusal = /^Error \(4\d\d\): .+/;
+  const invalidArgument =
+    /^Error: (?:argument '[\w-]+' must |(?:unknown|missing (?:or blank )?required) argument: |[\w-]+ must be an absolute IRI: )/;
+  if (!refusal.test(message) && !invalidArgument.test(message)) return fallback;
+  // Count Unicode code points so the limit cannot split a surrogate pair.
+  return message.match(/^.{1,500}/u)![0];
+}
 
 export function anonymousPod(pod: string) {
   let sequence = 0;
@@ -97,18 +113,16 @@ export function anonymousPod(pod: string) {
       if (
         !isRecord(tool) ||
         typeof tool.name !== 'string' ||
-        !Object.hasOwn(reads, tool.name) ||
-        !isSchema(tool.inputSchema)
+        !Object.hasOwn(reads, tool.name)
       )
         continue;
-      accepted.push(
-        define(
-          tool.name,
-          reads[tool.name]!,
-          tool.inputSchema.properties,
-          tool.inputSchema.required,
-        ),
-      );
+      const inputSchema = readSchema(tool.inputSchema);
+      if (inputSchema)
+        accepted.push({
+          name: tool.name,
+          description: reads[tool.name]!,
+          inputSchema,
+        });
     }
     if (!accepted.length) throw new ReadError('No supported public tools.');
     catalogue = accepted;
@@ -127,7 +141,8 @@ export function anonymousPod(pod: string) {
       content: { type: string; text: string }[];
     }>('tools/call', { name, arguments: args }, signal);
     signal.throwIfAborted();
-    const [item] = result.content;
+    const item = result.content?.[0];
+    if (result.isError === true) throw new ToolError(toolMessage(item));
     if (result.isError || item?.type !== 'text')
       throw new ReadError(
         'Public read failed. Check the query or resource IRI.',

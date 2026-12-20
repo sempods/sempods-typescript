@@ -9,9 +9,10 @@ export type Property = {
   minItems?: number;
   items?: Property;
 };
+type Field = Property | { anyOf: Field[] };
 export type Schema = {
   type: 'object';
-  properties: Record<string, Property>;
+  properties: Record<string, Field>;
   additionalProperties: false;
   required?: string[];
 };
@@ -53,7 +54,7 @@ export function isRecord(value: unknown): value is Args {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function supported(rule: unknown): boolean {
+function supported(rule: unknown): rule is Property {
   if (!isRecord(rule)) return false;
   switch (rule.type) {
     case 'string':
@@ -67,27 +68,65 @@ function supported(rule: unknown): boolean {
   }
 }
 
-export function isSchema(schema: unknown): schema is Schema {
+// Project a closed Pod schema before registration. Unknown optional fields are
+// absent from both discovery and validation. Never discard an actual argument.
+export function readSchema(schema: unknown): Schema | undefined {
   if (
     !isRecord(schema) ||
     schema.type !== 'object' ||
-    schema.additionalProperties !== false
+    schema.additionalProperties !== false ||
+    !isRecord(schema.properties) ||
+    Object.hasOwn(schema.properties, 'targets')
   )
-    return false;
-  const props = schema.properties;
-  return (
-    isRecord(props) &&
-    !Object.hasOwn(props, 'targets') &&
-    Object.values(props).every(supported) &&
-    (schema.required === undefined ||
-      (Array.isArray(schema.required) &&
-        schema.required.every(
-          (k) => typeof k === 'string' && Object.hasOwn(props, k),
-        )))
+    return;
+  const properties = Object.fromEntries(
+    Object.entries(schema.properties).filter(
+      (entry): entry is [string, Property] => supported(entry[1]),
+    ),
+  );
+  const { required = [] } = schema;
+  if (
+    !Array.isArray(required) ||
+    !required.every(
+      (k) => typeof k === 'string' && Object.hasOwn(properties, k),
+    )
+  )
+    return;
+  return { type: 'object', properties, required, additionalProperties: false };
+}
+
+// A page offers one tool per name. Keep each Pod's own contract intact for
+// validation immediately before dispatch, including on a targeted call.
+export function pageRead(versions: Definition[]): Definition {
+  const first = versions[0]!;
+  const required = first.inputSchema.required?.filter((key) =>
+    versions.every((tool) => tool.inputSchema.required?.includes(key)),
+  );
+  const fields = new Map<string, Map<string, Field>>();
+  for (const { inputSchema } of versions) {
+    for (const [key, rule] of Object.entries(inputSchema.properties)) {
+      const choices = fields.get(key) ?? new Map<string, Field>();
+      choices.set(JSON.stringify(rule), rule);
+      fields.set(key, choices);
+    }
+  }
+  const properties = Object.fromEntries(
+    [...fields].map(([key, choices]) => {
+      const rules = [...choices.values()];
+      return [key, rules.length === 1 ? rules[0]! : { anyOf: rules }] as const;
+    }),
+  );
+  return define(
+    first.name,
+    first.description,
+    { ...properties, targets },
+    required,
   );
 }
 
-function valid(value: unknown, rule: Property): boolean {
+function valid(value: unknown, rule: Field): boolean {
+  if (!('type' in rule))
+    return rule.anyOf.some((choice) => valid(value, choice));
   switch (rule.type) {
     case 'array':
       return (
