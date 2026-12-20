@@ -83,6 +83,7 @@ export type {
   NotSent,
 } from './hooks.js';
 export { usePodList } from './pod-list.js';
+export { useWebMcpView, type WebMcpViewOptions } from './web-mcp.js';
 export { usePodLoads } from './pod-loads.js';
 export type { PodKeyRead, PodLoads, PodLoadsOptions } from './pod-loads.js';
 export { useContextUpdate } from './context-update.js';

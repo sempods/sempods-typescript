@@ -237,6 +237,52 @@ it('cancels a read on navigation and removes tools after partial registration fa
 });
 
 const second = 'https://example.org/other';
+it('matches only explicitly declared sources, contexts and profiles before discovery', () => {
+  const { pod, post } = setup({
+    publicPods: [
+      {
+        pod: origin,
+        profiles: [
+          {
+            context: 'urn:main',
+            profile: 'urn:reader',
+            loadProfile: async () => {
+              throw new Error('Unnecessary load');
+            },
+          },
+        ],
+      },
+      second,
+    ],
+  });
+  expect(pod.hasSource()).toBe(false);
+  expect(pod.hasSource(origin + '/', 'urn:main', 'urn:reader')).toBe(true);
+  expect(pod.hasSource(origin, 'urn:private')).toBe(false);
+  expect(pod.hasSource(origin, 'urn:main', 'urn:other')).toBe(false);
+  expect(pod.hasSource(second)).toBe(true);
+  expect(pod.hasSource(second, 'urn:main')).toBe(false);
+  expect(pod.hasSource('invalid')).toBe(false);
+  expect(pod.hasSource('https://elsewhere.example')).toBe(false);
+  expect(createWebMcp({ publicPods: [origin] }).hasSource()).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('aborts in-flight reads of a replaced view without losing the registration', async () => {
+  const { pod, calls, call, registerTool } = setup();
+  let screen = lifetime();
+  await pod.register({ viewSignal: () => screen.signal }, lifetime().signal);
+  const count = registerTool.mock.calls.length;
+  const pending = call('find', { text: 'a' });
+  screen.abort();
+  screen = lifetime();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(calls.mock.calls[0]![0].aborted).toBe(true);
+  expect(await call('find', { text: 'b' })).toMatchObject({
+    pods: [{ ok: true }],
+  });
+  expect(registerTool).toHaveBeenCalledTimes(count);
+});
+
 it('routes only to configured sources, including empty targets and single-host navigation', async () => {
   const { pod, call, post, calls } = setup({ publicPods: [source, second] });
   const show = vi.fn(async () => true);

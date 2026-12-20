@@ -81,6 +81,15 @@ hook or component; the runnable
 [TODO example](https://github.com/sempods/sempods-typescript/blob/v0.11.0/examples/todo/README.md)
 uses them together.
 
+## Browser AI on a public screen
+
+`useWebMcpView` from `@sempods/app-sdk/react` connects the committed screen
+to a public reader created once with the optional `@sempods/web-mcp` package.
+The host declares public sources, supplies the canonical URL and decides which
+records it can open. Set `enabled: false` for previews. A preset or a session
+alone never registers tools. See **Public screens and WebMCP** in the shipped
+`docs/react-authoring.md` for a two-Pod reader and its publication checks.
+
 ## Connection and target choices
 
 - Omit `preset` to let the person choose a Pod. A
