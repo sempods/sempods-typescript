@@ -2441,8 +2441,11 @@ public Pod URL as `source` and the page language explicitly.
 - On the article, `describe_pod()` explains the fields of the shape resolved
   against `shapesUrl`. A full shape IRI also works. Use `profile` to choose a
   specific declared interpretation.
-- On the archive, omit `resource`. This clears the selection and returns an
-  overview. For an event, pass `source: events`, the event IRI and no shape.
+- On the archive, omit `resource` to clear the selection and shape. Pass
+  `source: events` for `describe_view()` to identify the event Pod, or omit
+  `source` for an archive spanning both Pods. In either case `describe_pod()`
+  returns the overview of all declared Pods.
+- For an event, pass `source: events`, the event IRI and no shape.
   The agent then sees only that Pod with a null profile. A missing or invalid
   base for a local shape also leaves the selection unprofiled.
 - Only supply `showResource` if the host can check publication and route the
@@ -2450,9 +2453,12 @@ public Pod URL as `source` and the page language explicitly.
   Check cancellation after asynchronous work and before navigating. The agent
   can still query **all anonymously readable data** on the listed Pods. Keep
   embargoed data in a private Context until publication.
-- Disable the hook while loading, inactive or previewing. This aborts discovery
-  and removes the tools. A change of selection or language cancels outstanding
-  work while keeping the tools registered. Removing the host callback removes
+- A change of selection or language cancels pending `describe_view`,
+  `describe_pod` and `show_resource` checks. Independent Pod reads such as
+  `find` continue while the registration stays active.
+- Disable the hook while inactive, previewing or waiting for the first public
+  screen. This cancels discovery and all pending calls and removes the tools.
+  Removing the host callback removes
   `show_resource`. Without browser support, reading continues without discovery.
   A setup failure leaves the page usable. Use `onError` for local diagnostics
   and disable then re-enable to retry.

@@ -41,8 +41,9 @@ type ProfileCall = 'default' | 'current' | 'filtered' | 'overview';
  * onCall reports only tool names, destinations, outcome and profile selection mode. */
 export interface WebMcpPage {
   view?: () => WebMcpView | undefined;
-  /** Current screen lifetime. Abort on a selection change to cancel work
-   * without withdrawing the tools. Check the signal before navigating. */
+  /** Abort on a screen change to cancel describe_view, describe_pod and
+   * pending navigation checks. Pod reads follow the call and registration
+   * lifetimes. Check the signal before navigating. */
   viewSignal?: () => AbortSignal;
   show?: (
     selection: Selection,
@@ -146,6 +147,10 @@ export function createWebMcp(config: WebMcpConfig) {
 
     function bind(definition: Definition) {
       const { name, description, inputSchema } = definition;
+      const usesView =
+        name === 'describe_view' ||
+        name === 'describe_pod' ||
+        name === 'show_resource';
       const annotations = {
         readOnlyHint: name !== 'show_resource',
         untrustedContentHint: true,
@@ -158,7 +163,7 @@ export function createWebMcp(config: WebMcpConfig) {
             ? AbortSignal.any([registered, options.signal])
             : registered;
           call.throwIfAborted();
-          const screen = page.viewSignal?.();
+          const screen = usesView ? page.viewSignal?.() : undefined;
           const signal = screen ? AbortSignal.any([call, screen]) : call;
           signal.throwIfAborted();
           let selected: string[] = [];

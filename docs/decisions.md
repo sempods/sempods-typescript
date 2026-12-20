@@ -19,7 +19,7 @@ React; apps need sessions and UI on top of the same client, not a second one.
 
 [web-mcp](../packages/web-mcp/README.md) offers the same anonymous, stateless Pod MCP reads to plain HTML pages and app readers. It has no dependency on the app runtime, React or credential handling. The MCP transport goes directly to a site-selected public endpoint. The app supplies current selection and routing. A host-supplied reading profile describes one interpretation of the data within a context. It grants no access.
 
-The [React hook](react-authoring.md#public-screens-and-webmcp) accepts a configured public reader from the host. This keeps both the React entry and its types usable without installing the optional package. The reader owns source matching, discovery and anonymous requests. React owns the registration lifetime and cancels work when the committed view changes. Neither component derives public sources from a session.
+The [React hook](react-authoring.md#public-screens-and-webmcp) accepts a configured public reader from the host. This keeps both the React entry and its types usable without installing the optional package. The reader owns source matching, discovery and anonymous requests. React owns the registration lifetime. A change of view cancels descriptions and navigation checks that depend on the old screen. Independent reads keep their original Pod targets and can finish while the same registration is active. Neither component derives public sources from a session.
 
 ## A UI kit beside the SDK, gated where the SDK changes
 

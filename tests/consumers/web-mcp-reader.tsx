@@ -43,18 +43,30 @@ const stories = [
 ];
 type Place = {
   id?: string;
+  archivePod?: string;
   language?: 'de' | 'en';
   preview?: boolean;
   context?: string;
 };
 
-function Reader({ id, language = 'de', preview, context = contextIri }: Place) {
+function Reader({
+  id,
+  archivePod,
+  language = 'de',
+  preview,
+  context = contextIri,
+}: Place) {
   const event = id === 'urn:concert';
+  const source = id
+    ? event
+      ? events
+      : { podUrl, contextIri: context }
+    : archivePod;
   useWebMcpView({
     reader,
     enabled: !preview,
     url: 'https://app.example/' + (id ?? 'archive'),
-    ...(id && { source: event ? events : { podUrl, contextIri: context } }),
+    ...(source && { source }),
     resource: id,
     shapesUrl,
     shape: event ? undefined : '#Article',

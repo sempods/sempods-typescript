@@ -79,7 +79,8 @@ configured reader as `reader`. See **Public screens and WebMCP** in the app SDKâ
 installed `docs/react-authoring.md`. A plain site can also use these features directly.
 
 - `reader.hasSource(pod, context, profile)` checks the declaration locally. Only a sole Pod can be implicit. A supplied context or profile must match a declared binding.
-- Supply `viewSignal: () => currentScreen.signal` with `view` to cancel pending reads and navigation checks while keeping the registration. Replace the screen controller and abort the old one when the selection changes. Check the signal immediately before opening a record. A successful `show` can itself replace the screen. Aborting the registration or the browser call still cancels the action.
+- Supply `viewSignal: () => currentScreen.signal` with `view`. Replace the screen controller and abort the old one when the selection or language changes. This cancels pending `describe_view`, `describe_pod` and `show_resource` checks. Check the signal immediately before opening a record. A successful `show` can itself replace the screen.
+- Pod reads such as `find` keep running across screen changes. The browser can still cancel each call and ending the registration cancels all calls.
 
 ## Data boundary and transport
 

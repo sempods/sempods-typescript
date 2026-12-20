@@ -84,6 +84,26 @@ it('keeps one setup across Strict Mode and rerenders and uses the committed call
   expect(client.register.mock.calls[1]![1].aborted).toBe(true);
 });
 
+it('keeps the declared Pod on an archive and clears it on a cross-Pod archive', async () => {
+  const client = reader();
+  const props = { url, reader: client, language: 'de' };
+  const app = render(
+    <Screen
+      {...props}
+      source={selection.pod}
+      resource="urn:one"
+      shape="urn:Article"
+    />,
+  );
+  await Promise.resolve();
+  const [page] = client.register.mock.calls[0]!;
+  const events = 'https://example.org/events';
+  app.rerender(<Screen {...props} source={events} />);
+  expect(page.view()).toStrictEqual({ url, language: 'de', pod: events });
+  app.rerender(<Screen {...props} />);
+  expect(page.view()).toStrictEqual({ url, language: 'de' });
+});
+
 it('resolves only local fragments against the published document and honors the page language', async () => {
   const client = reader();
   const props = { url, reader: client, resource: 'urn:one', language: 'nl' };

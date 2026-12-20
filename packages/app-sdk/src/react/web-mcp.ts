@@ -44,7 +44,8 @@ export interface WebMcpViewOptions {
   /** Defaults to the SDK language. */
   language?: string;
   /** Explicit public Pod URL or a bound view with a declared public context.
-   * null waits for a view. Omit for a single Pod or a cross-Pod archive. */
+   * An archive keeps its explicit Pod. Omit for a single Pod or a cross-Pod
+   * archive. A null source waits for a view. */
   source?: string | Pick<BoundView, 'podUrl' | 'contextIri'> | null;
   /** Exact public resource IRI. Omit for the archive. */
   resource?: string | undefined;
@@ -101,10 +102,10 @@ export function useWebMcpView({
     if (!active) return;
     const lifetime = new AbortController();
     const view: PublicView = { language: lang, url };
+    if (pod) view.pod = pod;
     if (resource) {
       view.resource_iri = resource;
       view.reading_shape = readingShape(shape, shapesUrl);
-      if (pod) view.pod = pod;
       if (context) view.context_iri = context;
       if (profile) view.profile = profile;
     }

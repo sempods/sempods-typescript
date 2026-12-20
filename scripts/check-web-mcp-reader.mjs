@@ -114,6 +114,14 @@ export async function checkWebMcpReader(page) {
     [stories, events],
   );
   assert.deepEqual(overview.pods[0].result.shapes[0].fields, ['schema:editor']);
+  await go({ archivePod: events });
+  const programme = await call('describe_view');
+  assert.equal(programme.pod, events);
+  assert.equal(programme.resource_iri, undefined);
+  assert.equal(programme.reading_shape, undefined);
+  assert.deepEqual(await call('describe_pod'), overview);
+  await go({});
+  assert.equal((await call('describe_view')).pod, undefined);
   const show = (resource_iri, target = stories) =>
     call('show_resource', { target, resource_iri });
   for (const iri of ['urn:missing', 'urn:withdrawn', 'urn:future']) {
@@ -123,7 +131,19 @@ export async function checkWebMcpReader(page) {
   assert.ok((await show('urn:two', events)).error);
   assert.deepEqual(await show('urn:two'), { opening: 'urn:two' });
   await article('urn:two', 'de');
-  await go({ id: 'urn:two', language: 'en' });
+  const search = await page.evaluate((pod) => {
+    const pending = globalThis.webMcpTest.tools
+      .get('find')
+      .execute(
+        { targets: [pod], text: 'concert' },
+        { signal: new globalThis.AbortController().signal },
+      );
+    globalThis.reader.go({ id: 'urn:two', language: 'en' });
+    return pending;
+  }, events);
+  assert.deepEqual(search.pods, [
+    { pod: events, ok: true, result: [{ name: 'Evening concert' }] },
+  ]);
   await article('urn:two', 'en');
   await go({ id: 'urn:concert', language: 'en' });
   const event = await call('describe_view');
