@@ -101,18 +101,23 @@ export function catalogue(
   readable = [work, personal],
   writable = [work],
   base = pod,
+  manageable: readonly string[] = [],
 ) {
   return Response.json({
     '@id': base + '/_system/contexts',
     '@type': [
       'http://www.w3.org/ns/sparql-service-description#GraphCollection',
     ],
-    ['http://www.w3.org/ns/sparql-service-description#namedGraph']:
-      readable.map((iri) => ({ '@id': iri })),
+    ['http://www.w3.org/ns/sparql-service-description#namedGraph']: [
+      ...new Set([...readable, ...manageable]),
+    ].map((iri) => ({ '@id': iri })),
     ['https://schema.sempods.org/readableContext']: readable.map((iri) => ({
       '@id': iri,
     })),
     ['https://schema.sempods.org/writableContext']: writable.map((iri) => ({
+      '@id': iri,
+    })),
+    ['https://schema.sempods.org/manageableContext']: manageable.map((iri) => ({
       '@id': iri,
     })),
   });

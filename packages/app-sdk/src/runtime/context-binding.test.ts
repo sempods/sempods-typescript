@@ -132,6 +132,23 @@ it('denies an unlisted Context and keeps retained evidence through a failed refr
   expect(await listed.subjects.get('urn:item')).toMatchObject({ kind: 'ok' });
 });
 
+it('opens a readable Context beside one that the app may only manage', async () => {
+  const f = await signedIn();
+  f.setCatalogue(async () => catalogue([work], [work], pod, [third]));
+  await f.runtime.loadContexts(f.id);
+  expect(f.runtime.getSnapshot()[0]?.catalogue.kind).toBe('ready');
+  const readable = f.runtime.bindContext(f.id, work);
+  expect(readable.getSnapshot()).toMatchObject({ read: true, write: true });
+  expect(await readable.subjects.get('urn:item')).toMatchObject({ kind: 'ok' });
+  const managed = f.runtime.bindContext(f.id, third);
+  expect(managed.getSnapshot()).toMatchObject({ read: false, write: false });
+  expect(await managed.subjects.get('urn:item')).toEqual({
+    kind: 'invalidated',
+  });
+  expect(() => f.runtime.selectContext(f.id, third)).toThrow();
+  expect(resourceRequests(f)).toHaveLength(1);
+});
+
 it('invalidates only the pending reads of the Context whose permission changed', async () => {
   const f = await signedIn();
   f.setCatalogue(async () => catalogue([work, personal, third], [work]));

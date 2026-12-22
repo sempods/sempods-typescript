@@ -517,9 +517,10 @@ nonempty fragment. Relative locations resolve against the request URL; bare `?`,
 is omitted without changing the confirmed write outcome.
 
 The catalogue is validated against the grant model: context IRIs are canonical
-paths in the pod's registry (SPS-CTX-004/010/013, never normalized), every listed context is readable, and write or
-manage without read is rejected (SPS-GRANT-009). Its rights describe this
-response only (SPS-CTX-034); the Pod authorizes every request. Hidden and absent
+paths in the pod's registry (SPS-CTX-004/010/013, never normalized), and every listed context has at least one
+right (SPS-CTX-034). Reading, writing and managing are independent rights. For example, a context that the app only
+manages has `manageable: true` and `readable: false`. Check `readable` before you offer a context for reading. The
+rights describe this response only; the Pod authorizes every request. Hidden and absent
 contexts look the same: missing from the catalogue, `not-found` on access.
 
 Rules the client enforces:
