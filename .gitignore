@@ -15,3 +15,5 @@ __pycache__/
 # Generated app-author reference (scripts/package-docs.mjs)
 packages/app-sdk/docs/
 packages/app-sdk/examples/
+# Generated from the WebMCP manifest before TypeScript compilation
+packages/web-mcp/src/generated-version.ts

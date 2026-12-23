@@ -4,15 +4,12 @@ Reusable modules for apps and scripts that work with sempods data. Connect to a
 Pod, read Linked Data and edit it without losing someone else's changes. People
 keep their data in their Pod; your code supplies the interaction.
 
-The SDK also includes an experimental [WebMCP package](packages/web-mcp/README.md) for anonymous reads on plain websites and public apps. It can be built and packed locally.
-
-The three published packages are listed below.
-
 | Package                                              | Use it for                                                                   | Runs in                      |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------- |
 | [@sempods/client-sdk](packages/client-sdk/README.md) | Protocol requests, portable OAuth, field definitions and conditional editing | Browser or Node              |
 | [@sempods/app-sdk](packages/app-sdk/README.md)       | Login, durable browser sessions, target selection and authoring helpers      | Browser, with optional React |
 | [@sempods/app-ui](packages/app-ui/README.md)         | UI components on React Aria and a theme contract, for Tailwind CSS 4 apps    | Browser, React 19            |
+| [@sempods/web-mcp](packages/web-mcp/README.md)       | Let a visitor’s browser AI explore public records on selected Pods           | Browser, standalone or React |
 
 `app-sdk` builds on `client-sdk`. Its root entry works without React;
 `@sempods/app-sdk/react` adds components and hooks. `app-ui` adds shadcn/ui
@@ -20,6 +17,11 @@ components and adapters for SDK editors on top of app-sdk's React entry; app-sdk
 itself stays free of a UI framework. The packages provide ESM and TypeScript
 declarations. The examples demonstrate their public APIs and serve as
 executable integration checks.
+
+The experimental `web-mcp` reader has no runtime dependencies. A plain site
+can self-host one browser module. React apps can use the optional
+[public screen integration](docs/react-authoring.md#public-screens-and-webmcp).
+Use local builds until the first coordinated release that includes WebMCP.
 
 Starting a new app with a coding assistant? Use
 [sempods-apps-template](https://github.com/sempods/sempods-apps-template), the
@@ -62,7 +64,7 @@ Open `http://127.0.0.1:5173/` and connect a Pod with a test context. The
 `@sempods/app-ui` kit for its header and task screen.
 The [Node example](examples/node-script/README.md) uses the same field definitions.
 
-The packages are published on npm under Apache-2.0 (documentation: CC BY 4.0;
+The SDK packages use Apache-2.0 (documentation: CC BY 4.0,
 see [NOTICE](NOTICE)). Version 0.x may change APIs between minor versions.
 Automated checks cover installed packages and browser fixtures. Live-Pod,
 installed-device and independent app-author validation are separate evidence;

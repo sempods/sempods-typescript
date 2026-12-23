@@ -8,10 +8,10 @@
     "node": ">=24.15.0"
   },
   "scripts": {
-    "build": "tsc -b && pnpm build:web-mcp && node scripts/package-docs.mjs",
+    "build": "node scripts/generate-web-mcp-version.mjs && tsc -b && pnpm build:web-mcp && node scripts/package-docs.mjs",
     "build:web-mcp": "esbuild packages/web-mcp/dist/index.js --bundle --platform=browser --target=es2022 --format=esm --outfile=packages/web-mcp/dist/sempods-web-mcp.js",
     "typecheck": "pnpm build && tsc -p packages/client-sdk/tsconfig.node.json && tsc -p packages/client-sdk/tsconfig.browser.json && tsc -p tsconfig.tests.json && tsc -p tsconfig.todo-tests.json && tsc -p packages/app-ui/tsconfig.tests.json && tsc -p examples/tsconfig.json && tsc -p examples/todo/tsconfig.json",
-    "test": "vitest run",
+    "test": "node scripts/generate-web-mcp-version.mjs && vitest run",
     "test:consumers": "pnpm build && node scripts/test-consumers.mjs",
     "lint": "eslint packages scripts tests examples eslint.config.mjs vitest.config.ts",
     "format": "prettier --write .",
