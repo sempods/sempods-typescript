@@ -4,19 +4,22 @@ Use this guide when moving an older frontend onto app-sdk, changing a deployment
 identity or updating a preview SDK. It describes a deliberate migration, not an
 automatic conversion of legacy app data or stored credentials.
 
-## Pending release: Contexts that an app may only manage
+## From 0.11.0 to 0.11.1
 
-The source changes how client-sdk reads a Pod's catalogue (#514). This is not
-part of published 0.11.0; upgrade all three SDK packages together after the
-containing release exists.
+Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to
+the same version where the app uses it. The
+[0.11.1 release notes](releases/0.11.1.md) describe the one change.
+
+### A listed Context may not be readable
 
 A Pod on sempods-kotlin 0.4 also lists a Context that the app may only manage.
-The published SDK rejects the whole catalogue then. The source reports that
-Context with `manageable: true`, `readable: false` and `writable: false`.
+0.11.0 rejects the whole catalogue then. 0.11.1 reports that Context with
+`manageable: true`, `readable: false` and `writable: false`.
+
 `useContexts`, `AppAccess` and bound views offer readable Contexts only, as
-before. An app that uses the entries of `pod.catalogue()`,
-`runtime.loadContexts()` or `catalogue.contexts` itself checks `readable` before
-it reads and `writable` before it writes.
+before, so an app that uses these needs no change. An app that uses the entries
+of `pod.catalogue()`, `runtime.loadContexts()` or `catalogue.contexts` itself
+checks `readable` before it reads and `writable` before it writes.
 
 ## From 0.10.0 to 0.11.0
 

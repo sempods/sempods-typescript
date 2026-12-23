@@ -48,7 +48,8 @@ references for the task at hand, not prerequisites to read in order.
 - [Local testing](local-testing.md), [deployment](deployment.md),
   [PWA](pwa.md) and [migration/recovery](migration.md).
 
-- [0.11.0 release notes](releases/0.11.0.md), the
+- [0.11.1 release notes](releases/0.11.1.md), the
+  [0.11.0 release notes](releases/0.11.0.md), the
   [0.10.0 release notes](releases/0.10.0.md), the
   [0.9.0 release notes](releases/0.9.0.md), the
   [0.8.0 release notes](releases/0.8.0.md), the
