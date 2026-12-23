@@ -16,20 +16,43 @@ const tasks = `${pod}/_system/contexts/tasks`;
 const notes = `${pod}/_system/contexts/apps/notes/public`;
 const ids = (...iris: string[]) => iris.map((iri) => ({ '@id': iri }));
 
-it('reports implied caller rights per context (SPS-CTX-033/034, SPS-GRANT-009)', () => {
-  const contexts = decodeCatalogue(
-    {
-      ...root,
-      [`${sd}namedGraph`]: ids(tasks, notes),
-      [`${sps}readableContext`]: ids(tasks, notes),
-      [`${sps}writableContext`]: ids(notes),
-      [`${sps}manageableContext`]: ids(notes),
-    },
-    pod,
-  );
-  expect(contexts).toEqual([
-    { iri: tasks, readable: true, writable: false, manageable: false },
-    { iri: notes, readable: true, writable: true, manageable: true },
+it('reports each caller right on its own (SPS-CTX-033/034)', () => {
+  const family = `${pod}/_system/contexts/family`;
+  const kids = `${family}/kids`;
+  const rights = (
+    readable: readonly string[],
+    writable: readonly string[],
+    manageable: readonly string[],
+  ) =>
+    decodeCatalogue(
+      {
+        ...root,
+        [`${sd}namedGraph`]: ids(
+          ...new Set([...readable, ...writable, ...manageable]),
+        ),
+        [`${sps}readableContext`]: ids(...readable),
+        [`${sps}writableContext`]: ids(...writable),
+        [`${sps}manageableContext`]: ids(...manageable),
+      },
+      pod,
+    );
+  const none = { readable: false, writable: false, manageable: false };
+  // `notes#write` with `family#manage`: administering gives no data access.
+  expect(rights([notes], [notes], [family, kids])).toEqual([
+    { iri: notes, readable: true, writable: true, manageable: false },
+    { ...none, iri: family, manageable: true },
+    { ...none, iri: kids, manageable: true },
+  ]);
+  // `family#manage` with `family#read`.
+  expect(rights([family], [], [family, kids])).toEqual([
+    { iri: family, readable: true, writable: false, manageable: true },
+    { ...none, iri: kids, manageable: true },
+  ]);
+  expect(rights([tasks], [tasks], [tasks])).toEqual([
+    { iri: tasks, readable: true, writable: true, manageable: true },
+  ]);
+  expect(rights([], [tasks], [])).toEqual([
+    { ...none, iri: tasks, writable: true },
   ]);
 });
 
@@ -47,19 +70,20 @@ it('distinguishes a valid empty catalogue from malformed or legacy responses', (
     expect(() => decodeCatalogue(body, pod)).toThrow();
 });
 
-it('rejects rights that the grant model cannot produce, instead of trusting them', () => {
+it('rejects contexts without a right and rights without a listed context of this pod', () => {
   const member = { ...root, [`${sd}namedGraph`]: ids(tasks) };
   const foreign = 'https://pod.example/bob/_system/contexts/tasks';
   for (const body of [
     // Visible without any mode: membership alone is not a right.
     member,
-    // Write-only or manage-only contexts do not exist (write and manage imply read).
-    { ...member, [`${sps}writableContext`]: ids(tasks) },
-    {
-      ...member,
-      [`${sps}readableContext`]: ids(tasks),
-      [`${sps}manageableContext`]: ids(tasks),
-    },
+    // A right on a context that the catalogue does not list.
+    ...['readableContext', 'writableContext', 'manageableContext'].map(
+      (right) => ({
+        ...member,
+        [`${sps}readableContext`]: ids(tasks),
+        [`${sps}${right}`]: ids(tasks, notes),
+      }),
+    ),
     // Context IRIs live under this pod's registry (SPS-CTX-004).
     {
       ...root,

@@ -5,6 +5,10 @@ import { ABSOLUTE_IRI } from './iri.js';
  * Minimal canonical registry adapter (SPS-CTX-031–034), not a general JSON-LD
  * parser. Rights are response-relative facts for this caller, never grants for
  * a later request; malformed or inconsistent catalogues are failures, not empty.
+ *
+ * Each right stands on its own, and at least one is `true`. For example, a
+ * context that the caller only administers is `manageable` and neither
+ * `readable` nor `writable`.
  */
 export interface CatalogueContext {
   readonly iri: string;
@@ -59,13 +63,14 @@ export function decodeCatalogue(
   const read = new Set(iris(`${sps}readableContext`));
   const write = new Set(iris(`${sps}writableContext`));
   const manage = new Set(iris(`${sps}manageableContext`));
-  // SPS-CTX-033/034: registered contexts of this pod; visibility needs a mode,
-  // and modes imply each other (manage ⊆ write ⊆ read), so every member is readable.
+  const permitted = new Set([...read, ...write, ...manage]);
+  // SPS-CTX-033/034: the catalogue lists exactly the contexts of this pod on
+  // which the caller has at least one right. The three rights are independent.
   if (
-    [...members].some((iri) => !isContextIri(iri, podUrl) || !read.has(iri)) ||
-    [...read].some((iri) => !members.has(iri)) ||
-    [...write].some((iri) => !read.has(iri)) ||
-    [...manage].some((iri) => !write.has(iri))
+    [...members].some(
+      (iri) => !isContextIri(iri, podUrl) || !permitted.has(iri),
+    ) ||
+    [...permitted].some((iri) => !members.has(iri))
   )
     throw new CatalogueError();
   return Object.freeze(

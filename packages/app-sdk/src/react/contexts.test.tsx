@@ -156,6 +156,16 @@ it.each(['required', 'on-demand'] as const)(
   },
 );
 
+it('opens beside a Context that the app may only manage, without offering it', async () => {
+  const f = await returnedSession(keep);
+  const family = pod + '/_system/contexts/family';
+  f.setCatalogue(async () => catalogue([work], [work], pod, [family]));
+  render(<App runtime={f.runtime} />);
+  await screen.findByText('Content');
+  expect(selected()).toBe('work');
+  expect(items()).toEqual(['workcan change']);
+});
+
 it('selects and reads labels once when a second component uses the hook (#380)', async () => {
   // As ContextSwitch beside an app's own menu that calls useContexts().share.
   function Menu() {

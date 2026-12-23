@@ -52,6 +52,14 @@ This is source reading and deterministic fixtures, not live wire evidence;
 pinned live validation remains pending. Re-check these revisions when the
 specification changes.
 
+Catalogue rights (#514) were checked again on 2026-12-22 against
+`sempods/sempods-spec` at `e7d3e79d557b13211645f2043726aea32add875e`:
+SPS-CTX-033, -034 and SPS-GRANT-009. Since sempods-spec#170 `manage` gives no
+data access, so the client reads the three rights independently. The server side
+was cross-read in `sempods/sempods-kotlin` at
+`f1643a523c5caee474b6b21eced02eb0b5a4b0a3` (`PodContextRegistryRdf`,
+`PodContextPermissionResolver`). Fixture tests only, no live Pod.
+
 Value-level operations (`ContextView.values`, #370) were checked on
 2026-11-17 against `sempods/sempods-spec` at
 `c6308c157d8c78be0ba6e9d91dba39a11a9ce883`: SPS-CRUD-041–054 and -059–061,
