@@ -1,5 +1,5 @@
 name: Publish
-# Publishes the three packages for a version tag, only in the public repository.
+# Publishes the coordinated SDK packages for a version tag, only in the public repository.
 # The maintainer creates the tag; an `npm` environment can require approval.
 on:
   push:
@@ -32,14 +32,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit firefox
       - run: pnpm check
-      # The tag must name exactly the version every package carries.
-      - run: |
-          node -e '
-            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "");
-            for (const name of ["client-sdk", "app-sdk", "app-ui"]) {
-              const { version } = require(`./packages/${name}/package.json`);
-              if (version !== tag) throw new Error(`${name} is ${version}, tag is ${tag}`);
-            }'
       # Trusted publishing needs npm 11.5.1 or later; .node-version selects it.
       - run: |
           node -e '
@@ -47,14 +39,7 @@ jobs:
             if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1))))
               throw new Error(`npm ${process.argv[1]} cannot use trusted publishing`);
           ' "$(npm --version)"
-      # pnpm pack resolves workspace:* to the exact version (workspace:~ to the
-      # same minor). The script publishes client-sdk, app-sdk, then app-ui and,
-      # on a rerun, skips a version that is already on the registry only if its
-      # contents equal the packed artifact. There is no npm token: npmjs.com
-      # trusts this workflow file in the `npm` environment, per package.
-      - run: |
-          mkdir -p ../release
-          pnpm --filter @sempods/client-sdk pack --pack-destination ../release
-          pnpm --filter @sempods/app-sdk pack --pack-destination ../release
-          pnpm --filter @sempods/app-ui pack --pack-destination ../release
-          node scripts/publish-packages.mjs ../release
+      # Validate all four workspace versions against the tag before pnpm
+      # resolves workspace ranges. Recheck the archives before publishing.
+      - run: node scripts/release-packages.mjs ../release "$GITHUB_REF_NAME"
+      - run: node scripts/publish-packages.mjs ../release "$GITHUB_REF_NAME"

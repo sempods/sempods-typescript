@@ -5,8 +5,6 @@
   <body>
     <output>Loading</output>
     <script type="module">
-      import { installWebMcp } from './sempods-web-mcp.js';
-
       import { registerArticle } from './web-mcp-article.js';
 
       // The fixture supplies both sides of the host's public browser boundary.
@@ -24,10 +22,8 @@
           },
         },
       });
-      const pod = 'https://events.example';
       window.fetch = async (url, init) => {
         const bases = [
-          pod,
           'https://sempods.org/fundstueck',
           'https://sempods.org/aaltra',
         ];
@@ -74,7 +70,8 @@
         throw new Error('Unexpected request');
       };
 
-      const site = installWebMcp({ publicPods: [pod] });
+      // Run the installed README's plain-site script after setting up the fixture.
+      const { site } = await import('./programme-example.js');
       if (await site.ready) {
         const { pods } = await tools
           .get('find')

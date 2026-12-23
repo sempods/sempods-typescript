@@ -2368,11 +2368,11 @@ handles, scopes and the specification rules behind them.
 ### Public screens and WebMCP
 
 To let a browser agent explore a public article, install the optional
-`@sempods/web-mcp` package alongside the app SDK. During development use the
-locally packed tarballs. Create **one** reader outside rendering from the
-site’s explicit public declarations. A preset, data contract, grant or sign-in
-alone never enables these tools. Apps without a declaration can omit the hook
-or pass `reader: undefined`.
+`@sempods/web-mcp` package alongside the app SDK at the same version. Use
+locally packed tarballs for unreleased versions. Create **one** reader outside
+rendering from the public Pods the owner chose. A shape, preset, grant or
+sign-in cannot establish public intent. Apps without a declaration can omit
+the hook or pass `reader: undefined`.
 
 This composition fragment takes the published shapes URL and a lazy, versioned
 profile from the host. The site also offers aaltra’s public events without a

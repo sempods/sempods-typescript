@@ -4,7 +4,9 @@ Give a visitor’s browser AI access to selected public sempods Pods from a plai
 
 ## Add a public programme to a plain page
 
-From the SDK checkout, run `pnpm build` and `pnpm --filter @sempods/web-mcp pack`. Copy the single file `dist/sempods-web-mcp.js` from the package to your site’s `/vendor/` directory. Serve the page in a secure context. The example uses aaltra’s public event Pod.
+Use an exact published version of `@sempods/web-mcp` when available. For an unreleased build, run `pnpm build` and `pnpm --filter @sempods/web-mcp pack` in the SDK checkout. Copy the single file `dist/sempods-web-mcp.js` from the package to your site’s `/vendor/` directory. No React or bundler is required.
+
+Serve the page in a secure context. Install the reader only on public pages, outside previews and editorial screens. Choose the sources with the owner. Visitors can query every anonymously readable record on each Pod, including drafts hidden by a page filter. Keep embargoed records private until publication. The example uses aaltra’s public event Pod.
 
 ```html
 <script type="module">
@@ -22,7 +24,7 @@ If `ready` resolves to false, inspect `site.error` locally. It stays undefined w
 
 ## Explain a selected article
 
-For a bundled app, install the locally packed tarball. This composition fragment takes the host's public article IRI and prepared profile. The profile contains a version, the absolute URL of the shapes document and the app’s reading shapes. Each shape declares its IRI, types and fields. Each field supplies a path and optionally a next shape IRI. Names and descriptions use language tags as keys.
+For a bundled app, install `@sempods/web-mcp` from the same release or local build. A reading profile is optional. This composition fragment takes the host's public article IRI and a profile to explain fields without restricting reads. The profile contains a version, the absolute URL of the shapes document and the app’s reading shapes. Each shape declares its IRI, types and fields. Each field supplies a path and optionally a next shape IRI. Names and descriptions use language tags as keys.
 
 ```ts
 import { createWebMcp, type ReadingProfile } from '@sempods/web-mcp';

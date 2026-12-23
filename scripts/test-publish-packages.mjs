@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   chmodSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -17,6 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packRelease } from './release-packages.mjs';
 
 const script = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -39,9 +41,8 @@ try {
     return file;
   };
   const local = join(work, 'local');
-  pack('client-sdk', 'a', local);
-  pack('app-sdk', 'a', local);
-  pack('app-ui', 'a', local);
+  const packages = ['client-sdk', 'app-sdk', 'app-ui', 'web-mcp'];
+  for (const name of packages) pack(name, 'a', local);
 
   // Fake registry: a directory of published tarballs plus a call log.
   const registry = join(work, 'registry');
@@ -55,14 +56,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const [command, target, ...rest] = process.argv.slice(2);
 const registry = process.env.FAKE_REGISTRY;
-const tag = rest.includes('--tag') ? ['tag=' + rest[rest.indexOf('--tag') + 1]] : [];
+const distTag = rest.includes('--tag') ? rest[rest.indexOf('--tag') + 1] : 'latest (default)';
+const tag = command === 'publish' ? ['tag=' + distTag] : [];
 fs.appendFileSync(path.join(registry, 'calls.log'), [command, path.basename(target), ...tag].join(' ') + '\\n');
 const file = (spec) => path.join(registry, spec.replace('@sempods/', 'sempods-').replace('@', '-') + '.tgz');
-if (command === 'view' && process.env.FAIL_VIEW) {
+if (command === 'view' && process.env.FAIL_VIEW && target.includes(process.env.FAIL_VIEW)) {
   console.error('npm error code ETIMEDOUT'); process.exit(1);
 }
 if (command === 'view') {
-  if (fs.existsSync(file(target))) { console.log('"0.1.0"'); process.exit(0); }
+  if (fs.existsSync(file(target))) { console.log(JSON.stringify(target.split('@').at(-1))); process.exit(0); }
   // Some npm versions answer an unmatched version with empty output.
   if (process.env.KNOWN_PACKAGE) process.exit(0);
   console.error('npm error code E404'); process.exit(1);
@@ -73,6 +75,7 @@ if (command === 'pack') {
   process.exit(0);
 }
 if (command === 'publish') {
+  if (!rest.includes('--provenance') || rest[rest.indexOf('--access') + 1] !== 'public') process.exit(2);
   if (process.env.FAIL_PUBLISH && target.includes(process.env.FAIL_PUBLISH)) process.exit(1);
   fs.copyFileSync(target, path.join(registry, path.basename(target)));
   process.exit(0);
@@ -81,8 +84,8 @@ process.exit(2);
 `,
   );
   chmodSync(join(bin, 'npm'), 0o755);
-  const run = (env = {}, from = local) =>
-    spawnSync('node', [script, from], {
+  const run = (env = {}, from = local, tag = 'v0.1.0') =>
+    spawnSync(process.execPath, [script, from, tag], {
       encoding: 'utf8',
       env: {
         ...process.env,
@@ -98,14 +101,45 @@ process.exit(2);
     mkdirSync(registry);
   };
 
+  // A bad tag stops the real packer before pnpm runs. The publisher separately
+  // validates all four archives before its first registry call.
+  const wrongTag = join(work, 'wrong-tag');
+  assert.throws(
+    () => packRelease(wrongTag, 'v0.0.0-wrong'),
+    /Expected @sempods/,
+  );
+  assert.ok(!existsSync(wrongTag));
+  const reject = (pattern, tag) => {
+    const result = run({}, local, tag);
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, pattern);
+    assert.ok(!existsSync(join(registry, 'calls.log')));
+  };
+  reject(/Expected a version tag/, 'vlatest');
+  reject(/Missing release archive/, 'v0.2.0');
+  const web = join(local, 'sempods-web-mcp-0.1.0.tgz');
+  rmSync(web);
+  reject(/Missing release archive sempods-web-mcp/);
+  cpSync(join(local, 'sempods-app-sdk-0.1.0.tgz'), web);
+  reject(/Expected @sempods\/web-mcp@0.1.0, got @sempods\/app-sdk/);
+  const stale = pack('web-mcp', 'a', local, '0.0.0');
+  cpSync(stale, web);
+  reject(/Expected @sempods\/web-mcp@0.1.0, got @sempods\/web-mcp@0.0.0/);
+  pack('web-mcp', 'a', local);
+  reject(/Unexpected release archives/);
+  rmSync(stale);
+
   // 1. An interrupted release: client published, app publication fails.
   let result = run({ FAIL_PUBLISH: 'app-sdk' });
   assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /Publishing @sempods\/app-sdk@0\.1\.0 failed/);
   assert.deepEqual(calls(), [
     'view client-sdk@0.1.0',
-    'publish sempods-client-sdk-0.1.0.tgz',
     'view app-sdk@0.1.0',
-    'publish sempods-app-sdk-0.1.0.tgz',
+    'view app-ui@0.1.0',
+    'view web-mcp@0.1.0',
+    'publish sempods-client-sdk-0.1.0.tgz tag=latest (default)',
+    'publish sempods-app-sdk-0.1.0.tgz tag=latest (default)',
   ]);
 
   // 2. Rerunning resumes: the identical client is verified and skipped.
@@ -118,59 +152,60 @@ process.exit(2);
   );
   assert.match(result.stdout, /app-sdk@0\.1\.0 published/);
   assert.match(result.stdout, /app-ui@0\.1\.0 published/);
-  assert.ok(!calls().includes('publish sempods-client-sdk-0.1.0.tgz'));
+  assert.match(result.stdout, /web-mcp@0\.1\.0 published/);
+  assert.ok(!calls().some((c) => c.startsWith('publish sempods-client-sdk')));
 
-  // 3. A different artifact under the same version is never skipped.
-  reset();
-  cpSync(
-    pack('client-sdk', 'b', join(work, 'other')),
-    join(registry, 'sempods-client-sdk-0.1.0.tgz'),
-  );
+  rmSync(join(registry, 'calls.log'));
   result = run();
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /already published with different contents/);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /web-mcp@0\.1\.0 is already published with identical contents/,
+  );
   assert.ok(!calls().some((c) => c.startsWith('publish')));
 
-  // 4. A fresh release publishes all three in dependency order.
+  // 3. A different artifact under the same version is never skipped.
+  for (const name of ['client-sdk', 'web-mcp']) {
+    reset();
+    pack(name, 'b', registry);
+    result = run();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /already published with different contents/);
+    assert.ok(!calls().some((c) => c.startsWith('publish')));
+  }
+
+  // 4. A fresh release publishes all four in dependency order.
   reset();
   result = run();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(
     calls().filter((c) => c.startsWith('publish')),
-    [
-      'publish sempods-client-sdk-0.1.0.tgz',
-      'publish sempods-app-sdk-0.1.0.tgz',
-      'publish sempods-app-ui-0.1.0.tgz',
-    ],
+    packages.map(
+      (name) => `publish sempods-${name}-0.1.0.tgz tag=latest (default)`,
+    ),
   );
   // 5. An empty answer (unmatched version) also counts as not yet published.
   reset();
   result = run({ KNOWN_PACKAGE: '1' });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(calls().filter((c) => c.startsWith('publish')).length, 3);
+  assert.equal(calls().filter((c) => c.startsWith('publish')).length, 4);
 
   // 6. A registry error other than "not found" never leads to a publication.
   reset();
-  result = run({ FAIL_VIEW: '1' });
+  result = run({ FAIL_VIEW: 'web-mcp' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Could not check/);
   assert.ok(!calls().some((c) => c.startsWith('publish')));
 
-  // 7. A prerelease is published under the dist-tag `next`, a release
-  // without one (npm then sets `latest`).
+  // 7. A prerelease is published under the dist-tag `next`.
   reset();
   const prerelease = join(work, 'prerelease');
-  for (const name of ['client-sdk', 'app-sdk', 'app-ui'])
-    pack(name, 'a', prerelease, '0.7.0-dev.1');
-  result = run({}, prerelease);
+  for (const name of packages) pack(name, 'a', prerelease, '0.7.0-dev.1');
+  result = run({}, prerelease, 'v0.7.0-dev.1');
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(
     calls().filter((c) => c.startsWith('publish')),
-    [
-      'publish sempods-client-sdk-0.7.0-dev.1.tgz tag=next',
-      'publish sempods-app-sdk-0.7.0-dev.1.tgz tag=next',
-      'publish sempods-app-ui-0.7.0-dev.1.tgz tag=next',
-    ],
+    packages.map((name) => `publish sempods-${name}-0.7.0-dev.1.tgz tag=next`),
   );
   console.log('Publish script regressions passed.');
 } finally {

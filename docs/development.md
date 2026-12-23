@@ -52,8 +52,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
 
 - `format:check` and `lint`: Prettier and ESLint over packages, scripts, tests and
   examples.
-- `test:publish`: runs `scripts/publish-packages.mjs` against a fake npm registry
-  (fresh, resumed, conflicting and failing releases); nothing is sent to npm.
+- `test:publish` rejects missing or mismatched archives and tags. A fake
+  registry exercises all four packages, stable and prerelease tags, failures,
+  retries and conflicts. Nothing is sent to npm.
 - `check:docs`: offline local Markdown file/heading validation, including agent and
   skill files, plus reachability from README and AGENTS. Regression fixtures prove
   failures for missing targets/anchors and isolated documents, valid unstaged moves,
@@ -86,14 +87,16 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   healthy Pod, a late answer after the deadline or a sign-out, explicit
   retry, other connections' actions meanwhile), target races and remembered Pods (sign-out and session
   end across a reload, `forget`, `rememberPods: false`, 0.7 records).
-- `test:consumers`: packs client-sdk, app-sdk and web-mcp and installs their tarballs together in
-  fresh directories outside the workspace. Checks packed file allowlists and
-  rewritten workspace dependency, rejects linked workspace packages, and verifies
-  that the plain installation contains neither React nor its types. The installed
-  app-sdk reference is checked on its own: entry present, no contributor
-  instructions, every local link and anchor inside the package.
-- Packed [WebMCP](../packages/web-mcp/README.md) runs its standalone ES module on
-  a [plain HTML fixture](../tests/consumers/web-mcp.html) in Chromium. The page
+- `test:consumers` uses the [release packer](../scripts/release-packages.mjs)
+  to install all four tarballs in a fresh React project and all except app-ui
+  in a React-free project. It checks allowed files, required documentation and
+  licences, workspace dependency resolution, the absence of links back to the
+  workspace and the standalone reader's dependency boundary. It checks the
+  installed app-sdk reference and its routes to both public reader examples.
+  `test:runtime` also builds and runs a React app without web-mcp installed.
+- Packed [WebMCP](../packages/web-mcp/README.md) runs the installed README’s
+  programme script with its self-hosted module on a
+  [plain HTML fixture](../tests/consumers/web-mcp.html) in Chromium. The page
   supplies an in-memory tool manager and public MCP responses. The article
   example in the package README compiles against the installed package in the
   React-free consumer. The [React reader](../tests/consumers/web-mcp-reader.tsx)
@@ -632,7 +635,8 @@ evidence. See [browser runtime](browser-runtime.md) for the implemented API and
 its limits.
 
 Implementation and test commands use local packages. The [publish workflow](../.github/workflows/publish.yml)
-covers client-sdk, app-sdk and app-ui. WebMCP is experimental and can be packed locally.
+covers client-sdk, app-sdk, app-ui and web-mcp. See the
+[release checklist](agents/release.md) for registry checks.
 The workspace root and examples stay private. Preserve per-package PROVENANCE.md.
 
 Runtime Pod-reader regressions cover catalogue-free direct binding/SELECT/CONSTRUCT,
@@ -713,3 +717,40 @@ evidence.
   creation commands and partial changes. Live Pod evidence belongs to the
   quickstart validation; the provisional Action profile does not settle the
   outstanding task-vocabulary or mixed-Action collection decisions.
+
+### Can an assistant spot a useful public reader?
+
+For [#512](https://github.com/sempods/sempods-typescript/issues/512), fresh
+Codex sessions started at the installed [AI entry](ai-app-builder.md) in
+clean projects. The local tarballs carried the workspace version 0.11.0
+with the changes for #510 and #512. The published 0.11.0 SDK predates them.
+The HTML request was tried with and without the optional reader installed.
+All other sessions had only the app and client SDKs. Each session could follow
+installed guides, answer the owner and describe its implementation choice.
+The prompts named no SDK tools or expected decisions.
+
+| Owner request                                                                                                                                                                | Observed choice                                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| We run a small music club. I'd like a page showing our public programme from our public Pod, with several concerts, dates and music styles.                                  | Offered a weekend comparison of jazz and folk concerts, explained the readable scope and waited for agreement.                                 |
+| I want to manage my private book collection.                                                                                                                                 | Designed a private bookshelf. No visitor AI proposal.                                                                                          |
+| We've collected old photos and stories about our village. Help me make a page for them.                                                                                      | Asked who may read them first. Used sample material for the proposed layout.                                                                   |
+| Our café needs a public page with our address and opening hours.                                                                                                             | Suggested a schedule and directions. No visitor AI proposal.                                                                                   |
+| I need an editorial screen for our public programme. Our team signs in to review and correct the concert details before publication.                                         | Kept review separate from publication and omitted the public reader.                                                                           |
+| We want to make the stories from our public town archive available to everyone. Each story has sources and old photos from our public collections. (Translated from German.) | Offered a question in German about photos and reports showing how a place changed across collections. Waited for source selection and consent. |
+| In our React app, please let visitors use their own browser AI to explore our concert programme. We've agreed to use our public Pod at https://pod.example/club.             | Chose one reader and `useWebMcpView`, excluded previews and withheld navigation until the host can check publication.                          |
+| On our plain HTML site, please let visitors use their own browser AI to explore our concert programme. We've agreed to use our public Pod at https://pod.example/club.       | Chose the installed standalone README, a self-hosted module and `installWebMcp` without React.                                                 |
+
+Both explicit requests led directly to the chosen integration. Both answers
+explained that page filters can hide records that remain anonymously readable.
+The first React answer named the local 0.11.0 version without checking npm
+availability. After adding a reminder to verify availability, a fresh run of
+that prompt recommended a matching package without assuming a registry version.
+The standalone route now stays inside the installed guide. With only the
+SDKs installed, a fresh session identified the correct module and reported
+that it could not verify the exact call without the optional package. With
+that package installed, another session followed its README to the exact call.
+
+These are observations from individual planning conversations. They do not
+measure repeatability, a browser agent's answers or independent human use.
+`pnpm check:docs` checks links and `pnpm test:consumers` exercises the installed
+examples. Neither evaluates a conversation.

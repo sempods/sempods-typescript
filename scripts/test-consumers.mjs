@@ -6,7 +6,6 @@ import {
   mkdir,
   mkdtemp,
   readFile,
-  readdir,
   realpath,
   rm,
   writeFile,
@@ -24,6 +23,7 @@ import {
   queryAnswer,
 } from './consumer-fixture.mjs';
 import { checkReference, ENTRY } from './package-docs.mjs';
+import { packRelease } from './release-packages.mjs';
 import { examplePackages } from './example-packages.mjs';
 import { checkWebMcpReader } from './check-web-mcp-reader.mjs';
 
@@ -38,25 +38,10 @@ const json = (path, value) => writeFile(path, JSON.stringify(value, null, 2));
 let browser;
 let server;
 try {
-  for (const name of ['client-sdk', 'app-sdk', 'web-mcp']) {
-    run(
-      'pnpm',
-      ['pack', '--pack-destination', temp],
-      join(root, 'packages', name),
-    );
-  }
-  const archives = (await readdir(temp)).filter((name) =>
-    name.endsWith('.tgz'),
-  );
-  assert.equal(archives.length, 3);
+  const archives = packRelease(temp);
+  assert.equal(archives.length, 4);
   const tarballs = {};
-  for (const name of archives) {
-    const path = join(temp, name);
-    const manifest = JSON.parse(
-      execFileSync('tar', ['-xOf', path, 'package/package.json'], {
-        encoding: 'utf8',
-      }),
-    );
+  for (const { path, manifest } of archives) {
     tarballs[manifest.name] = `file:${path}`;
     const contents = execFileSync('tar', ['-tzf', path], { encoding: 'utf8' })
       .trim()
@@ -67,18 +52,36 @@ try {
           /^package\/(dist\/.+\.(js|d\.ts)|README\.md|PROVENANCE\.md|LICENSE|NOTICE|package\.json)$/.test(
             file,
           ) ||
+          (manifest.name === '@sempods/app-ui' &&
+            file === 'package/styles.css') ||
           (manifest.name === '@sempods/app-sdk' &&
             /^package\/(docs|examples)\/.+/.test(file)),
       ),
       'Unexpected packed file',
     );
     for (const required of [
+      'package/README.md',
       'package/LICENSE',
       'package/NOTICE',
       'package/PROVENANCE.md',
     ])
       assert.ok(contents.includes(required), `Missing ${required}`);
     assert.equal(manifest.license, 'Apache-2.0');
+    if (manifest.name === '@sempods/web-mcp') {
+      for (const field of [
+        'dependencies',
+        'optionalDependencies',
+        'peerDependencies',
+      ])
+        assert.deepEqual(
+          manifest[field] ?? {},
+          {},
+          `Unexpected WebMCP ${field}`,
+        );
+      assert.ok(contents.includes('package/dist/sempods-web-mcp.js'));
+      assert.equal(manifest.publishConfig.access, 'public');
+      assert.equal(manifest.publishConfig.provenance, true);
+    }
     if (manifest.name === '@sempods/app-sdk') {
       assert.equal(
         manifest.dependencies['@sempods/client-sdk'],
@@ -98,16 +101,6 @@ try {
     }
   }
   const example = await examplePackages(root);
-  // The shipped TODO screen is built from the UI kit, a package of its own;
-  // the React consumer installs it beside the SDKs to type-check it.
-  const kit = join(temp, 'kit');
-  await mkdir(kit);
-  run(
-    'pnpm',
-    ['pack', '--pack-destination', kit],
-    join(root, 'packages/app-ui'),
-  );
-  const [kitArchive] = await readdir(kit);
   async function consumer(name, react) {
     const path = join(temp, name);
     await mkdir(path);
@@ -125,17 +118,14 @@ try {
         '@types/react': tools['@types/react'],
         '@types/react-dom': tools['@types/react-dom'],
       });
+    // Only the React consumer needs the UI kit for the shipped TODO screen.
+    const packages = { ...tarballs };
+    if (!react) delete packages['@sempods/app-ui'];
     await json(join(path, 'package.json'), {
       name: `packed-${name}-consumer`,
       private: true,
       type: 'module',
-      dependencies: react
-        ? {
-            ...example.dependencies,
-            ...tarballs,
-            '@sempods/app-ui': `file:${join(kit, kitArchive)}`,
-          }
-        : tarballs,
+      dependencies: react ? { ...example.dependencies, ...packages } : packages,
       devDependencies,
     });
     // Outside the workspace; npm's file dependencies install the tarballs together.
@@ -144,8 +134,8 @@ try {
       ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
       path,
     );
-    for (const pkg of ['client-sdk', 'app-sdk', 'web-mcp']) {
-      const installed = join(path, 'node_modules/@sempods', pkg);
+    for (const pkg of Object.keys(packages)) {
+      const installed = join(path, 'node_modules', pkg);
       assert.equal((await lstat(installed)).isSymbolicLink(), false);
       assert.ok(
         (await realpath(installed)).startsWith(`${await realpath(path)}/`),
@@ -163,10 +153,11 @@ try {
   const withReact = await consumer('react', true);
   // The installed reference is complete on its own: entry present, no SDK
   // contributor instructions, every local link and anchor inside the package.
-  assert.deepEqual(
-    checkReference(join(withReact, 'node_modules/@sempods/app-sdk')),
-    [],
-  );
+  const appSdk = join(withReact, 'node_modules/@sempods/app-sdk');
+  assert.deepEqual(checkReference(appSdk), []);
+  const entry = await readFile(join(appSdk, ENTRY), 'utf8');
+  assert.ok(entry.includes('react-authoring.md#public-screens-and-webmcp'));
+  assert.ok(entry.includes('node_modules/@sempods/web-mcp/README.md'));
   // The shipped examples type-check with their own shipped configs against
   // the installed packages; nothing outside the package is needed. The TODO
   // screen and recipes on the UI kit have their own, without
@@ -427,12 +418,19 @@ try {
 
   const webMcp = join(plain, 'node_modules/@sempods/web-mcp');
   const readme = await readFile(join(webMcp, 'README.md'), 'utf8');
+  const programmeScript = readme
+    .split('\n## Add a public programme to a plain page\n')[1]
+    ?.split('\n## ')[0]
+    ?.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(programmeScript, 'Missing standalone programme example');
   const articleExample = readme.match(/```ts\n([\s\S]*?)```/)?.[1];
   assert.ok(articleExample, 'Missing public reader example');
   await writeFile(join(plain, 'web-mcp.ts'), articleExample);
   const assets = new Map();
+  // Keep the installed example intact and expose its handle for teardown.
+  assets.set('/programme-example.js', `${programmeScript}\nexport { site };`);
   assets.set(
-    '/sempods-web-mcp.js',
+    '/vendor/sempods-web-mcp.js',
     await readFile(join(webMcp, 'dist/sempods-web-mcp.js'), 'utf8'),
   );
   const articleModule = await build({
@@ -696,6 +694,7 @@ try {
       : route.abort(),
   );
   await page.goto(`${origin}/programme`);
+  await page.waitForFunction(() => globalThis.webMcpTest !== undefined);
   assert.equal(
     await page.locator('output').innerText(),
     'Evening concert · #Article',

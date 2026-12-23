@@ -1,4 +1,5 @@
 // Direct anonymous sempods MCP. One client per explicitly configured Pod.
+import manifest from '../package.json' with { type: 'json' };
 import {
   isRecord,
   readSchema,
@@ -97,7 +98,7 @@ export function anonymousPod(pod: string) {
       {
         protocolVersion: protocol,
         capabilities: {},
-        clientInfo: { name: '@sempods/web-mcp', version: '0.0.0' },
+        clientInfo: { name: manifest.name, version: manifest.version },
       },
       signal,
     );

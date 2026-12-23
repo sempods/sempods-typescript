@@ -34,6 +34,20 @@ Treat these as revisable defaults. Do not require a design questionnaire or
 approval of routine visual choices before showing a working draft. Do not infer
 extra features such as deadlines, priorities or team roles from “Todo app”.
 
+For an intentionally public collection, offer one useful question visitors
+could ask their own browser AI beyond what the page already shows. Use the
+owner's language, for example “Which jazz concerts start after eight this
+weekend?” An archive might let readers trace a story's sources or find
+related records across public collections. Skip this for private lists,
+editorial screens and simple pages with an obvious answer.
+If visibility is unclear, first ask who may read the records.
+
+Explain that the visitor can query **all anonymously readable records** on
+each selected Pod, including records hidden by page filters. Wait for the
+owner's choice before enabling WebMCP. An explicit request with agreed
+public sources is enough to proceed. Permission for a coding assistant to
+inspect or maintain data via MCP is a separate choice.
+
 ## Make the first draft feel like a product
 
 The SDK example teaches safe behavior; it is not a fixed visual template for
@@ -96,6 +110,8 @@ entire SDK or protocol before implementing an ordinary screen.
 | Several lists or an overview                  | [Context choices](react-authoring.md#choose-the-app-shape)                                                        |
 | Share more lists or change the app's access   | [Changing sharing](react-authoring.md#changing-what-the-app-may-access)                                           |
 | A search across one or several Pods           | [Search across Pods](react-authoring.md#search-across-pods)                                                       |
+| Browser AI for visitors of a public React app | [Public screens and WebMCP](react-authoring.md#public-screens-and-webmcp)                                         |
+| Browser AI on a plain website                 | [Standalone WebMCP](#standalone-webmcp)                                                                           |
 | Renaming one text value in a list row         | [Renaming in a row](react-authoring.md#renaming-one-value-in-a-row)                                               |
 | Values of any vocabulary from a SPARQL read   | [RDF values](rdf-values.md)                                                                                       |
 | When records were created or last changed     | [Creation and modification times](timestamps.md)                                                                  |
@@ -115,6 +131,15 @@ for a server setup problem, use [the Pod implementation](https://github.com/semp
 Neither is a substitute for the installed SDK API. A missing source is a reported
 gap, not permission to invent methods. The installed reference works without a
 GitHub connector; connector access and Pod access are separate.
+
+### Standalone WebMCP
+
+For a plain site, use `@sempods/web-mcp` alone. Follow **Add a public
+programme to a plain page** in `node_modules/@sempods/web-mcp/README.md`.
+Self-host `dist/sempods-web-mcp.js` and call `installWebMcp` on the public
+page outside previews. Ordinary reading must work without browser AI.
+Check availability before recommending an npm version. For unreleased SDK
+builds, use the matching local tarballs.
 
 ## Default screen
 

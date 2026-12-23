@@ -2,6 +2,7 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "composite": true,
+    "resolveJsonModule": true,
     "declaration": true,
     "declarationMap": false,
     "sourceMap": false,
@@ -11,7 +12,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": []
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "package.json"],
   "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"],
   "references": []
 }

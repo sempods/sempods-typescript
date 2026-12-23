@@ -4,6 +4,7 @@ import { podActions, podActionsButton } from './pod-actions.mjs';
 import { execFileSync } from 'node:child_process';
 import {
   cp,
+  lstat,
   mkdtemp,
   readFile,
   readdir,
@@ -74,6 +75,10 @@ try {
     ['install', '--ignore-scripts', '--no-audit', '--no-fund'],
     { cwd: temp, stdio: 'pipe' },
   );
+  // This React app compiles and runs the SDK without the optional public reader.
+  await assert.rejects(lstat(join(temp, 'node_modules/@sempods/web-mcp')), {
+    code: 'ENOENT',
+  });
   await cp(
     join(root, 'tests/runtime-browser/consumer.ts'),
     join(temp, 'consumer.ts'),
