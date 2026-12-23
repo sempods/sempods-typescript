@@ -6,6 +6,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
   realpath,
   rm,
   writeFile,
@@ -17,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import ts from 'typescript';
 import {
   discoveryDocument,
   resourceAnswer,
@@ -417,6 +419,20 @@ try {
   await writeFile(join(withReact, 'public-screen.tsx'), publicScreen);
 
   const webMcp = join(plain, 'node_modules/@sempods/web-mcp');
+  // esbuild accepts JSON automatically. Consumers using a plain JS bundler
+  // must be able to load every shipped module without a JSON plugin.
+  const dist = join(webMcp, 'dist');
+  for (const file of await readdir(dist, { recursive: true })) {
+    if (!file.endsWith('.js')) continue;
+    const source = await readFile(join(dist, file), 'utf8');
+    const { importedFiles } = ts.preProcessFile(source, true, true);
+    for (const { fileName } of importedFiles)
+      assert.doesNotMatch(
+        fileName,
+        /\.json(?:$|[?#])/i,
+        `${file} imports ${fileName}`,
+      );
+  }
   const readme = await readFile(join(webMcp, 'README.md'), 'utf8');
   const programmeScript = readme
     .split('\n## Add a public programme to a plain page\n')[1]
@@ -695,6 +711,16 @@ try {
   );
   await page.goto(`${origin}/programme`);
   await page.waitForFunction(() => globalThis.webMcpTest !== undefined);
+  // The standalone programme initializes one Pod, the bundled reader two.
+  const { name, version } = JSON.parse(
+    await readFile(join(webMcp, 'package.json'), 'utf8'),
+  );
+  const client = { name, version };
+  assert.deepEqual(await page.evaluate(() => globalThis.webMcpTest.clients), [
+    client,
+    client,
+    client,
+  ]);
   assert.equal(
     await page.locator('output').innerText(),
     'Evening concert · #Article',

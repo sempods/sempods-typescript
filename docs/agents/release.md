@@ -42,7 +42,11 @@ version and commit. Use the [contributor rules](../contributing.md).
   a fresh destination. The [packer](../../scripts/release-packages.mjs) checks
   workspace versions and archive names and manifests. Inspect each tarball
   and its `npm publish --dry-run` output (add `--tag next` for prereleases).
-  Compare extracted file paths and bytes. Archive metadata can vary.
+  Compare extracted paths and file bytes. For the package manifest, compare
+  JSON while allowing different entry order in the four dependency maps
+  (`dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies`).
+  Preserve other key order, including conditional exports. Archive metadata
+  can vary.
 - Prepare concise release notes and the release PR with tested environments and
   unverified live/device cases. An approved older commit is not current approval.
 - Release notes and the migration guide ship to every app owner, whose assistant

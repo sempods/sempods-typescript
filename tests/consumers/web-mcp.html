@@ -9,6 +9,7 @@
 
       // The fixture supplies both sides of the host's public browser boundary.
       const tools = new Map();
+      const clients = [];
       const requests = [];
       const registrations = [];
       Object.defineProperty(window, 'toolManager', {
@@ -35,6 +36,7 @@
         }
         const { method, id, params } = JSON.parse(init.body);
         if (method === 'initialize') {
+          clients.push(params.clientInfo);
           requests.push(url);
           if (window.webMcpTest?.offline) throw new Error('Offline');
         }
@@ -117,6 +119,7 @@
         requests.length = registrations.length = 0;
         window.webMcpTest = {
           tools,
+          clients,
           requests,
           registrations,
           manager: window.toolManager,

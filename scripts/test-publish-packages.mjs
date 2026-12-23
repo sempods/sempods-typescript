@@ -27,12 +27,12 @@ const script = join(
 const work = mkdtempSync(join(tmpdir(), 'publish-test-'));
 try {
   // Small tarballs shaped like the packed packages.
-  const pack = (name, content, into, version = '0.1.0') => {
+  const pack = (name, content, into, version = '0.1.0', fields = {}) => {
     const root = join(work, 'src', `${name}-${content}-${version}`, 'package');
     mkdirSync(root, { recursive: true });
     writeFileSync(
       join(root, 'package.json'),
-      JSON.stringify({ name: `@sempods/${name}`, version }),
+      JSON.stringify({ name: `@sempods/${name}`, version, ...fields }),
     );
     writeFileSync(join(root, 'index.js'), `export const v = '${content}';\n`);
     mkdirSync(into, { recursive: true });
@@ -207,6 +207,51 @@ process.exit(2);
     calls().filter((c) => c.startsWith('publish')),
     packages.map((name) => `publish sempods-${name}-0.7.0-dev.1.tgz tag=next`),
   );
+
+  // 8. Only web-mcp is missing. pnpm can resolve workspace dependencies
+  // in a different order each time the UI package is packed.
+  const deps = { '@sempods/app-sdk': '0.1.0', '@sempods/client-sdk': '0.1.0' };
+  const reversed = Object.fromEntries(Object.entries(deps).reverse());
+  const conditions = { import: './index.js', default: './fallback.js' };
+  const ui = {
+    dependencies: { a: '1', b: '2' },
+    optionalDependencies: { c: '3', d: '4' },
+    devDependencies: deps,
+    peerDependencies: deps,
+    exports: { '.': conditions },
+  };
+  const retry = (published) => {
+    reset();
+    for (const name of ['client-sdk', 'app-sdk']) pack(name, 'a', registry);
+    pack('app-ui', 'a', registry, '0.1.0', published);
+    return run();
+  };
+  pack('app-ui', 'a', local, '0.1.0', ui);
+  result = retry({
+    ...ui,
+    dependencies: { b: '2', a: '1' },
+    optionalDependencies: { d: '4', c: '3' },
+    devDependencies: reversed,
+    peerDependencies: reversed,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(
+    calls().filter((c) => c.startsWith('publish')),
+    ['publish sempods-web-mcp-0.1.0.tgz tag=latest (default)'],
+  );
+  // A changed range or a new priority for conditional exports changes behavior.
+  for (const changed of [
+    { peerDependencies: { ...deps, '@sempods/app-sdk': '0.2.0' } },
+    { exports: { '.': { default: './fallback.js', import: './index.js' } } },
+  ]) {
+    result = retry({ ...ui, ...changed });
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(
+      result.stderr,
+      /app-ui@0\.1\.0 is already published with different contents/,
+    );
+    assert.ok(!calls().some((c) => c.startsWith('publish')));
+  }
   console.log('Publish script regressions passed.');
 } finally {
   rmSync(work, { recursive: true, force: true });

@@ -45,7 +45,9 @@ image in `.github/workflows/check.yml` too, and a CI step fails while the two
 differ. In the UI gate, a check that does not settle within 120s fails under its
 own name, and so does a suite that does not end within 6 minutes. The
 release workflow runs `pnpm check` in one job. CI reads `.node-version`; libraries emit ESM plus declarations with plain
-`tsc -b` project references. Exports resolve built files, with no source aliases.
+`tsc -b` project references. Both `pnpm build` and `pnpm test` generate the
+WebMCP version constant from its package manifest. Exports resolve built files,
+with no source aliases.
 Tests are typechecked too. `skipLibCheck` is false throughout.
 
 ## What the checks establish
@@ -54,7 +56,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   examples.
 - `test:publish` rejects missing or mismatched archives and tags. A fake
   registry exercises all four packages, stable and prerelease tags, failures,
-  retries and conflicts. Nothing is sent to npm.
+  retries and conflicts. Reordered workspace dependencies allow a retry.
+  Changes to dependency ranges, export priority or code stop the release.
+  Nothing is sent to npm.
 - `check:docs`: offline local Markdown file/heading validation, including agent and
   skill files, plus reachability from README and AGENTS. Regression fixtures prove
   failures for missing targets/anchors and isolated documents, valid unstaged moves,
@@ -97,7 +101,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
 - Packed [WebMCP](../packages/web-mcp/README.md) runs the installed README’s
   programme script with its self-hosted module on a
   [plain HTML fixture](../tests/consumers/web-mcp.html) in Chromium. The page
-  supplies an in-memory tool manager and public MCP responses. The article
+  supplies an in-memory tool manager and public MCP responses. Both entry
+  points must report the installed version on initialization. A separate
+  check rejects JSON imports in any shipped JavaScript module. The article
   example in the package README compiles against the installed package in the
   React-free consumer. The [React reader](../tests/consumers/web-mcp-reader.tsx)
   creates its two-Pod client from the installed authoring guide. The same

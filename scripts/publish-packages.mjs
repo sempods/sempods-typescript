@@ -3,9 +3,8 @@
 // A prerelease (a version with `-`, such as 0.7.0-dev.1) gets the dist-tag
 // `next`, so `latest` keeps pointing at the last release; npm 11 refuses a
 // prerelease without a tag.
-// Resumable: a version that is already on the registry is skipped only when
-// its published contents equal the local artifact byte for byte; any other
-// difference or npm error stops the release.
+// On retry, verify the extracted files of every published version before
+// uploading anything. See sameContents for the manifest comparison.
 //
 // Usage: node scripts/publish-packages.mjs <tarball-directory> <vVERSION>
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -72,7 +71,29 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-/** Same file paths and bytes inside both archives (archive metadata ignored). */
+// pnpm resolves workspace ranges in varying order. Sort only the top-level
+// dependency maps. In particular, conditional exports and imports have priority
+// rules that depend on the order of their keys.
+function comparableManifest(bytes) {
+  const manifest = JSON.parse(bytes.toString('utf8'));
+  for (const key of [
+    'dependencies',
+    'devDependencies',
+    'peerDependencies',
+    'optionalDependencies',
+  ]) {
+    const deps = manifest[key];
+    if (deps && typeof deps === 'object' && !Array.isArray(deps))
+      manifest[key] = Object.fromEntries(
+        Object.keys(deps)
+          .sort()
+          .map((name) => [name, deps[name]]),
+      );
+  }
+  return JSON.stringify(manifest);
+}
+
+/** Match file paths, manifest contents and the exact bytes of all other files. */
 function sameContents(a, b) {
   const files = (archive, into) => {
     rmSync(into, { recursive: true, force: true });
@@ -93,6 +114,12 @@ function sameContents(a, b) {
   const right = files(b, join(work, 'published'));
   return (
     left.size === right.size &&
-    [...left].every(([path, bytes]) => right.get(path)?.equals(bytes))
+    [...left].every(([path, bytes]) => {
+      const published = right.get(path);
+      if (!published) return false;
+      if (path === join('package', 'package.json'))
+        return comparableManifest(bytes) === comparableManifest(published);
+      return published.equals(bytes);
+    })
   );
 }
