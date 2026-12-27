@@ -3655,11 +3655,11 @@ export function createBrowserRuntime(
     recall: () => contexts.filter.recall(),
     remember(target) {
       const e = target && entries.get(target.connectionId);
-      // A Pod listed in this page only is not in the next start's list, and
-      // its address must not be left behind: that start shows all.
-      const listed = e && (e.revision !== null || e.view.id === defaultPodUrl);
+      // The next start does not list a `pageOnly` Pod, so it shows all.
       contexts.filter.remember(
-        listed ? { ...target, anonymous: e.anonymous === true } : null,
+        e && !pageOnly(e)
+          ? { ...target, anonymous: e.anonymous === true }
+          : null,
       );
     },
     forget: (target) =>
