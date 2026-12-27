@@ -195,7 +195,8 @@ needs them; preserve the minimal screen's recovery when adapting it.
   another list is [changing sharing](react-authoring.md#changing-what-the-app-may-access),
   not a custom OAuth flow. Use `ContextSwitch` from `@sempods/app-ui` for the standard
   Context picker (`useContexts`/`usePodContexts` supply custom headless views),
-  `useContextSources` to name a row's source in a combined view without
+  `useContextFilter` with `ContextSwitch` for a combined view that shows all
+  Contexts or one, `useContextSources` to name a row's source without
   choosing one, and `usePodList`/`usePodLoad` for Pod-wide reads;
   [one read per connection](react-authoring.md#reads-per-connection) passes
   each `runtime.bindPod(id)` handle to `usePodLoad`, not an own loader hook;

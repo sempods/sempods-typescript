@@ -145,7 +145,7 @@ import { ViewStrip } from './view-strip';
 import { ConfirmDialog } from './confirm-dialog';
 import { DeleteActions } from './delete-actions';
 import './index.css';
-import { ContextSwitchGate } from './context-switch';
+import { ContextFilterGate, ContextSwitchGate } from './context-switch';
 import { SourcesGate } from './sources';
 import { MenuConfirmGate } from './menu-confirm';
 import { NoticesGate } from './notices';
@@ -492,6 +492,8 @@ function App() {
       {contextSwitch ? (
         contextSettings.get('part') === 'sources' ? (
           <SourcesGate />
+        ) : contextSettings.get('part') === 'filter' ? (
+          <ContextFilterGate />
         ) : (
           <ContextSwitchGate />
         )

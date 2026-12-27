@@ -6,6 +6,8 @@ const texts = {
     menu: 'Menu',
     context: 'Context',
     chooseContext: 'Choose a context',
+    allContexts: 'All contexts',
+    contextGone: 'This context is not available right now. Showing all.',
     shareContexts: 'Share contexts …',
     contextsLoading: 'Loading contexts …',
     contextsFailed: 'Contexts could not be loaded.',
@@ -49,6 +51,9 @@ const texts = {
     menu: 'Menü',
     context: 'Kontext',
     chooseContext: 'Kontext auswählen',
+    allContexts: 'Alle Kontexte',
+    contextGone:
+      'Dieser Kontext ist gerade nicht verfügbar. Alle werden angezeigt.',
     shareContexts: 'Kontexte freigeben …',
     contextsLoading: 'Kontexte werden geladen …',
     contextsFailed: 'Kontexte konnten nicht geladen werden.',

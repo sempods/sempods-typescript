@@ -805,8 +805,8 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   and the dialog reserves that height (`--sempods-frame-footer`), as for a
   plain `ResourceEditor`. Centred, the footer keeps the dialog's rounded
   corners.
-- **`ContextSwitch`**: the standard header chooser for an app working in one
-  Context at a time, across all connected Pods. Supply the app's `title`, an
+- **`ContextSwitch`**: the standard header chooser across all connected Pods,
+  for an app working in one Context at a time. Supply the app's `title`, an
   optional decorative `icon`, its word for a Context (`label`, e.g. "List"),
   optional `texts` that name its Contexts in the adapter's messages
   (`shareContexts`, `chooseContext`, `contextsLoading`, `contextsFailed`,
@@ -815,6 +815,17 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   Mount outside `TargetScreen`, alongside `AppAccess`. It initially selects
   the active Pod's first writable, else readable Context when none was
   remembered or configured, just like `useContexts`.
+
+  With `filter` from app-sdk's `useContextFilter` it is the same chooser for a
+  view that combines Contexts: a first entry, apart from the Pods, shows all
+  of them, and any choice only filters. It then calls neither `useContexts`
+  nor `usePodContexts`, so no Context or Pod is selected, no draft question
+  appears and `AppAccess` keeps its chooser. While all show, the trigger names
+  just that (`texts.allContexts`), without a Pod below; while the remembered
+  Context still loads, it shows `title` and says so. Every listed Context can
+  be chosen, also while its Pod's catalogue failed. A chosen Context that goes
+  away is announced below the trigger (`texts.contextGone`). Pass `podNames`
+  to the hook, and give or omit `filter` for the component's lifetime.
 
   The chooser only selects. Changing what is shared, connecting Pods and
   signing out stay in `AppAccess` (an app's **Pods & sharing**), so the
@@ -857,8 +868,9 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   Contexts or Pods. Pass `source` from app-sdk's `useContextSources().of(row)`
   ([naming a row's source](https://github.com/sempods/sempods-typescript/blob/v0.11.0/docs/react-authoring.md#naming-a-rows-source)).
   Call the hook once per screen, with the same `podNames` as `ContextSwitch`.
-  It leaves `AppAccess` its own Context chooser, so mount `ContextSwitch`
-  only where the app works in a selected Context.
+  It leaves `AppAccess` its own Context chooser; beside it, mount
+  `ContextSwitch` with `filter`, or without one only where the app works in a
+  selected Context.
 
   The text is `source.text` and is the identity: the Context's label in one
   Pod ("Tasks · work"), and its Pod's label on every badge once a second Pod

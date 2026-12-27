@@ -7,6 +7,7 @@ import {
   useContexts,
   usePodContexts,
   useSdkLocale,
+  type ContextFilter,
   type PodContextChoice,
   type PodContextGroup,
 } from '@sempods/app-sdk/react';
@@ -31,6 +32,10 @@ export interface ContextSwitchTexts {
   readonly shareContexts?: string;
   /** The trigger's second line while nothing is selected. */
   readonly chooseContext?: string;
+  /** With `filter`: the first entry, and the trigger while it is chosen. */
+  readonly allContexts?: string;
+  /** With `filter`: the chosen Context cannot be read; all show again. */
+  readonly contextGone?: string;
   /** A Pod whose Contexts are still loading. */
   readonly contextsLoading?: string;
   /** A Pod whose Contexts could not be loaded. */
@@ -52,8 +57,17 @@ export interface ContextSwitchProps {
   readonly label?: string;
   /** Decorative app icon beside the Context name. */
   readonly icon?: ReactNode;
-  /** Optional configured Pod names, keyed by exact Pod URL; no extra requests. */
+  /**
+   * Optional configured Pod names, keyed by exact Pod URL; no extra requests.
+   * With `filter`, pass them to `useContextFilter` instead.
+   */
   readonly podNames?: Readonly<Record<string, string>>;
+  /**
+   * A view-only choice from `useContextFilter`: adds **All** as the first entry
+   * and only filters the view. Without it, the chooser selects the Context the
+   * app works in. Keep it given or omitted for the component's lifetime.
+   */
+  readonly filter?: ContextFilter;
   /**
    * The app's word for its Contexts in the adapter's messages; recovery and
    * Pod feedback stay the adapter's.
@@ -71,24 +85,120 @@ export interface ContextSwitchProps {
  * Pod's first writable, else readable Context when none was remembered or
  * configured.
  * It reads no data beyond the hooks' bounded catalogue/label demand.
+ *
+ * With `filter` it is the same chooser for a view that combines Contexts: all
+ * of them or one. It then selects no Context and no Pod.
  */
 export function ContextSwitch({
-  title,
-  label,
-  icon,
+  filter,
   podNames,
-  texts,
+  ...props
 }: ContextSwitchProps) {
+  return filter ? (
+    <FilterSwitch {...props} filter={filter} />
+  ) : (
+    <TargetSwitch {...props} {...(podNames ? { podNames } : {})} />
+  );
+}
+
+type Look = Omit<ContextSwitchProps, 'podNames' | 'filter'>;
+
+/** Selects the Context the app works in, under the SDK's leave guards. */
+function TargetSwitch({
+  podNames,
+  ...look
+}: Look & Pick<ContextSwitchProps, 'podNames'>) {
   const lists = usePodContexts(podNames ? { podNames } : {});
   // Selects the first writable, else readable Context when none is known.
   useContexts();
+  const t = withTexts(useAdapterTexts(), look.texts);
+  const { selected } = lists;
+  return (
+    <SwitchMenu
+      {...look}
+      pods={lists.pods}
+      selected={selected}
+      idle={{ name: look.title, line: t.chooseContext }}
+      choose={async (choice) => {
+        const result = await lists.select(choice);
+        if (result.kind === 'blocked') return t.switchBlocked;
+        if (result.kind === 'unavailable') return t.switchUnavailable;
+        return null;
+      }}
+    />
+  );
+}
+
+/** Filters a combined view; the write target and the active Pod stay. */
+function FilterSwitch({
+  filter,
+  ...look
+}: Look & { readonly filter: ContextFilter }) {
+  const t = withTexts(useAdapterTexts(), look.texts);
+  return (
+    <SwitchMenu
+      {...look}
+      pods={filter.sources.pods}
+      selected={filter.chosen}
+      idle={
+        filter.waiting
+          ? { name: look.title, line: t.contextsLoading }
+          : { name: t.allContexts }
+      }
+      all={{
+        label: t.allContexts,
+        chosen: !filter.waiting && !filter.chosen,
+        choose: () => filter.choose(null),
+      }}
+      choose={(choice) => {
+        filter.choose(choice);
+        return Promise.resolve(null);
+      }}
+      status={filter.gone ? t.contextGone : ''}
+    />
+  );
+}
+
+/** The trigger and its menu, whatever a choice does. */
+function SwitchMenu({
+  title,
+  label,
+  icon,
+  texts,
+  pods,
+  selected,
+  idle,
+  all,
+  choose,
+  status: announced,
+}: Look & {
+  readonly pods: readonly PodContextGroup[];
+  readonly selected: PodContextChoice | null;
+  /** The trigger without a selected Context. */
+  readonly idle: { readonly name: string; readonly line?: string };
+  /** A first entry apart from the Pods; every listed Context can be chosen. */
+  readonly all?: {
+    readonly label: string;
+    readonly chosen: boolean;
+    readonly choose: () => void;
+  };
+  /** Resolves with why nothing was chosen, or `null`. */
+  readonly choose: (choice: PodContextChoice) => Promise<string | null>;
+  /** A polite announcement under the trigger; `''` for none now. */
+  readonly status?: string;
+}) {
   const actions = useApp();
   const { signIn } = useAppState();
   const { messages, error } = useSdkLocale();
   const t = withTexts(useAdapterTexts(), texts);
   const noun = label ?? t.context;
-  const selected = lists.selected;
-  const showSubtitle = !selected || lists.pods.length > 1;
+  // With one Pod its name says nothing to choose between; the accessible name
+  // keeps it.
+  const subtitle = selected
+    ? pods.length > 1
+      ? selected.podLabel
+      : undefined
+    : idle.line;
   const shareLabel = t.shareContexts;
   // Loading or failure is not an empty grant: only a loaded Pod offers it.
   const shareEmpty = (pod: PodContextGroup) =>
@@ -103,11 +213,10 @@ export function ContextSwitch({
     }
   };
   const select = (choice: PodContextChoice) =>
-    void run(async () => {
-      const result = await lists.select(choice);
-      if (result.kind === 'blocked') setProblem(t.switchBlocked);
-      if (result.kind === 'unavailable') setProblem(t.switchUnavailable);
-    });
+    void run(async () => setProblem(await choose(choice)));
+  // A filter can show what a selection cannot take right now.
+  const available = (choice: PodContextChoice) =>
+    all !== undefined || choice.selectable;
   const status = (pod: PodContextGroup) => {
     switch (pod.status) {
       case 'failed':
@@ -178,13 +287,13 @@ export function ContextSwitch({
           aria-label={
             selected
               ? `${noun}: ${selected.label} · ${selected.podLabel}`
-              : `${noun}: ${title}`
+              : `${noun}: ${idle.name}`
           }
         >
           {icon && (
             <span
               aria-hidden="true"
-              className={`flex size-10 shrink-0 items-center justify-center overflow-hidden text-4xl/none [&_svg]:size-full! [&_img]:size-full [&_img]:object-contain ${showSubtitle ? 'translate-y-[2px]' : ''}`}
+              className={`flex size-10 shrink-0 items-center justify-center overflow-hidden text-4xl/none [&_svg]:size-full! [&_img]:size-full [&_img]:object-contain ${subtitle ? 'translate-y-[2px]' : ''}`}
             >
               {icon}
             </span>
@@ -192,15 +301,13 @@ export function ContextSwitch({
           <span className="grid min-w-0">
             <span className="flex min-w-0 items-center gap-1">
               <span className="truncate text-lg font-semibold">
-                {selected ? contextText(selected) : title}
+                {selected ? contextText(selected) : idle.name}
               </span>
               <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0" />
             </span>
-            {/* With one Pod its name says nothing to choose between; the
-                accessible name keeps it. */}
-            {showSubtitle && (
+            {subtitle && (
               <span className="truncate text-xs font-normal text-muted-foreground">
-                {selected?.podLabel ?? t.chooseContext}
+                {subtitle}
               </span>
             )}
           </span>
@@ -211,7 +318,28 @@ export function ContextSwitch({
           className="z-50 w-88 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl bg-popover p-2 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
         >
           <Menu aria-label={noun} className="outline-none">
-            {lists.pods.map((pod) => (
+            {all && pods.length > 0 && (
+              <DropdownMenuGroup
+                aria-label={noun}
+                selectionMode="single"
+                selectedKeys={all.chosen ? ['all'] : []}
+              >
+                <DropdownMenuItem
+                  id="all"
+                  textValue={all.label}
+                  onAction={() => {
+                    setProblem(null);
+                    all.choose();
+                  }}
+                  className={`${choiceClass} px-2`}
+                >
+                  <Text slot="label" className="min-w-0 flex-1 wrap-anywhere">
+                    {all.label}
+                  </Text>
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            )}
+            {pods.map((pod) => (
               <Fragment key={pod.connectionId}>
                 {pod.choices.length > 0 && (
                   <DropdownMenuGroup
@@ -231,9 +359,9 @@ export function ContextSwitch({
                         key={choice.key}
                         id={choice.key}
                         textValue={choice.label}
-                        isDisabled={!choice.selectable}
+                        isDisabled={!available(choice)}
                         onAction={() => select(choice)}
-                        className="min-h-11 gap-2 px-4 py-1.5 [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:order-last [&>[data-slot=dropdown-menu-radio-item-indicator]]:min-w-4"
+                        className={`${choiceClass} px-4`}
                       >
                         <Text
                           slot="label"
@@ -251,7 +379,7 @@ export function ContextSwitch({
                         <Text
                           slot="description"
                           className="sr-only"
-                        >{`${pod.label} · ${permission(choice.writable)}${choice.selectable ? '' : ` · ${t.switchUnavailable}`}`}</Text>
+                        >{`${pod.label} · ${permission(choice.writable)}${available(choice) ? '' : ` · ${t.switchUnavailable}`}`}</Text>
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuGroup>
@@ -317,7 +445,7 @@ export function ContextSwitch({
                 )}
               </Fragment>
             ))}
-            {lists.pods.length === 0 && (
+            {pods.length === 0 && (
               <DropdownMenuItem id="empty" isDisabled className="min-h-11 px-4">
                 {t.noPods}
               </DropdownMenuItem>
@@ -325,6 +453,19 @@ export function ContextSwitch({
           </Menu>
         </Popover>
       </DropdownMenuTrigger>
+      {/* Mounted before it has a text, so that the text is announced. */}
+      {announced !== undefined && (
+        <p
+          role="status"
+          className={
+            announced
+              ? 'max-w-sm text-sm text-muted-foreground wrap-anywhere'
+              : 'sr-only'
+          }
+        >
+          {announced}
+        </p>
+      )}
       {problem && (
         <p
           role="alert"
@@ -336,6 +477,10 @@ export function ContextSwitch({
     </div>
   );
 }
+
+/** A row to choose, its check at the end; written out for Tailwind. */
+const choiceClass =
+  'min-h-11 gap-2 py-1.5 [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:order-last [&>[data-slot=dropdown-menu-radio-item-indicator]]:min-w-4';
 
 // An app's supplied wording over the defaults; an omitted key keeps its default.
 function withTexts(

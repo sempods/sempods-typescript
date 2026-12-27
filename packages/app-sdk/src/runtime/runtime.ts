@@ -82,6 +82,7 @@ import {
 } from './catalogue.js';
 import {
   activeMemories,
+  filterMemories,
   browserPreferences,
   createContextMemory,
 } from './context-memory.js';
@@ -3635,6 +3636,23 @@ export function createBrowserRuntime(
     },
   };
   activeMemories.set(runtime, contexts.active);
+  filterMemories.set(runtime, {
+    recall: () => contexts.filter.recall(),
+    remember(target) {
+      const e = target && entries.get(target.connectionId);
+      // A Pod listed in this page only is not in the next start's list, and
+      // its address must not be left behind: that start shows all.
+      const listed = e && (e.revision !== null || e.view.id === defaultPodUrl);
+      contexts.filter.remember(
+        listed ? { ...target, anonymous: e.anonymous === true } : null,
+      );
+    },
+    forget: (target) =>
+      contexts.filter.forget({
+        ...target,
+        anonymous: entries.get(target.connectionId)?.anonymous === true,
+      }),
+  });
   connectionRemovals.set(runtime, (id) => removals.get(id) ?? 0);
   return runtime;
 }

@@ -1,14 +1,44 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   AppAccess,
   useApp,
   useAppState,
+  useContextFilter,
   useDraftGuard,
 } from '@sempods/app-sdk/react';
 import { ContextSwitch, I18nProvider } from '@sempods/app-ui';
 
-// Only fixture controls live here: the chooser itself comes from the tarball.
+const podNames = {
+  [location.origin + '/alice']: 'Privat',
+  [location.origin + '/bob']: 'Familie/',
+};
+const look = { title: 'Groceries', label: 'List', icon: <span>K</span> };
+
+/** The chooser that selects the Context the app works in. */
 export function ContextSwitchGate() {
+  return (
+    <Fixture>
+      <ContextSwitch {...look} podNames={podNames} />
+    </Fixture>
+  );
+}
+
+/** The same chooser as a view's filter (#522). */
+export function ContextFilterGate() {
+  const filter = useContextFilter({ podNames });
+  return (
+    <Fixture>
+      <ContextSwitch
+        {...look}
+        texts={{ allContexts: 'Alle Listen' }}
+        filter={filter}
+      />
+    </Fixture>
+  );
+}
+
+// Only fixture controls live here: the chooser itself comes from the tarball.
+function Fixture({ children }: { readonly children: ReactNode }) {
   const actions = useApp();
   const state = useAppState();
   const [rtl, setRtl] = useState(false);
@@ -16,17 +46,7 @@ export function ContextSwitchGate() {
   useDraftGuard(dirty, () => setDirty(false));
   return (
     <main className="p-4" dir={rtl ? 'rtl' : 'ltr'}>
-      <I18nProvider locale={rtl ? 'ar' : 'de'}>
-        <ContextSwitch
-          title="Groceries"
-          label="List"
-          icon={<span>K</span>}
-          podNames={{
-            [location.origin + '/alice']: 'Privat',
-            [location.origin + '/bob']: 'Familie/',
-          }}
-        />
-      </I18nProvider>
+      <I18nProvider locale={rtl ? 'ar' : 'de'}>{children}</I18nProvider>
       <label>
         <input
           type="checkbox"

@@ -197,3 +197,17 @@ it('prefers this tab’s last active connection, and the device’s in a new tab
   a.forget('x');
   expect(a.active.recall()).toBe('y');
 });
+
+it('clears a view filter only where it still is the choice that went away', () => {
+  const storage = memoryStorage();
+  const { filter } = createContextMemory('app', storage);
+  const target = { connectionId: 'a', contextIri: work, anonymous: false };
+  filter.remember(target);
+  filter.forget({ ...target, connectionId: 'b' });
+  filter.forget({ ...target, contextIri: personal });
+  // Chosen when signed in: a public listing does not settle it.
+  filter.forget({ ...target, anonymous: true });
+  expect(filter.recall()).toMatchObject({ connectionId: 'a' });
+  filter.forget(target);
+  expect(filter.recall()).toBeNull();
+});
