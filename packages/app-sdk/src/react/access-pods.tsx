@@ -805,10 +805,11 @@ function PodMenu({
 }
 
 /**
- * What this app may do in one Pod: its address beside a display name, its
- * Contexts with **Read only** or **Can edit**, and whether they are loading,
- * unavailable or none. For the active Pod a Context flow's selection stays
- * here, as before.
+ * What this app may do in one Pod: its address beside a display name, all its
+ * readable Contexts with **Read only** or **Can edit**, and whether they are
+ * loading, unavailable or none. The list does not depend on which Pod or
+ * Context is selected (#521). While a Context flow needs a choice from the
+ * person, the active Pod's chooser stands above it.
  */
 function PodDetails({
   connection: c,
@@ -875,8 +876,12 @@ function PodDetails({
   const fixedEntry = fixedContext
     ? readable.find((entry) => entry.iri === fixedContext)
     : undefined;
-  // The active Pod's selection, while a Context flow needs one.
-  const selecting = active && contextRequired && !fixedContext;
+  // The active Pod's selection, while a Context flow needs one from the person.
+  const choosing =
+    active &&
+    contextRequired &&
+    !fixedContext &&
+    needsChoice(c, readable, switching);
   // A preset Context the catalogue does not list as readable.
   const fixedMissing =
     fixedContext !== undefined && c.catalogue.kind === 'ready' && !fixedEntry;
@@ -887,12 +892,20 @@ function PodDetails({
     c.catalogue.kind === 'failed' ||
     !knownContexts(c.catalogue) ||
     fixedMissing;
+  // The notice's "this context" is the selected one. Where an app-owned switch
+  // selects, nothing here names it, and the list says which are read-only.
+  const listedReadOnly =
+    switching &&
+    !fixedContext &&
+    readable.some(
+      (entry) => entry.iri === c.selectedContext && !entry.writable,
+    );
   return (
     <>
       {address}
-      {notice && (c.missingRequiredScopes.length > 0 || !ownStatus) && (
-        <AccessNotice />
-      )}
+      {notice &&
+        (c.missingRequiredScopes.length > 0 ||
+          (!ownStatus && !listedReadOnly)) && <AccessNotice />}
       {fixedContext && (
         <p className="sp-access-context">
           {m.dataContext}: {contextLabel(fixedContext)}
@@ -904,32 +917,29 @@ function PodDetails({
           )}
         </p>
       )}
-      {selecting ? (
-        <ContextChoice
+      {choosing && (
+        <ContextSelect
           connection={c}
           readable={readable}
           label={contextLabel}
-          switching={switching}
           unavailable={unavailable}
           act={act}
         />
-      ) : (
-        !fixedContext &&
-        readable.length > 0 && (
-          // What the catalogue says this app may do in each readable Context:
-          // caller-relative rights, not which grant or public access gave them.
-          <ul
-            className="sp-access-contexts"
-            aria-label={m.controls.contextAccess}
-          >
-            {readable.map((entry) => (
-              <li key={entry.iri}>
-                <span>{contextLabel(entry.iri)}</span>
-                <AccessFact writable={entry.writable} />
-              </li>
-            ))}
-          </ul>
-        )
+      )}
+      {!fixedContext && readable.length > 0 && (
+        // What the catalogue says this app may do in each readable Context:
+        // caller-relative rights, not which grant or public access gave them.
+        <ul
+          className="sp-access-contexts"
+          aria-label={m.controls.contextAccess}
+        >
+          {readable.map((entry) => (
+            <li key={entry.iri}>
+              <span>{contextLabel(entry.iri)}</span>
+              <AccessFact writable={entry.writable} />
+            </li>
+          ))}
+        </ul>
       )}
       {(c.catalogue.kind === 'unknown' ||
         (c.catalogue.kind === 'loading' && !c.catalogue.contexts)) && (
@@ -1004,45 +1014,70 @@ export function AccessFact({ writable }: { readonly writable: boolean }) {
 }
 
 /**
- * The active Pod's Context while a Context flow needs one. One readable
- * Context, already selected, is only named: a choice adds nothing; so is the
- * selection of an app-owned switch (`switching`), whose first selection this
- * waits for. Otherwise the person chooses it here.
+ * Whether a Context flow needs a choice from the person. Not for the only
+ * readable Context once it is selected, and not for the selection of an
+ * app-owned switch (`switching`), which also makes the first one itself. A
+ * kept selection that lost access needs one again.
+ */
+function needsChoice(
+  c: Connection,
+  readable: readonly ReadableContext[],
+  switching: boolean,
+) {
+  if (readable.some((entry) => entry.iri === c.selectedContext))
+    return readable.length > 1 && !switching;
+  return !switching || Boolean(c.selectedContext);
+}
+
+/**
+ * The active Pod's Context beside the content, while a Context flow needs one:
+ * the chooser where the person has to choose (`needsChoice`), else the
+ * selected Context, or the wait for the app-owned switch's first selection.
  */
 export function ContextChoice({
-  connection: c,
-  readable,
-  label,
   switching,
-  unavailable,
-  act,
-}: {
-  readonly connection: Connection;
-  readonly readable: readonly ReadableContext[];
-  readonly label: (iri: string) => string;
-  readonly switching: boolean;
-  readonly unavailable: boolean;
-  readonly act: (task: () => Promise<unknown>) => Promise<void>;
-}) {
-  const app = useApp();
+  ...choice
+}: ContextSelectProps & { readonly switching: boolean }) {
+  const { connection: c, readable, label } = choice;
   const { messages: m } = useSdkLocale();
   const selected = readable.find((entry) => entry.iri === c.selectedContext);
-  const named = readable.length === 1 || switching ? selected : undefined;
-  if (named)
+  if (needsChoice(c, readable, switching))
+    return (
+      <ContextSelect {...choice}>
+        {selected && <AccessFact writable={selected.writable} />}
+      </ContextSelect>
+    );
+  if (selected)
     // Set off below the Pod: the Context this app works in.
     return (
       <p className="sp-access-context">
-        {label(named.iri)}
+        {label(selected.iri)}
         {' · '}
-        <AccessFact writable={named.writable} />
+        <AccessFact writable={selected.writable} />
       </p>
     );
-  // The app's own switch selects a first Context; this only waits. A kept
-  // selection that lost access needs the chooser below instead.
-  if (switching && !c.selectedContext)
-    return readable.length > 0 ? (
-      <p role="status">{m.controls.loading}</p>
-    ) : null;
+  return readable.length > 0 ? <p role="status">{m.controls.loading}</p> : null;
+}
+
+interface ContextSelectProps {
+  readonly connection: Connection;
+  readonly readable: readonly ReadableContext[];
+  readonly label: (iri: string) => string;
+  readonly unavailable: boolean;
+  readonly act: (task: () => Promise<unknown>) => Promise<void>;
+}
+
+/** The **Data context** chooser over the readable Contexts of the active Pod. */
+function ContextSelect({
+  connection: c,
+  readable,
+  label,
+  unavailable,
+  act,
+  children,
+}: ContextSelectProps & { readonly children?: ReactNode }) {
+  const app = useApp();
+  const { messages: m } = useSdkLocale();
   return (
     <label>
       {m.dataContext}
@@ -1065,7 +1100,7 @@ export function ContextChoice({
           </option>
         ))}
       </select>
-      {selected && <AccessFact writable={selected.writable} />}
+      {children}
     </label>
   );
 }

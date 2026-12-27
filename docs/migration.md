@@ -18,6 +18,24 @@ before. An app that uses the entries of `pod.catalogue()`,
 `runtime.loadContexts()` or `catalogue.contexts` itself checks `readable` before
 it reads and `writable` before it writes.
 
+## Pending release: management lists every readable Context
+
+The source changes what `AppAccess`'s **Pods & sharing** shows for the selected
+Pod (#521). This is not part of published 0.11.0.
+
+Its open row now lists all readable Contexts with **Read only** or **Can edit**,
+as another Pod's row already did. Before, it showed only the selected Context
+while the app had its own switch (`useContexts`, `ContextSwitch`) or the Pod had
+a single one, and only the chosen Context's access beside the **Data context**
+chooser. The chooser stays where a Context flow needs it, above the list.
+With the app's own switch, the row no longer adds the sentence that the selected
+Context is read-only; its entry says so.
+`AppAccess` shown inline beside the content is unchanged.
+
+No app code changes. Tests that expect a single Context, or a single **Can
+edit**, in management look for its entry in the list **Available to this app**
+instead.
+
 ## From 0.10.0 to 0.11.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to
