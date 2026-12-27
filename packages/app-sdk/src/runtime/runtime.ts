@@ -1745,6 +1745,14 @@ export function createBrowserRuntime(
     };
     return e;
   }
+  /**
+   * Whether no later start lists this connection: it has no saved record and
+   * is not the default Pod under its stable id. Nothing that names its Pod,
+   * such as a Context IRI, may outlive this page then.
+   */
+  function pageOnly(e: Entry) {
+    return e.revision === null && e.view.id !== defaultPodUrl;
+  }
   function get(id: string) {
     const entry = entries.get(id);
     if (!entry) throw new RuntimeError('disconnected');
@@ -2713,6 +2721,11 @@ export function createBrowserRuntime(
           if (replaced === undefined) owed.delete(write);
           else owing = write;
           accepted(t, change);
+          // The Pod has a record from now on, and its Context goes with it.
+          if (t.chosen !== undefined) {
+            contexts.remember(t.view.id, t.chosen);
+            delete t.chosen;
+          }
           // Saved on another tab's address: until this page leaves for the
           // Pod, a sign-out, forget or dispose puts the address back.
           if (t !== self && replaced !== undefined)
@@ -3339,6 +3352,7 @@ export function createBrowserRuntime(
     delete e.credentials;
     delete e.credential;
     delete e.anonymous;
+    delete e.chosen;
     e.lifetime.abort();
     invalidate(e);
     invalidatePod(e);
@@ -3531,7 +3545,8 @@ export function createBrowserRuntime(
         !e.view.catalogue.contexts.some((c) => c.iri === iri && c.readable)
       )
         throw new RuntimeError('configuration');
-      contexts.remember(id, iri);
+      if (pageOnly(e)) e.chosen = iri;
+      else contexts.remember(id, iri);
       if (e.view.selectedContext === iri) {
         loadSelectedLabel(e, { eligible, publish });
         return;

@@ -24,6 +24,7 @@ import {
   jwt,
   memoryChannels,
   memoryLocks,
+  memoryStorage,
   pod,
   restart,
   restored,
@@ -238,6 +239,77 @@ describe('a second Pod without a token', () => {
     await next.initialize();
     expect(next.getSnapshot().filter((c) => c.podUrl === bob)).toHaveLength(1);
     expect(await savedRecords(f.factory)).toHaveLength(1);
+  });
+});
+
+describe('the Context chosen on a Pod listed in this page only', () => {
+  /** Bob's Pod with a Context chosen, and all that the device and tab store. */
+  async function chosen(overrides: Partial<BrowserRuntimeOptions> = {}) {
+    const preferences = memoryStorage();
+    const tabStorage = memoryStorage();
+    const f = await withBob({ preferences, tabStorage, ...overrides });
+    await f.runtime.loadContexts(f.id);
+    f.runtime.selectContext(f.id, recipes);
+    const stored = () =>
+      [...preferences.map, ...tabStorage.map].flat().join('\n');
+    return { ...f, stored };
+  }
+  const selected = (runtime: BrowserRuntime, id: string) =>
+    runtime.getSnapshot().find((c) => c.id === id)?.selectedContext;
+
+  it.each<[string, () => Partial<BrowserRuntimeOptions>]>([
+    ['with rememberPods: false', () => ({ rememberPods: false })],
+    [
+      'when its address could not be saved',
+      () => ({
+        openStore: storeWith(new IDBFactory(), () => ({
+          commit: () => Promise.reject(new Error('quota')),
+        })),
+      }),
+    ],
+  ])('is not stored %s', async (_, overrides) => {
+    const f = await chosen(overrides());
+    expect(selected(f.runtime, f.id)).toBe(recipes);
+    expect(f.stored()).not.toContain(bob);
+    // The default Pod, listed on every start, keeps its choice.
+    await f.runtime.loadContexts(pod);
+    f.runtime.selectContext(pod, work);
+    f.runtime.dispose();
+    expect(f.stored()).not.toContain(bob);
+    expect(f.stored()).toContain(work);
+  });
+
+  it('stays through a reload of the catalogue, also one that misses it', async () => {
+    const f = await chosen({ rememberPods: false });
+    const view = f.runtime.bind(f.id);
+    f.setCatalogue(async () => catalogue([], [], bob));
+    await f.runtime.loadContexts(f.id);
+    expect(view.getSnapshot()).toMatchObject({ read: false });
+    f.setCatalogue(async () => catalogue([recipes, notes], [], bob));
+    await f.runtime.loadContexts(f.id);
+    expect(selected(f.runtime, f.id)).toBe(recipes);
+    expect(f.runtime.bind(f.id).getSnapshot()).toMatchObject({ read: true });
+  });
+
+  it('is remembered with the record of a sign-in, and forgotten with it', async () => {
+    const f = await chosen({ rememberPods: false });
+    const next = await signInAgain(f, f.runtime, f.id, keep);
+    expect(selected(next, f.id)).toBe(recipes);
+    expect(f.stored()).toContain(recipes);
+    expect(await next.disconnect(f.id)).toEqual({ kind: 'disconnected' });
+    expect(f.stored()).not.toContain(bob);
+    // The connection stays, in this page only again.
+    await next.loadContexts(f.id);
+    next.selectContext(f.id, recipes);
+    expect(f.stored()).not.toContain(bob);
+  });
+
+  it('is not remembered by a sign-in after a sign-out dropped it', async () => {
+    const f = await chosen({ rememberPods: false });
+    expect(await f.runtime.disconnect(f.id)).toEqual({ kind: 'disconnected' });
+    expect(selected(f.runtime, f.id)).toBeNull();
+    const next = await signInAgain(f, f.runtime, f.id, keep);
+    expect(selected(next, f.id)).toBeNull();
   });
 });
 
