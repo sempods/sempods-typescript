@@ -30,14 +30,14 @@ afterEach(() => {
 });
 const text = {
   en: {
-    region: 'Pods & sharing',
+    region: 'Pods & access',
     link: 'Sign in at your Pod',
     signIn: 'Sign in',
     loginRequired:
       'The pod asked you to sign in at its provider first. Sign in there, then try again.',
   },
   de: {
-    region: 'Pods & Freigaben',
+    region: 'Pods & Zugriff',
     link: 'Bei deinem Pod anmelden',
     signIn: 'Anmelden',
     loginRequired:

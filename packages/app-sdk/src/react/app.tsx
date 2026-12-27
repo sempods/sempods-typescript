@@ -78,7 +78,7 @@ export interface AppActions {
    * Sign in again for an existing connection, also a remembered `signed-out`
    * one; the Pod may reuse this app's grant and return at once. For a control
    * that changes what the app may access ("Share more lists", "Change
-   * sharing"), pass `{ intent: 'change-sharing' }`: the Pod then shows its
+   * access"), pass `{ intent: 'change-sharing' }`: the Pod then shows its
    * consent page even when a grant exists.
    */
   authorize(
@@ -114,7 +114,7 @@ export interface AppActions {
    */
   retryRestore(id: string): Promise<void>;
   /**
-   * Stay on this page instead of a sign-in or **Change sharing** redirect
+   * Stay on this page instead of a sign-in or **Change access** redirect
    * that did not leave (the browser stopped it, or the person chose to stay
    * in a leave prompt), so the connection is no longer `leaving` and the
    * content works again; see `BrowserRuntime.cancelAuthorization`. The SDK

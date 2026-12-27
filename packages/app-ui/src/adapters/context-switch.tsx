@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode, type Ref } from 'react';
 import { Menu, Popover, Text } from 'react-aria-components';
 import { ChevronDownIcon } from 'lucide-react';
 import {
@@ -17,6 +17,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../components/dropdown-menu.js';
 import { useAdapterTexts, type AdapterTexts } from './texts.js';
@@ -73,6 +74,19 @@ export interface ContextSwitchProps {
    * Pod feedback stay the adapter's.
    */
   readonly texts?: ContextSwitchTexts;
+  /**
+   * Opens the app's management of Pods and access, usually by setting `open`
+   * of `AppAccess`. Adds the menu's last entry, named by the SDK's
+   * `controls.dataAccess`, whatever the Pods' state; it does nothing else.
+   * Leave the same entry out of the app's `HeaderMenu` then.
+   */
+  readonly onManage?: () => void;
+  /**
+   * The chooser's button. With `onManage`, pass the same ref as `focusTarget`
+   * to `AppAccess`: the entry is gone by the time management closes, so focus
+   * needs the button to return to.
+   */
+  readonly ref?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -81,7 +95,8 @@ export interface ContextSwitchProps {
  * shared, connecting Pods and signing out. It groups by Pod, marks read-only
  * Contexts, keeps the selection's check separate, offers each Pod's own
  * recovery and sharing only where that Pod shares nothing readable, and uses
- * the SDK's guarded actions. Like useContexts, it initially selects the active
+ * the SDK's guarded actions. With `onManage` its menu ends with the way to
+ * management. Like useContexts, it initially selects the active
  * Pod's first writable, else readable Context when none was remembered or
  * configured.
  * It reads no data beyond the hooks' bounded catalogue/label demand.
@@ -165,6 +180,8 @@ function SwitchMenu({
   label,
   icon,
   texts,
+  onManage,
+  ref,
   pods,
   selected,
   idle,
@@ -282,6 +299,7 @@ function SwitchMenu({
       <h1 className="sr-only">{title}</h1>
       <DropdownMenuTrigger>
         <Button
+          ref={ref}
           variant="ghost"
           className="h-16 w-fit min-w-11 max-w-full justify-start gap-2 rounded-xl px-4 text-start whitespace-normal"
           aria-label={
@@ -449,6 +467,22 @@ function SwitchMenu({
               <DropdownMenuItem id="empty" isDisabled className="min-h-11 px-4">
                 {t.noPods}
               </DropdownMenuItem>
+            )}
+            {onManage && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  id="manage"
+                  textValue={messages.controls.dataAccess}
+                  className="min-h-11 px-2"
+                  onAction={() => {
+                    setProblem(null);
+                    onManage();
+                  }}
+                >
+                  {messages.controls.dataAccess}
+                </DropdownMenuItem>
+              </>
             )}
           </Menu>
         </Popover>

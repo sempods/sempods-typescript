@@ -337,7 +337,7 @@ it('names the active Pod in management beside a remembered one, each in its row'
   expect(within(alice).getByText('Selected')).toBeTruthy();
   expect(within(bob).getByText('Signed out')).toBeTruthy();
   expect(await podActionNames('pod.example/alice')).toEqual([
-    'Change sharing …',
+    'Change access …',
     'Remove from this device',
   ]);
   expect(await podActionNames('pod.example/bob')).toEqual([

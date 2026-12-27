@@ -20,8 +20,8 @@ it reads and `writable` before it writes.
 
 ## Pending release: management lists every readable Context
 
-The source changes what `AppAccess`'s **Pods & sharing** shows for the selected
-Pod (#521). This is not part of published 0.11.0.
+The source changes what `AppAccess`'s management shows for the selected Pod
+(#521). This is not part of published 0.11.0.
 
 Its open row now lists all readable Contexts with **Read only** or **Can edit**,
 as another Pod's row already did. Before, it showed only the selected Context
@@ -52,6 +52,29 @@ remembered on the device, and while the remembered Context's Pod restores,
 `filter.waiting` asks the view to show that it loads. A choice the app stored
 itself is not taken over. Tests that open a listbox look for a menu with
 `menuitemradio` entries instead.
+
+## Pending release: Pods & access
+
+The source renames management and lets `ContextSwitch` open it (#523). This is
+not part of published 0.11.0; upgrade app-sdk and app-ui together after the
+containing release exists.
+
+| Text                    | Up to 0.11.0                          | Now                                |
+| ----------------------- | ------------------------------------- | ---------------------------------- |
+| `controls.dataAccess`   | Pods & sharing / Pods & Freigaben     | Pods & access / Pods & Zugriff     |
+| `controls.updateAccess` | Change sharing … / Freigaben ändern … | Change access … / Zugriff ändern … |
+
+The keys, `intent: 'change-sharing'` and the actions behind them are
+unchanged. Tests and guides that match the old text change with it: the
+entry, the management dialog and its heading, the name of the sign-in and
+Context surfaces, and the action on a Pod. An app that sets these texts in its
+own `messages` keeps them. The German line on a signed-out Pod
+(`controls.signInToSee`) no longer speaks of **Freigaben** either.
+
+An app with a `ContextSwitch` can pass `onManage` and drop the entry from its
+`HeaderMenu`; the switch's `ref` replaces the menu's as `focusTarget` of
+`AppAccess` ([one chooser across Pods](react-authoring.md#one-chooser-across-pods)).
+Without `onManage` the switch's menu is unchanged.
 
 ## From 0.10.0 to 0.11.0
 
@@ -684,7 +707,7 @@ several Pods at once passes `podView="combined"` so that no Pod is marked
 `selected`, `signedOut`, `unavailable`, `ended`, `usePod`, `disconnectHere`,
 `signInToSee`, `back`, `leavingSlow`, `stayHere` and `keepWaiting`, and the
 top-level `podActions(pod)`. See
-[Pods & sharing management](react-authoring.md#pods--sharing-management).
+[Pods & sharing management](react-authoring.md#pods--access-management).
 
 `BrowserRuntime` and `useApp()` add `cancelAuthorization(id)`; a test double
 that implements `BrowserRuntime` itself adds it too. The runtime's `navigate`

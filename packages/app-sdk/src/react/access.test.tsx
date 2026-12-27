@@ -265,7 +265,7 @@ it.each([true, false])(
       </SempodsProvider>,
     );
     const button = await screen.findByRole('button', { name: 'Sign in' });
-    const region = screen.getByRole('region', { name: 'Pods & sharing' });
+    const region = screen.getByRole('region', { name: 'Pods & access' });
     expect(region.textContent).not.toContain(pod.replace(/^https?:\/\//, ''));
     expect(screen.queryByText('Personal')).toEqual(
       named ? expect.anything() : null,
@@ -555,18 +555,18 @@ it.each([
   [
     'en',
     {
-      heading: 'Pods & sharing',
+      heading: 'Pods & access',
       actions: 'Actions for pod.example/alice',
-      change: 'Change sharing …',
+      change: 'Change access …',
       remove: 'Remove from this device',
     },
   ],
   [
     'de',
     {
-      heading: 'Pods & Freigaben',
+      heading: 'Pods & Zugriff',
       actions: 'Aktionen für pod.example/alice',
-      change: 'Freigaben ändern …',
+      change: 'Zugriff ändern …',
       remove: 'Von diesem Gerät entfernen',
     },
   ],
@@ -651,18 +651,18 @@ it('hides usable/read-only access, keeps drafts through read loss, and guards ex
   );
   const draft = await screen.findByLabelText('Draft');
   fireEvent.change(draft, { target: { value: 'Keep this' } });
-  expect(screen.queryByRole('region', { name: 'Pods & sharing' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Pods & access' })).toBeNull();
   const surface = document.querySelector('[data-sempods-access]')!;
   expect(getComputedStyle(surface).display).toBe('none');
   f.setCatalogue(async () => new Response(null, { status: 503 }));
   await act(async () => {
     await expect(logged.runtime.loadContexts(logged.id)).rejects.toThrow();
   });
-  expect(screen.getByRole('region', { name: 'Pods & sharing' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Pods & access' })).toBeTruthy();
   expect(getComputedStyle(surface).display).toBe('grid');
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   expect(
-    screen.getByRole('heading', { level: 2, name: 'Pods & sharing' }),
+    screen.getByRole('heading', { level: 2, name: 'Pods & access' }),
   ).toBeTruthy();
   expect(
     screen.getByText('Context catalogue unavailable. Access is unknown.'),
@@ -673,25 +673,25 @@ it('hides usable/read-only access, keeps drafts through read loss, and guards ex
     await logged.runtime.loadContexts(logged.id);
   });
   expect((draft as HTMLInputElement).disabled).toBe(true);
-  expect(screen.queryByRole('region', { name: 'Pods & sharing' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Pods & access' })).toBeNull();
   f.setCatalogue(async () => catalogue([], []));
   await act(async () => {
     await logged.runtime.loadContexts(logged.id);
   });
-  expect(screen.getByRole('region', { name: 'Pods & sharing' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Pods & access' })).toBeTruthy();
   expect(screen.getByLabelText('Draft')).toBe(draft);
   expect((draft as HTMLInputElement).value).toBe('Keep this');
   f.setCatalogue(async () => catalogue());
   await act(async () =>
     screen.getByRole('button', { name: 'Check access' }).click(),
   );
-  expect(screen.queryByRole('region', { name: 'Pods & sharing' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Pods & access' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
   expect(
-    screen.getByRole('heading', { level: 2, name: 'Pods & sharing' }),
+    screen.getByRole('heading', { level: 2, name: 'Pods & access' }),
   ).toBeTruthy();
   const navigations = f.navigate.mock.calls.length;
-  fireEvent.click(await podAction('Change sharing …'));
+  fireEvent.click(await podAction('Change access …'));
   expect(await screen.findByRole('alertdialog')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
   expect((draft as HTMLInputElement).value).toBe('Keep this');
@@ -700,7 +700,7 @@ it('hides usable/read-only access, keeps drafts through read loss, and guards ex
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   fireEvent.click(
     await waitFor(async () => {
-      const button = (await podAction('Change sharing …')) as HTMLButtonElement;
+      const button = (await podAction('Change access …')) as HTMLButtonElement;
       expect(button.disabled).toBe(false);
       return button;
     }),
@@ -744,7 +744,7 @@ it('keeps the current target and draft when sign-in preparation for a known othe
   const alice = screen.getByRole('group', { name: 'pod.example/alice' });
   expect(within(alice).getByText('Selected')).toBeTruthy();
   expect(await podActionNames('pod.example/alice')).toEqual([
-    'Change sharing …',
+    'Change access …',
     'Remove from this device',
   ]);
   expect(screen.getByRole('group', { name: 'pod.example/bob' })).toBe(bob);
@@ -1020,7 +1020,7 @@ it('keeps an address-free sign-out for a session with a hidden address', async (
     </SempodsProvider>,
   );
   // Missing required scopes block: the person may decline to share more.
-  await screen.findByRole('button', { name: 'Change sharing …' });
+  await screen.findByRole('button', { name: 'Change access …' });
   expect(screen.queryByText('Manage saved Pods')).toBeNull();
   expect(document.body.textContent).not.toContain(
     pod.replace(/^https?:\/\//, ''),
@@ -1154,13 +1154,13 @@ it.each([
     const mounted = render(ui('single'));
     if (manage)
       expect(await podActionNames()).toEqual([
-        'Change sharing …',
+        'Change access …',
         'Remove from this device',
       ]);
     else {
       await screen.findByRole('button', { name: 'Check access' });
       expect(
-        screen.getByRole('button', { name: 'Change sharing …' }),
+        screen.getByRole('button', { name: 'Change access …' }),
       ).toBeTruthy();
     }
     expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
@@ -1203,7 +1203,7 @@ it.each([false, true])(
       </SempodsProvider>
     );
     const view = render(ui('single'));
-    await screen.findByRole('button', { name: 'Change sharing …' });
+    await screen.findByRole('button', { name: 'Change access …' });
     const input = screen.getByRole<HTMLInputElement>('combobox', {
       name: 'Pod address',
     });
@@ -1257,7 +1257,7 @@ function Validating({ mode }: { readonly mode: 'on-demand' | 'required' }) {
 }
 /** A pending restore shows no access surface: no sign-in screen, no prompt. */
 function expectNoSurface() {
-  expect(screen.queryByRole('region', { name: 'Pods & sharing' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Pods & access' })).toBeNull();
   expect(document.querySelector('[data-sempods-ui="gate"]')).toBeNull();
   expect(document.querySelector('[data-sempods-ui="prompt"]')).toBeNull();
 }
@@ -1270,12 +1270,12 @@ function expectStartupOnly() {
   expect(layer).not.toBeNull();
   expect(within(layer!).getByRole('heading').textContent).toBe('Shopping');
   expect(within(layer!).queryAllByRole('button')).toHaveLength(0);
-  expect(screen.queryByRole('region', { name: 'Pods & sharing' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Pods & access' })).toBeNull();
   expect(document.querySelector('[data-sempods-ui="gate"]')).toBeNull();
 }
 /** While a connection validates, the surface shows its heading and loading status only. */
 function expectLoadingOnly() {
-  const region = screen.getByRole('region', { name: 'Pods & sharing' });
+  const region = screen.getByRole('region', { name: 'Pods & access' });
   expect(within(region).getByRole('status').textContent).toBe('Loading…');
   expect(within(region).queryByText('Full addresses')).toBeNull();
   expect(within(region).queryAllByRole('button')).toHaveLength(0);
@@ -1316,7 +1316,7 @@ it.each(['on-demand', 'required'] as const)(
     if (mode === 'on-demand')
       await waitFor(() =>
         expect(
-          screen.queryByRole('region', { name: 'Pods & sharing' }),
+          screen.queryByRole('region', { name: 'Pods & access' }),
         ).toBeNull(),
       );
     // A Context still awaiting a choice is a decision: the chooser appears.
@@ -1379,7 +1379,7 @@ it('shows only the loading status between the callback and a readable Pod reader
     readable = true;
     listeners.forEach((listener) => listener());
   });
-  expect(screen.queryByRole('region', { name: 'Pods & sharing' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Pods & access' })).toBeNull();
 });
 
 /** Every state the access surface passes through, recorded from its first render. */
@@ -1454,7 +1454,7 @@ it.each([
     expectStartupOnly();
     await act(async () => answer.resolve());
     await screen.findByText('Context screen');
-    expect(screen.queryByRole('region', { name: 'Pods & sharing' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Pods & access' })).toBeNull();
     expect(document.querySelector('[data-sempods-startup]')).toBeNull();
     // The preset Context settles the target: nothing for the person to decide.
     // The access surface never shows, not even a loading card.
@@ -1647,7 +1647,7 @@ it('keeps switching Pods usable in management while a saved connection restores'
   // A restore that never settles shows no sign-in screen; management reaches the rest.
   expectNoSurface();
   fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
-  const region = screen.getByRole('region', { name: 'Pods & sharing' });
+  const region = screen.getByRole('region', { name: 'Pods & access' });
   // Both Pods are rows; the active Pod's restore keeps hanging, the other
   // one restores.
   const target = runtime.getSnapshot().find((entry) => entry.id !== activeId)!;
@@ -1763,7 +1763,7 @@ it('keeps signing in to the preset Pod and its failures in management while anot
   expect(runtime.getSnapshot()[0]?.session.kind).toBe('restoring');
   expectNoSurface();
   fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
-  const region = screen.getByRole('region', { name: 'Pods & sharing' });
+  const region = screen.getByRole('region', { name: 'Pods & access' });
   // Management offers the preset Pod (unrestricted) through the chooser of
   // its Connect another Pod step.
   fireEvent.click(
@@ -1850,7 +1850,7 @@ it.each(['missing scopes', 'ended session'] as const)(
         screen.getByText('Review required feature access: tasks.'),
       ).toBeTruthy();
       expect(
-        screen.getByRole('button', { name: 'Change sharing …' }),
+        screen.getByRole('button', { name: 'Change access …' }),
       ).toBeTruthy();
     } else {
       await waitFor(() =>
@@ -1877,7 +1877,7 @@ it.each(['en', 'de'] as const)(
       </SempodsProvider>,
     );
     const region = await screen.findByRole('region', {
-      name: de ? 'Pods & Freigaben' : 'Pods & sharing',
+      name: de ? 'Pods & Zugriff' : 'Pods & access',
     });
     // The Context flow's choice, and below it what the app may do in each
     // readable Context, chosen or not. No technical addresses.
@@ -1916,8 +1916,8 @@ it.each(['en', 'de'] as const)(
     expect(row.contains(select)).toBe(true);
     expect(await podActionNames()).toEqual(
       de
-        ? ['Freigaben ändern …', 'Von diesem Gerät entfernen']
-        : ['Change sharing …', 'Remove from this device'],
+        ? ['Zugriff ändern …', 'Von diesem Gerät entfernen']
+        : ['Change access …', 'Remove from this device'],
     );
     const another = within(region).getByRole('button', {
       name: de ? 'Weiteren Pod verbinden' : 'Connect another Pod',
@@ -1988,7 +1988,7 @@ it('keeps sign-in to a new Pod first and open without a connection, and omits it
     </SempodsProvider>,
   );
   expect(await podActionNames()).toEqual([
-    'Change sharing …',
+    'Change access …',
     'Remove from this device',
   ]);
   expect(screen.queryByText('Connect another Pod')).toBeNull();
@@ -2055,7 +2055,7 @@ it('shows a display-only description under the app name, not in management', asy
     '[data-sempods-ui="management"]',
   )!;
   expect(
-    within(dialog).getByRole('heading', { name: 'Pods & sharing', level: 2 }),
+    within(dialog).getByRole('heading', { name: 'Pods & access', level: 2 }),
   ).toBeTruthy();
   expect(within(dialog).queryByText('Shopping made easy')).toBeNull();
   expect(f.fetch).not.toHaveBeenCalled();
@@ -2128,7 +2128,7 @@ it.each(['app', 'management'] as const)(
     const navigations = f.navigate.mock.calls.length;
     if (from === 'management') {
       fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
-      fireEvent.click(await podAction('Change sharing …'));
+      fireEvent.click(await podAction('Change access …'));
     } else fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     await waitFor(() =>
       expect(f.navigate).toHaveBeenCalledTimes(navigations + 1),
@@ -2146,13 +2146,13 @@ it.each(['app', 'management'] as const)(
     expect(screen.getByLabelText('Draft').closest('[inert]')).toBeTruthy();
     if (from === 'management')
       expect(
-        within(
-          screen.getByRole('region', { name: 'Pods & sharing' }),
-        ).getByRole('status').textContent,
+        within(screen.getByRole('region', { name: 'Pods & access' })).getByRole(
+          'status',
+        ).textContent,
       ).toBe('Opening your Pod’s sign-in…');
     else
       expect(
-        screen.queryByRole('region', { name: 'Pods & sharing' }),
+        screen.queryByRole('region', { name: 'Pods & access' }),
       ).toBeNull();
   },
 );
@@ -2209,7 +2209,7 @@ it('shows management as a modal dialog that closes and checks access on opening'
       />
     </SempodsProvider>,
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
   // The dialog title names it; no app icon or second heading inside.
   expect(within(dialog).queryByText('icon')).toBeNull();
   expect(within(dialog).getAllByRole('heading')).toHaveLength(1);
@@ -2291,11 +2291,11 @@ it('returns focus to the focus target when the management dialog closes', async 
     </SempodsProvider>,
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Menu' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
   within(dialog).getByRole('button', { name: 'Close' }).focus();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
   await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: 'Pods & sharing' })).toBeNull(),
+    expect(screen.queryByRole('dialog', { name: 'Pods & access' })).toBeNull(),
   );
   await waitFor(() =>
     expect(document.activeElement).toBe(
@@ -2347,7 +2347,7 @@ it('names several Pods by their names and keeps the selected Pod’s address in 
       />
     </SempodsProvider>,
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
   const personal = within(dialog).getByRole('group', { name: 'Personal' });
   const workRow = within(dialog).getByRole('group', { name: 'Work' });
   // The selected Pod's row is open: its name shows, its address beside it.

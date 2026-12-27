@@ -7,6 +7,7 @@ import {
   screen,
   within,
 } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type {
   ContextFilter,
@@ -103,6 +104,7 @@ it('groups concise names, marks only read-only lists, and selects by the pair of
   // Selection only: no permanent sharing, address details or icon legend.
   expect(menu.getAllByRole('menuitemradio')).toHaveLength(2);
   expect(menu.queryAllByRole('menuitem')).toHaveLength(0);
+  expect(menu.queryByRole('separator')).toBeNull();
   expect(screen.queryByRole('region')).toBeNull();
   expect(screen.queryByText(/address/i)).toBeNull();
   expect(screen.queryByText('Can edit')).toBeNull();
@@ -647,4 +649,73 @@ it('offers only the way to a Pod while a filter has none', async () => {
   await open();
   expect(screen.queryAllByRole('menuitemradio')).toHaveLength(0);
   expect(screen.getByText('Connect a Pod to choose a context.')).toBeTruthy();
+});
+
+// Management from the switch (#523): one entry that only opens it.
+const ends = () =>
+  [
+    ...screen
+      .getByRole('menu')
+      .querySelectorAll('[role^=menuitem], [role=separator]'),
+  ]
+    .slice(-2)
+    .map((el) => [el.getAttribute('role'), el.textContent]);
+const managed = [
+  ['separator', ''],
+  ['menuitem', 'Pods & access'],
+];
+
+it.each(['selecting', 'filtering'])(
+  'ends its menu with management while %s, and only opens it',
+  async (mode) => {
+    const filter = filterOf();
+    const onManage = vi.fn();
+    const trigger = createRef<HTMLButtonElement>();
+    render(
+      <ContextSwitch
+        ref={trigger}
+        title="Groceries"
+        label="List"
+        onManage={onManage}
+        {...(mode === 'filtering' ? { filter } : {})}
+      />,
+    );
+    // What management returns the focus to: the entry is gone by then.
+    expect(trigger.current).toBe(
+      screen.getByRole('button', { name: /^List:/ }),
+    );
+    await open();
+    expect(ends()).toEqual(managed);
+    await press(screen.getByRole('menuitem', { name: 'Pods & access' }));
+    expect(onManage).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger.current?.isConnected).toBe(true);
+    expect(api.authorize).not.toHaveBeenCalled();
+    expect(api.list.select).not.toHaveBeenCalled();
+    expect(filter.choose).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ['no Pod', () => []],
+  [
+    'an unavailable Pod',
+    () => [{ ...api.list.pods[0]!, status: 'failed' as const, choices: [] }],
+  ],
+])('offers management with %s, too', async (_, pods) => {
+  api.list = { ...api.list, pods: pods(), selected: null };
+  render(<ContextSwitch title="Groceries" label="List" onManage={vi.fn()} />);
+  await open();
+  expect(ends()).toEqual(managed);
+});
+
+it('clears a failed choice when management opens', async () => {
+  vi.mocked(api.list.select).mockResolvedValue({ kind: 'blocked' });
+  render(<ContextSwitch title="Groceries" label="List" onManage={vi.fn()} />);
+  await open();
+  await press(screen.getAllByRole('menuitemradio')[1]!);
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await open();
+  await press(screen.getByRole('menuitem', { name: 'Pods & access' }));
+  expect(screen.queryByRole('alert')).toBeNull();
 });

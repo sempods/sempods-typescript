@@ -28,7 +28,7 @@ import {
   I18nProvider,
   Input,
 } from '@sempods/app-ui';
-import { PlusIcon, UsersIcon } from 'lucide-react';
+import { PlusIcon } from 'lucide-react';
 import {
   applyAppearance,
   readAppearance,
@@ -374,9 +374,9 @@ function SettingChoices({ onLocale, appearance, onAppearance }: Settings) {
 function StandardScreen(settings: Settings) {
   const { onLocale, appearance, onAppearance } = settings;
   const [open, setOpen] = useState(false);
-  // Closing Pods & sharing returns here: the menu item is gone by then.
-  const menu = useRef<HTMLButtonElement>(null);
-  const { messages, language } = useSdkLocale();
+  // Closing Pods & access returns here: the menu entry is gone by then.
+  const lists = useRef<HTMLButtonElement>(null);
+  const { language } = useSdkLocale();
   const { connections } = useAppState();
   const m = useMessages(text);
   // The gate covers the page until a Pod is connected; it has its own settings.
@@ -386,23 +386,19 @@ function StandardScreen(settings: Settings) {
     <main className="mx-auto max-w-160 px-4 pt-2 pb-8">
       {header && (
         <header className="flex items-center justify-between gap-2">
-          {/* The list switch across the connected Pods; sharing is in Pods & sharing. */}
+          {/* The list switch across the connected Pods; its last entry opens
+              Pods & access, so the menu beside it has none. */}
           <ContextSwitch
+            ref={lists}
             title="TODO"
             label={m.list}
             icon={icon}
             texts={{ shareContexts: m.shareLists }}
+            onManage={() => setOpen(true)}
           />
           <HeaderMenu
-            ref={menu}
             label={m.menu}
             items={[
-              {
-                label: messages.controls.dataAccess,
-                onSelect: () => setOpen(true),
-                icon: <UsersIcon />,
-              },
-              null,
               {
                 label: m.language,
                 display: 'section',
@@ -429,8 +425,8 @@ function StandardScreen(settings: Settings) {
         </header>
       )}
       {/* Startup, sign-in (with the language before it), the list
-          catalogue's loading and failure states, prompts and, from the menu,
-          Pods & sharing. The header's switch chooses the list. */}
+          catalogue's loading and failure states, prompts and, from the
+          switch, Pods & access. The switch also chooses the list. */}
       <AppAccess
         appName="TODO"
         icon={icon}
@@ -438,7 +434,7 @@ function StandardScreen(settings: Settings) {
         mode="single"
         open={open}
         onClose={() => setOpen(false)}
-        focusTarget={menu}
+        focusTarget={lists}
         settings={{
           label: m.settings,
           content: <SettingChoices {...settings} />,

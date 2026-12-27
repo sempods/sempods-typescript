@@ -966,7 +966,7 @@ without a challenge, for example after revocation or a restart that lost its
 tokens, the session stays active and requests return `refused 401` until the
 renewal near the credential's own expiry, or until the session ends as
 `expired` without a refresh token. `beginAuthorization(id)` recovers sooner
-(**Change sharing** in the SDK components passes `intent: 'change-sharing'`). Pods should answer an expired token
+(**Change access** in the SDK components passes `intent: 'change-sharing'`). Pods should answer an expired token
 with `401` and `WWW-Authenticate: Bearer error="invalid_token"`, and expose that
 header to cross-origin apps.
 The runtime shares one refresh across callers; cancelling one waiter does not

@@ -53,6 +53,13 @@ const listSwitch = (page, name = '') =>
       '^(List|Liste): ' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
     ),
   });
+/** Opens management: the last entry of the list switch (#523). */
+async function openManagement(page) {
+  await listSwitch(page).click();
+  await page
+    .getByRole('menuitem', { name: 'Pods & access', exact: true })
+    .click();
+}
 /** Switches lists in the header. */
 async function switchList(page, name) {
   await listSwitch(page).click();
@@ -940,7 +947,7 @@ try {
       .getByRole('button', { name: 'Shell-free task', exact: true })
       .waitFor();
     await page
-      .getByRole('region', { name: 'Pods & sharing', exact: true })
+      .getByRole('region', { name: 'Pods & access', exact: true })
       .waitFor({ state: 'hidden' });
     if (process.env.SEMPODS_UI_PREVIEW_DIR)
       await page.screenshot({
@@ -951,10 +958,10 @@ try {
         fullPage: true,
       });
     await input.fill('Keep this draft');
-    await menu(page, 'Pods & sharing');
+    await openManagement(page);
     await podActions(page);
     await page
-      .getByRole('button', { name: 'Change sharing …', exact: true })
+      .getByRole('button', { name: 'Change access …', exact: true })
       .click();
     await page.getByRole('alertdialog').waitFor();
     await page
@@ -1137,7 +1144,7 @@ try {
     // Both lists are labelled "Tasks": the switch adds their short names.
     await listShown(page, 'Tasks · work');
     await page
-      .getByRole('region', { name: 'Pods & sharing', exact: true })
+      .getByRole('region', { name: 'Pods & access', exact: true })
       .waitFor({ state: 'hidden' });
     await page.getByLabel('New task', { exact: true }).fill('SDK baseline');
     // The list switch names each readable list once.
@@ -1422,11 +1429,11 @@ try {
     );
     // Management is a modal dialog; the leave prompt opens above it. On a
     // phone it is a bottom sheet across the width, also under the host's reset.
-    await menu(page, 'Pods & sharing');
-    await page.getByRole('dialog', { name: 'Pods & sharing' }).waitFor();
+    await openManagement(page);
+    await page.getByRole('dialog', { name: 'Pods & access' }).waitFor();
     assert.deepEqual(
       await page
-        .getByRole('dialog', { name: 'Pods & sharing' })
+        .getByRole('dialog', { name: 'Pods & access' })
         .evaluate((dialog) => {
           const box = dialog.getBoundingClientRect();
           return [
@@ -1443,7 +1450,7 @@ try {
     );
     await podActions(page);
     await page
-      .getByRole('button', { name: 'Change sharing …', exact: true })
+      .getByRole('button', { name: 'Change access …', exact: true })
       .click();
     await page.getByRole('alertdialog').waitFor();
     // The reset's margin:0 does not move the confirmation off centre.
@@ -1496,8 +1503,8 @@ try {
       for (const [name, value] of Object.entries(tokens))
         document.documentElement.style.setProperty(name, value);
     }, secondary);
-    await menu(page, 'Pods & sharing');
-    const management = page.getByRole('dialog', { name: 'Pods & sharing' });
+    await openManagement(page);
+    const management = page.getByRole('dialog', { name: 'Pods & access' });
     await management.waitFor();
     const [wideLeft, wideRight, wideTop, wideBottom] =
       await management.evaluate((dialog) => {
@@ -1519,7 +1526,7 @@ try {
     );
     await podActions(management);
     const [itemFill, , , itemBorder] = await look(
-      management.getByRole('button', { name: 'Change sharing …', exact: true }),
+      management.getByRole('button', { name: 'Change access …', exact: true }),
     );
     assert.deepEqual(
       [itemFill, itemBorder],
@@ -1588,7 +1595,7 @@ try {
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await listShown(page, 'work');
     await page.getByText('No tasks yet.', { exact: true }).waitFor();
-    await menu(page, 'Pods & sharing');
+    await openManagement(page);
     // New drafts cannot start while a sign-in awaits discovery/registration.
     let releaseDiscovery;
     const discoveryStarted = new Promise((resolve) => {
@@ -1602,7 +1609,7 @@ try {
     await page.route('**/.well-known/oauth-protected-resource', holdDiscovery);
     await podActions(page);
     await page
-      .getByRole('button', { name: 'Change sharing …', exact: true })
+      .getByRole('button', { name: 'Change access …', exact: true })
       .click();
     await discoveryStarted;
     const newDraft = page.getByLabel('New task', { exact: true });
@@ -2118,7 +2125,7 @@ try {
         exact: true,
       });
       if ((await check.count()) > 0) return check.click();
-      await menu(page, 'Pods & sharing');
+      await openManagement(page);
       await closeManagement(page);
     };
     await recheck();
@@ -2172,7 +2179,7 @@ try {
       .waitFor();
     await page.goto(origin + '/customized');
     await page
-      .getByRole('button', { name: 'Pods & sharing', exact: true })
+      .getByRole('button', { name: 'Pods & access', exact: true })
       .click();
     await page.getByRole('button', { name: 'Use work', exact: true }).click();
     const beforeRemount = writes;
@@ -2542,7 +2549,7 @@ try {
       [...shell('/', 'v2'), ...shell('/second/', 'v1')].sort(),
     );
     await next
-      .getByRole('region', { name: 'Pods & sharing', exact: true })
+      .getByRole('region', { name: 'Pods & access', exact: true })
       .waitFor({ state: 'hidden' });
     await next
       .getByRole('button', { name: 'Installed', exact: true })

@@ -147,7 +147,7 @@ it('replacement picker uses guarded actions and confirmation restores focus on c
   fireEvent.change(screen.getByLabelText('Title'), {
     target: { value: 'Unfinished' },
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Pods & sharing' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Pods & access' }));
   const picker = screen.getByText('Custom picker');
   picker.focus();
   fireEvent.click(picker);

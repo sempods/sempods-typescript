@@ -1762,12 +1762,12 @@ try {
     0,
   );
   await page
-    .getByRole('button', { name: 'Pods & sharing', exact: true })
+    .getByRole('button', { name: 'Pods & access', exact: true })
     .click();
   await presetDraft.fill('Keep this draft');
   await podActions(page);
   await page
-    .getByRole('button', { name: 'Change sharing …', exact: true })
+    .getByRole('button', { name: 'Change access …', exact: true })
     .click();
   await page.getByRole('alertdialog').waitFor();
   await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
@@ -1777,7 +1777,7 @@ try {
   await podActions(page);
   await Promise.all([
     page.waitForURL('**/callback?**'),
-    page.getByRole('button', { name: 'Change sharing …', exact: true }).click(),
+    page.getByRole('button', { name: 'Change access …', exact: true }).click(),
   ]);
   await page.waitForURL('**/app?identity=preset');
   await presetDraft.waitFor();
@@ -2004,7 +2004,7 @@ try {
       );
     });
   const changeSharing = appDialog.getByRole('button', {
-    name: 'Change sharing …',
+    name: 'Change access …',
     exact: true,
   });
   await taskTitle.fill('Unsaved title');
@@ -2129,24 +2129,24 @@ try {
     await picker.selectOption(origin + '/alice/_system/contexts/work');
     await page.getByLabel('Preset draft').waitFor();
     await page
-      .getByRole('region', { name: 'Pods & sharing', exact: true })
+      .getByRole('region', { name: 'Pods & access', exact: true })
       .waitFor({ state: 'hidden' });
     assert.equal(
       await page.evaluate(() => document.activeElement?.textContent),
-      'Pods & sharing',
+      'Pods & access',
     );
     await page
-      .getByRole('button', { name: 'Pods & sharing', exact: true })
+      .getByRole('button', { name: 'Pods & access', exact: true })
       .click();
     await page
-      .getByRole('heading', { name: 'Pods & sharing', level: 2 })
+      .getByRole('heading', { name: 'Pods & access', level: 2 })
       .waitFor();
     await page
       .getByRole('button', { name: 'Check access', exact: true })
       .waitFor();
     // Management names the Pod and still shows its address under the name.
     await page
-      .getByRole('region', { name: 'Pods & sharing', exact: true })
+      .getByRole('region', { name: 'Pods & access', exact: true })
       .getByText(origin + '/alice', { exact: true })
       .waitFor();
     assert.ok(
@@ -2186,12 +2186,12 @@ try {
     await picker.selectOption(origin + '/alice/_system/contexts/work');
     await page.getByLabel('Preset draft').waitFor();
     const region = page.getByRole('region', {
-      name: de ? 'Pods & Freigaben' : 'Pods & sharing',
+      name: de ? 'Pods & Zugriff' : 'Pods & access',
       exact: true,
     });
     await region.waitFor({ state: 'hidden' });
     const host = page.getByRole('button', {
-      name: 'Pods & sharing',
+      name: 'Pods & access',
       exact: true,
     });
     assert.equal(
@@ -2199,17 +2199,17 @@ try {
       true,
     );
     await host.click();
-    // The Pod's actions hold Change sharing (#386).
+    // The Pod's actions hold Change access (#386).
     const more = podActionsButton(region);
     const retry = region.getByRole('button', {
-      name: de ? 'Freigaben ändern …' : 'Change sharing …',
+      name: de ? 'Zugriff ändern …' : 'Change access …',
       exact: true,
     });
     consent = 'deny';
     await more.click();
     await Promise.all([page.waitForURL('**/callback?**'), retry.click()]);
     await page.waitForURL('**/app?identity=' + identity);
-    // The unchanged sharing is information; Change sharing stays in management.
+    // The unchanged sharing is information; Change access stays in management.
     await page
       .locator('[data-sempods-ui="prompt"][data-reason="sharing-unchanged"]')
       .waitFor();
@@ -2228,7 +2228,7 @@ try {
       await preparing;
       await route.fulfill({ status: 503, body: 'Discovery unavailable' });
     });
-    // By keyboard: the actions open on their first, Change sharing.
+    // By keyboard: the actions open on their first, Change access.
     await more.focus();
     await page.keyboard.press('Enter');
     await retry.waitFor();
@@ -2273,7 +2273,7 @@ try {
     .selectOption(origin + '/alice/_system/contexts/work');
   await page.getByLabel('Preset draft').waitFor();
   await page
-    .getByRole('button', { name: 'Pods & sharing', exact: true })
+    .getByRole('button', { name: 'Pods & access', exact: true })
     .click();
   // In management, signing in to another Pod is a step of its own (#386).
   await page
@@ -2293,7 +2293,7 @@ try {
   const refusal =
     'The pod asked you to sign in at its provider first. Sign in there, then try again.';
   const access = page.getByRole('region', {
-    name: 'Pods & sharing',
+    name: 'Pods & access',
     exact: true,
   });
   assert.equal(await access.getByRole('alert').textContent(), refusal);
@@ -2327,7 +2327,7 @@ try {
   ]);
   await page.waitForURL('**/app?identity=access-refusing-de');
   const zugriff = page.getByRole('region', {
-    name: 'Pods & Freigaben',
+    name: 'Pods & Zugriff',
     exact: true,
   });
   assert.equal(
@@ -2502,7 +2502,7 @@ try {
   );
   assert.equal(podQueries(), beforeScoped);
   await page
-    .getByRole('button', { name: 'Pods & sharing', exact: true })
+    .getByRole('button', { name: 'Pods & access', exact: true })
     .click();
   const revalidated = page.waitForResponse((r) =>
     r.url().endsWith('/_system/contexts'),
@@ -2565,7 +2565,7 @@ try {
   // draft there, the work row is edited and saved without any leave prompt; the
   // selection and the draft stay, and the draft is then created in notes.
   await page
-    .getByRole('button', { name: 'Pods & sharing', exact: true })
+    .getByRole('button', { name: 'Pods & access', exact: true })
     .click();
   await page
     .getByLabel('Data context')
@@ -2667,7 +2667,7 @@ try {
     .getByRole('button', { name: 'OK', exact: true })
     .click();
   await page
-    .getByRole('button', { name: 'Pods & sharing', exact: true })
+    .getByRole('button', { name: 'Pods & access', exact: true })
     .click();
   await page.getByRole('button', { name: 'Edit urn:overview-note' }).click();
   await editRegion.getByLabel('Note title').waitFor();

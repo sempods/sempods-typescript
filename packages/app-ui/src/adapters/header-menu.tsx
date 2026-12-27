@@ -89,7 +89,7 @@ export interface HeaderMenuProps {
   readonly variant?: 'secondary' | 'ghost';
   /**
    * The menu's button. Pass the same ref as `focusTarget` to a surface the menu
-   * opens, such as `AppAccess` for Pods & sharing: the chosen item is gone by
+   * opens, such as `AppAccess` for Pods & access: the chosen item is gone by
    * the time that surface closes, so focus needs the button to return to.
    */
   readonly ref?: Ref<HTMLButtonElement>;

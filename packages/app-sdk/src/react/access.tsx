@@ -214,7 +214,7 @@ const noSubscription = () => () => {};
  * starts, unless `startup="none"`), `AccessGate` (the sign-in screen while
  * the app cannot work), `ContextAccess` (Context selection and catalogue recovery),
  * `AccessPrompts` (dialogs and toasts at the bottom of the viewport) and,
- * while `open`, management of Pods and sharing. With `only="management"` it
+ * while `open`, management of Pods and access. With `only="management"` it
  * renders management alone, for an app that places the other parts itself.
  * Keep it outside hidden/inert widget regions and keep TargetScreen/editor
  * children mounted during same-target access loss: the gate covers them as a
@@ -297,7 +297,7 @@ export interface PodChooserProps {
  * saved Pods** and help on request) with the same keyboard use and labels,
  * and the same guarded `useApp` actions. It starts on a new address; a typed
  * address is cleaned up as in the gate and matched to a saved connection,
- * which is signed in to again (**Change sharing** for a signed-in one) rather
+ * which is signed in to again (**Change access** for a signed-in one) rather
  * than added twice. While that Pod restores the action is disabled, and a
  * failed sign-out or removal is retried here first. Like `connect`, it makes
  * the Pod it opens the active one. Without sign-in (`signIn: 'none'`) there is

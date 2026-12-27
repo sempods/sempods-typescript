@@ -316,12 +316,12 @@ it('the TODO header switches lists and marks a read-only one', async () => {
   });
   // The kit names the access beside the list: personal is read only.
   expect(personalList.textContent).toContain('Read only');
-  // Changing what is shared stays in Pods & sharing, not in the switch.
+  // Changing what is shared stays in Pods & access, which the switch opens.
   expect(
     within(menu)
       .queryAllByRole('menuitem')
       .map((item) => item.getAttribute('aria-label') ?? item.textContent),
-  ).toEqual([]);
+  ).toEqual(['Pods & access']);
   expect(
     within(menu)
       .getByRole('menuitemradio', { name: 'work' })

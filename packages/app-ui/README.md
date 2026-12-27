@@ -828,8 +828,17 @@ with an icon: `<ActionButton shape="round-lg" label="Complete" onPress={complete
   to the hook, and give or omit `filter` for the component's lifetime.
 
   The chooser only selects. Changing what is shared, connecting Pods and
-  signing out stay in `AppAccess` (an app's **Pods & sharing**), so the
-  chooser's own menu has no permanent sharing action, no address details and
+  signing out stay in `AppAccess`. `onManage` adds the way there as the
+  menu's last entry, after a separator: **Pods & access**
+  (`controls.dataAccess`), also without a Pod or while one is unavailable. It
+  only calls the app, which sets `open` of `AppAccess`. Pass the chooser's
+  `ref` to `AppAccess` as `focusTarget`, so closing management returns the
+  focus to the button, and leave the same entry out of the app's `HeaderMenu`
+  while the chooser is shown
+  ([example](https://github.com/sempods/sempods-typescript/blob/v0.11.0/docs/react-authoring.md#one-chooser-across-pods)).
+  Without `onManage` the menu has no such entry.
+
+  The menu has no permanent sharing action, no address details and
   no icon legend. That describes the component, not a rule for apps: an app
   may still offer its own sharing entry, for example in a `HeaderMenu`, with
   `useContexts().share()` beside `ContextSwitch`
@@ -1164,11 +1173,11 @@ export function TaskFilter(props: {
 }
 ```
 
-A header menu that opens Pods & sharing gives `AppAccess` its button as
-`focusTarget`. The chosen item has left with the menu by the time management
-closes, so Escape or Close would otherwise leave the focus on the page. Back
-on the button, the focus shows its ring after Escape, as after any keyboard
-use, and none after a press on Close:
+In an app without a `ContextSwitch`, a header menu that opens Pods & access
+gives `AppAccess` its button as `focusTarget`. The chosen item has left with
+the menu by the time management closes, so Escape or Close would otherwise
+leave the focus on the page. Back on the button, the focus shows its ring
+after Escape, as after any keyboard use, and none after a press on Close:
 
 ```tsx
 // app-menu.tsx
@@ -2945,7 +2954,7 @@ with the fields; resizing
 with a draft; Back and Forward with a dirty draft; the calendar-date roundtrip
 in three time zones; keyboard use of menus, the calendar and filter chips;
 44px targets; the action group's width on a phone and a desktop; the routed
-screen and the SDK's Pods & sharing sheet inside the visible width beside a
+screen and the SDK's Pods & access sheet inside the visible width beside a
 page scrollbar (where the engine draws one that takes width; otherwise the
 check reports a skip); the
 cascade with the SDK's styles; the role pairs of both palettes in all six

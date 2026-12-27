@@ -95,7 +95,7 @@ it('renders the management button and keeps content until storage settles', asyn
     </SempodsProvider>,
   );
   expect(
-    await screen.findByRole('button', { name: 'Pods & sharing' }),
+    await screen.findByRole('button', { name: 'Pods & access' }),
   ).toBeTruthy();
   expect(await screen.findByText('Content')).toBeTruthy();
   f.runtime.dispose();

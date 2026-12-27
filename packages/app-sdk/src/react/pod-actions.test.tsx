@@ -122,12 +122,12 @@ it('offers a signed-in Pod the same actions as AppAccess, in the single-Pod and 
   // Bob is selected; Alice can become the selected one.
   await waitFor(() =>
     expect(names('https://pod.example/alice')).toEqual([
-      'Change sharing …',
+      'Change access …',
       'Use this Pod',
       'Remove from this device',
     ]),
   );
-  expect(names(bob)).toEqual(['Change sharing …', 'Remove from this device']);
+  expect(names(bob)).toEqual(['Change access …', 'Remove from this device']);
   expect(await podActionNames('pod.example/alice')).toEqual(
     names('https://pod.example/alice'),
   );
@@ -144,8 +144,8 @@ it('offers a signed-in Pod the same actions as AppAccess, in the single-Pod and 
 });
 
 it.each([
-  ['en', 'Sign out on this device', 'Change sharing …'],
-  ['de', 'Auf diesem Gerät abmelden', 'Freigaben ändern …'],
+  ['en', 'Sign out on this device', 'Change access …'],
+  ['de', 'Auf diesem Gerät abmelden', 'Zugriff ändern …'],
 ] as const)(
   'offers signing out on this device only where the app asks for it (%s)',
   async (language, signOut, share) => {
