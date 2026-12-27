@@ -293,9 +293,11 @@ export interface BrowserRuntimeOptions {
   readonly locks?: SessionLocks | null;
   /**
    * Remembers each connection's last chosen context for the next start; it is
-   * reselected only while still readable. The app controller also keeps the
-   * connection the app last worked with here, preferred at the next start.
-   * Defaults to localStorage; `null` disables remembering.
+   * reselected only while still readable. A context of a Pod listed in this
+   * page only (see `connect`) is not stored, as its IRI contains the address.
+   * The app controller also keeps the connection the app last worked with
+   * here, preferred at the next start. Defaults to localStorage; `null`
+   * disables remembering.
    */
   readonly preferences?: PreferenceStorage | null;
   /**

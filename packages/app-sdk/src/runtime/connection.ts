@@ -34,6 +34,11 @@ export interface Entry {
   credentials?: ExchangeResult;
   credential?: AuthCredential;
   revision: string | null;
+  /**
+   * The Context chosen while no later start lists this Pod (`pageOnly`):
+   * remembered only once a sign-in saves a record for it.
+   */
+  chosen?: string;
   persistence: Promise<void>;
   epoch: number;
   selectedVersion: number;

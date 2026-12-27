@@ -539,9 +539,11 @@ sign-in to one Pod leaves the others reading without a token.
   signing in to it there continues on the address that tab saved, so the Pod
   keeps one record. A failed write, or another tab that holds the Pod's lock
   for more than three seconds (a suspended tab), lists it in this page only
-  too. Such a connection gives way when another tab saves a record for the Pod
-  later: that record's connection is listed instead, and handles taken from
-  the earlier one are no longer current.
+  too. The Context chosen on such a connection holds in this page only as well,
+  until a sign-in saves a record for the connection. Such a connection gives
+  way when another tab saves a record for the Pod later: that record's
+  connection is listed instead, and handles taken from the earlier one are no
+  longer current.
 - **Older SDKs leave it untouched.** SDKs that do not know this record kind
   (such as 0.9.0-dev.3) report such an address in `StartupReport.unreadable`.
 
@@ -916,11 +918,12 @@ The runtime persists an attempt before navigation, consumes it once before code
 exchange, and publishes credentials only after validation and durable acceptance.
 Identity, requested/granted scopes and continuity evidence survive redirect and
 reload. Context rights are reloaded rather than persisted as grants. The last
-explicitly chosen context of each connection is remembered as a preference
-(`preferences`, localStorage by default; `null` disables it) and reselected when
-the fresh catalogue lists it as readable. It is never replaced by another
-context, it is kept for a [remembered Pod](#remembered-pods) and forgotten
-with it, and storage failures only disable it. The same preference storage keeps the
+explicitly chosen context of each connection that the next start lists is
+remembered as a preference (`preferences`, localStorage by default; `null`
+disables it) and reselected when the fresh catalogue lists it as readable. It
+is never replaced by another context, it is kept for a
+[remembered Pod](#remembered-pods) and forgotten with it, and storage failures
+only disable it. The same preference storage keeps the
 connection the app last worked with, for the
 [startup choice with several Pods](#several-pods-at-startup).
 Connecting a second Pod preserves the first session.
