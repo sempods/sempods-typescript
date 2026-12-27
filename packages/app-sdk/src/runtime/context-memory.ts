@@ -23,7 +23,7 @@ export interface ContextMemory {
    */
   readonly active: ActiveMemory;
   /** What a view-only filter last showed (#522). A convenience, never a grant. */
-  readonly filter: FilterMemory;
+  readonly filter: FilterMemory<StoredFilter>;
 }
 /** The last active connection of one app identity. */
 export interface ActiveMemory {
@@ -31,13 +31,25 @@ export interface ActiveMemory {
   remember(id: string): void;
 }
 /** The Context a view-only filter shows; `null` for all of them. */
-export interface FilterMemory {
+export interface FilterMemory<T extends FilterTarget = FilterTarget> {
   recall(): FilterTarget | null;
-  remember(target: FilterTarget | null): void;
+  remember(target: T | null): void;
+  /**
+   * `target` is no longer listed: all are remembered in its place, but only
+   * where it still is the choice; another tab may have chosen since.
+   */
+  forget(target: T): void;
 }
 interface FilterTarget {
   readonly connectionId: string;
   readonly contextIri: string;
+}
+interface StoredFilter extends FilterTarget {
+  /**
+   * Chosen, or in `forget` missing, while its Pod was read without a token.
+   * A public listing says nothing about a Context chosen when signed in.
+   */
+  readonly anonymous: boolean;
 }
 
 const prefix = '@sempods/app-sdk:context:';
@@ -87,19 +99,34 @@ export function createContextMemory(
   /** `undefined`: nothing (usable) is stored there; `null`: all, as chosen. */
   const readFilter = (
     from: PreferenceStorage,
-  ): FilterTarget | null | undefined => {
+  ): StoredFilter | null | undefined => {
     try {
       const value: unknown = JSON.parse(from.getItem(filterKey) ?? '0');
       if (value === null) return null;
-      const { connectionId, contextIri } = value as Partial<FilterTarget>;
+      const { connectionId, contextIri, anonymous } =
+        value as Partial<StoredFilter>;
       return typeof connectionId === 'string' && typeof contextIri === 'string'
-        ? { connectionId, contextIri }
+        ? { connectionId, contextIri, anonymous: anonymous === true }
         : undefined;
     } catch {
       return undefined;
     }
   };
-  const filter: FilterMemory = {
+  const writeFilter = (to: PreferenceStorage, target: StoredFilter | null) => {
+    try {
+      to.setItem(filterKey, JSON.stringify(target));
+    } catch {
+      // The choice simply is not remembered there.
+    }
+  };
+  /** Back to all where the stored choice matches; the view stays there. */
+  const clearFilter = (gone: (stored: StoredFilter) => boolean) => {
+    for (const from of stores()) {
+      const stored = readFilter(from);
+      if (stored && gone(stored)) writeFilter(from, null);
+    }
+  };
+  const filter: FilterMemory<StoredFilter> = {
     recall() {
       for (const from of stores()) {
         const target = readFilter(from);
@@ -108,12 +135,15 @@ export function createContextMemory(
       return null;
     },
     remember(target) {
-      for (const to of stores())
-        try {
-          to.setItem(filterKey, JSON.stringify(target));
-        } catch {
-          // The choice simply is not remembered there.
-        }
+      for (const to of stores()) writeFilter(to, target);
+    },
+    forget(target) {
+      clearFilter(
+        (stored) =>
+          stored.connectionId === target.connectionId &&
+          stored.contextIri === target.contextIri &&
+          (stored.anonymous || !target.anonymous),
+      );
     },
   };
   const read = (from: PreferenceStorage): Record<string, string> => {
@@ -158,10 +188,10 @@ export function createContextMemory(
       for (const from of stores())
         try {
           if (from.getItem(activeKey) === id) from.removeItem(activeKey);
-          if (readFilter(from)?.connectionId === id) from.removeItem(filterKey);
         } catch {
           // Left behind, it names a connection that no longer exists.
         }
+      clearFilter((stored) => stored.connectionId === id);
       for (const from of stores()) {
         const choices = read(from);
         if (!(id in choices)) continue;

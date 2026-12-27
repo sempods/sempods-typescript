@@ -977,7 +977,8 @@ const pending: readonly PodContextGroup['status'][] = [
  * removed), the view returns to all, never to another Context, and stays there
  * if it comes back (`gone`). A Context the Pod no longer shares is forgotten;
  * one whose Pod is only signed out or unreachable is tried again at the next
- * start. Each call holds its own choice: call it once and pass it down.
+ * start. One of a Pod listed in this page only (`rememberPods: false`) is
+ * not remembered. Each call holds its own choice: call it once and pass it down.
  */
 export function useContextFilter(
   options: { readonly podNames?: Readonly<Record<string, string>> } = {},
@@ -999,7 +1000,10 @@ export function useContextFilter(
   const [choice, setChoice] = useState<ContextTarget | null>(
     () => filterMemory?.recall() ?? null,
   );
-  const [gone, setGone] = useState<'unshared' | 'unavailable' | null>(null);
+  /** The choice that went away, and whether its Pod no longer lists it. */
+  const [gone, setGone] = useState<
+    (ContextTarget & { readonly unlisted: boolean }) | null
+  >(null);
   const chosen = choice
     ? sources.of({
         connection: choice.connectionId,
@@ -1012,15 +1016,14 @@ export function useContextFilter(
     )?.status;
     if (!status || !pending.includes(status)) {
       setChoice(null);
-      setGone(
-        status === 'ready' || (!status && complete)
-          ? 'unshared'
-          : 'unavailable',
-      );
+      setGone({
+        ...choice,
+        unlisted: status === 'ready' || (!status && complete),
+      });
     }
   }
   useEffect(() => {
-    if (gone === 'unshared') filterMemory?.remember(null);
+    if (gone?.unlisted) filterMemory?.forget(gone);
   }, [filterMemory, gone]);
   const choose = useCallback(
     (target: ContextTarget | null) => {

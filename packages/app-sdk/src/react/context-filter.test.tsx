@@ -19,10 +19,13 @@ import {
   catalogue,
   deferred,
   fixture,
+  jwt,
   memoryStorage,
   personal,
   pod,
+  renewal,
   settleLease,
+  signInAgain,
   twoPods,
   work,
 } from '../runtime/fixture.test.js';
@@ -279,6 +282,14 @@ it('returns to all without a session store, and starts with the remembered Conte
   await act(() => next.loadContexts(next.getSnapshot()[0]!.id).then(() => {}));
   await waitFor(() => expect(shown()).toBe('all'));
   expect(filter.gone).toBe(true);
+  // Without signing in, what is public is all there is: said once.
+  cleanup();
+  next.dispose();
+  const last = createBrowserRuntime(f.options);
+  keep(last);
+  show(last);
+  await waitFor(() => expect(filter.sources.choices).toHaveLength(1));
+  expect(filter.gone).toBe(false);
 });
 
 it('shows all but keeps the choice when the saved sessions cannot be opened', async () => {
@@ -292,6 +303,102 @@ it('shows all but keeps the choice when the saved sessions cannot be opened', as
   await reload(locked);
   await waitFor(() => expect(shown()).toBe(shop));
 });
+
+it('comes back to a private Context after signing in again, not only a public one', async () => {
+  const { f, runtime, bob, answers, reload } = await setup({
+    signIn: 'optional',
+  });
+  choose(shop);
+  // The session ends; without a token the Pod lists only its public Context.
+  answers.bob = async () => catalogue([archive], [], bobUrl);
+  await act(() => renewal(f, runtime, bob, 'refused'));
+  await waitFor(() => expect(shown()).toBe('all'));
+  expect(filter.gone).toBe(true);
+  // Still signed out at the next start.
+  const signedOut = await reload(runtime);
+  await waitFor(() => expect(filter.gone).toBe(true));
+  cleanup();
+  answers.bob = async () => catalogue([shop, archive], [shop], bobUrl);
+  f.setToken(async () =>
+    Response.json({
+      access_token: jwt({ iss: bobUrl }),
+      token_type: 'Bearer',
+      refresh_token: 'again',
+    }),
+  );
+  show(await signInAgain(f, signedOut, bob, keep));
+  await waitFor(() => expect(shown()).toBe(shop));
+  expect(filter.gone).toBe(false);
+});
+
+it('does not remember a Context of a Pod listed in this page only', async () => {
+  const preferences = memoryStorage();
+  const f = fixture({
+    preferences,
+    tabStorage: null,
+    signIn: 'optional',
+    preset: { podUrl: pod },
+    rememberPods: false,
+  });
+  keep(f.runtime);
+  f.setCatalogue(async (url) =>
+    url.startsWith(bobUrl)
+      ? catalogue([shop], [], bobUrl)
+      : catalogue([work], []),
+  );
+  show(f.runtime);
+  await waitFor(() => expect(filter.sources.choices).toHaveLength(1));
+  choose(work);
+  await act(() => f.runtime.connect(bobUrl).then(() => {}));
+  await waitFor(() => expect(filter.sources.choices).toHaveLength(2));
+  choose(shop);
+  expect(shown()).toBe(shop);
+  expect(
+    [...preferences.map]
+      .filter(([key]) => key.includes(':filter:'))
+      .map(([, value]) => value),
+  ).toEqual(['null']);
+  cleanup();
+  f.runtime.dispose();
+  await settleLease();
+  const next = createBrowserRuntime(f.options);
+  keep(next);
+  show(next);
+  await waitFor(() => expect(filter.sources.choices).toHaveLength(1));
+  // Neither a missing Pod's notice nor the choice before it.
+  expect(shown()).toBe('all');
+  expect(filter.gone).toBe(false);
+});
+
+it.each(['no longer shared', 'removed'] as const)(
+  'keeps what another tab chose since when this one’s Context is %s',
+  async (how) => {
+    const { f, runtime, alice, bob, answers, reload } = await setup({
+      tabStorage: memoryStorage(),
+    });
+    choose(shop);
+    // Another tab chooses Alice's Context: the device's newest choice.
+    const device = f.options.preferences as ReturnType<typeof memoryStorage>;
+    const key = [...device.map.keys()].find((k) => k.includes(':filter:'))!;
+    const newer = JSON.stringify({ connectionId: alice, contextIri: work });
+    device.map.set(key, newer);
+    if (how === 'removed') await act(() => runtime.forget(bob).then(() => {}));
+    else {
+      answers.bob = async () => catalogue([archive], [], bobUrl);
+      await act(() => runtime.loadContexts(bob).then(() => {}));
+    }
+    await waitFor(() => expect(filter.gone).toBe(true));
+    expect(device.map.get(key)).toBe(newer);
+    // This tab stays on all; a new one starts with the device's choice.
+    const again = await reload(runtime);
+    await waitFor(() => expect(filter.sources.choices).not.toHaveLength(0));
+    expect(shown()).toBe('all');
+    expect(filter.gone).toBe(false);
+    Object.assign(f.options, { tabStorage: memoryStorage() });
+    await reload(again);
+    await waitFor(() => expect(shown()).toBe(work));
+  },
+);
 
 it('says once that the Pod of a remembered Context was removed in another tab', async () => {
   const { f, runtime, reload } = await setup();

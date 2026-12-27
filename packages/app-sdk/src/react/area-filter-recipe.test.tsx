@@ -27,12 +27,16 @@ import {
   type AreaRow,
 } from '../../../../examples/todo/recipes/area-filter.js';
 import { taskFields } from '../../../../examples/todo/src/domain.js';
-import type { BrowserRuntime } from '../runtime/types.js';
+import type {
+  BrowserRuntime,
+  BrowserRuntimeOptions,
+} from '../runtime/types.js';
 import {
   catalogue,
   deferred,
   personal,
   pod,
+  renewal,
   resourceIri,
   twoPods,
   work,
@@ -82,8 +86,11 @@ function Host() {
 }
 
 /** Alice and Bob signed in, Bob active, each with their own tasks. */
-async function setup() {
-  const { f, runtime, other } = await twoPods((r) => void runtimes.push(r));
+async function setup(overrides: Partial<BrowserRuntimeOptions> = {}) {
+  const { f, runtime, other } = await twoPods(
+    (r) => void runtimes.push(r),
+    overrides,
+  );
   const alice = f.id;
   const bob = other.id;
   const bobAreas = {
@@ -201,7 +208,7 @@ async function setup() {
       ]),
     ),
   );
-  return { runtime, alice, bob, writes, bobAreas, unconfirmed, rows };
+  return { f, runtime, alice, bob, writes, bobAreas, unconfirmed, rows };
 }
 
 /** The header choice's trigger. */
@@ -527,6 +534,24 @@ it('keeps the notice of a row the filter hides', async () => {
   choose('Tasks · pod.example/alice');
   expect(titles()).toEqual(['Bread', 'Milk']);
   // Outside the lists, with its recovery.
+  expect(screen.getByText(/The result is unconfirmed/)).toBeTruthy();
+});
+
+it('keeps an unconfirmed write reachable while the filtered area loads again', async () => {
+  const { f, runtime, bob, bobAreas, unconfirmed } = await setup({
+    signIn: 'optional',
+  });
+  unconfirmed.add('urn:eggs');
+  choose('Tasks · pod.example/bob');
+  const eggs = screen.getByRole('checkbox', { name: 'Eggs' });
+  await waitFor(() => expect((eggs as HTMLInputElement).disabled).toBe(false));
+  fireEvent.click(eggs);
+  await screen.findByText(/The result is unconfirmed/);
+  // Bob's session ends, and his public Contexts take their time.
+  bobAreas.answer = () => new Promise<Response>(() => {});
+  await act(() => renewal(f, runtime, bob, 'refused'));
+  await screen.findByText('Loading tasks …');
+  expect(titles()).toEqual([]);
   expect(screen.getByText(/The result is unconfirmed/)).toBeTruthy();
 });
 

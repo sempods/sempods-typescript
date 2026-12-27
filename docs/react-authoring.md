@@ -975,16 +975,21 @@ const visible = rows.filter(filter.shows);
   that failed.
 - **The choice is remembered** on this device like the selected Context
   (`preferences`; `null` disables it), each tab's own first. The first visit
-  shows all. After a reload `filter.waiting` is true until the chosen
-  Context's Pod has restored its session and listed its Contexts: `shows` lets
-  only its rows through, so show that the view loads, not an empty list.
+  shows all. A Context of a Pod
+  [listed in this page only](browser-runtime.md#apps-without-sign-in)
+  is not remembered. `filter.waiting` is true until the chosen Context's Pod
+  has restored its session and listed its Contexts, after a reload and when
+  its session ends under `signIn: 'optional'`: show that the view loads, not
+  an empty list, and pass no rows as `shown` to `UnresolvedNotices` meanwhile,
+  so the notice of an unconfirmed write stays reachable.
 - **A chosen Context that goes away** returns the view to all, never to
   another Context: its Pod stopped sharing it, was signed out or removed, or
   cannot be reached. `filter.gone` is true until the next choice, and
   `ContextSwitch` announces it below the trigger (`texts.contextGone`). The
   view does not move back by itself. One the Pod no longer shares is
   forgotten; one whose Pod was only signed out or unreachable is tried again
-  at the next start.
+  at the next start, also when only the Pod's public Contexts were read
+  meanwhile.
 - With `filter`, `podNames` belong to the hook. Two more texts apply:
   `allContexts`, by default "All contexts", and `contextGone`.
 
@@ -1306,7 +1311,8 @@ composes it from [`useContextFilter` and `ContextSwitch`](#a-choice-that-only-fi
   its badge. Before a first catalogue read the row stays without a badge. A
   bulk action captures only visible rows (see
   [several rows from one decision](#several-rows-from-one-decision)); pass
-  the visible rows to `UnresolvedNotices` so hidden rows keep their notices.
+  the visible rows to `UnresolvedNotices`, none while `filter.waiting`, so
+  hidden rows keep their notices.
 - **A read-only area** stays a usable filter: its rows show, and
   `row.canMutate` disables their actions.
 - **Links** name a task's source exactly (Pod address, Context IRI, task

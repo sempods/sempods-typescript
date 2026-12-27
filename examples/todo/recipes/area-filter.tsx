@@ -67,7 +67,9 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
   const filter = useContextFilter();
   const { sources, chosen } = filter;
   const overview = useContextUpdate(taskFields);
-  const visible = rows.filter(filter.shows);
+  // While the filter waits no row is on screen, so an unresolved write's
+  // notice shows apart from its row.
+  const visible = filter.waiting ? [] : rows.filter(filter.shows);
   const open = visible.filter((row) => !overview.for(row).data.done);
   const done = visible.filter((row) => overview.for(row).data.done);
   return (
@@ -83,7 +85,7 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
         filter={filter}
       />
       {filter.waiting ? (
-        // The remembered area's Pod still restores: neither none nor all.
+        // The area's Pod still restores or loads: neither none nor all.
         <p role="status">Loading tasks …</p>
       ) : (
         <>
