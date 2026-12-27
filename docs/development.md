@@ -253,7 +253,7 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     nothing written after a cancelled chooser or edit, a zoned `xsd:dateTime`
     kept until a day is applied;
   - keyboard use of the header menu and the calendar; focus back on the menu
-    button after Pods & sharing, opened from the menu, closes by Escape or by
+    button after Pods & access, opened from the menu, closes by Escape or by
     Close once the menu has gone, with its ring after Escape (also after a
     Tab inside) and none after Close; a decorative leading icon in the menu that
     leaves the label as the item's name and typeahead, with all labels in
@@ -268,7 +268,7 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
     keyboard at 375px (one Tab stop, arrows, Space, filled and marked when
     chosen, 44px, no overflow); the action group at
     375 and 1280px; and, on a page taller than the screen with a scrollbar
-    that takes width, the routed screen and the SDK's Pods & sharing sheet
+    that takes width, the routed screen and the SDK's Pods & access sheet
     inside the visible width (#216). An engine without such a scrollbar
     (headless Chromium hides it) reports that check as skipped, and the
     summary counts skips apart from passes;

@@ -38,24 +38,24 @@ afterEach(() => {
 });
 const text = {
   en: {
-    region: 'Pods & sharing',
+    region: 'Pods & access',
     cancelled:
       'No access was granted: the sign-in was cancelled or declined at the Pod. Sign in again to choose what to share.',
     unchanged:
       'The change was not confirmed: the consent was cancelled or declined at the Pod. This app goes on with its current session.',
     signIn: 'Sign in',
-    change: 'Change sharing …',
+    change: 'Change access …',
     loginRequired:
       'The pod asked you to sign in at its provider first. Sign in there, then try again.',
   },
   de: {
-    region: 'Pods & Freigaben',
+    region: 'Pods & Zugriff',
     cancelled:
       'Es wurde kein Zugriff erteilt: Die Anmeldung wurde beim Pod abgebrochen oder abgelehnt. Melde dich erneut an, um eine Freigabe zu wählen.',
     unchanged:
       'Die Änderung wurde nicht bestätigt: Die Zustimmung wurde beim Pod abgebrochen oder abgelehnt. Diese App arbeitet mit ihrer bisherigen Sitzung weiter.',
     signIn: 'Anmelden',
-    change: 'Freigaben ändern …',
+    change: 'Zugriff ändern …',
     loginRequired:
       'Der Pod verlangt, dass du dich zuerst bei seinem Anbieter anmeldest. Melde dich dort an und versuche es dann erneut.',
   },

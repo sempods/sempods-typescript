@@ -196,7 +196,7 @@ interface RunnablePodAction extends PodAction {
 }
 
 /**
- * The actions each Pod offers, as in `AppAccess`'s **Pods & sharing**: an
+ * The actions each Pod offers, as in `AppAccess`'s **Pods & access**: an
  * app that lists Pods in its own panel renders them from here, so its labels,
  * guards and session states cannot drift from the SDK's (#499). Use one call
  * for the whole panel: its actions share one guard. `share` always asks the

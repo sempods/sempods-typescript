@@ -47,8 +47,9 @@ for the HTML/manifest setup and the limits of native system bars.
 Open `http://127.0.0.1:5173/`; `pnpm dev:todo` builds the stylesheet with
 Tailwind CSS 4. The app uses only the SDK's standard UI and the kit:
 `AppAccess` for the startup screen, sign-in, the list catalogue's loading and
-failure states, prompts and **Pods & sharing**, `ContextSwitch` as the
-header's list switch, which also picks the first list, `HeaderMenu`
+failure states, prompts and **Pods & access**, `ContextSwitch` as the
+header's list switch, which also picks the first list and opens
+**Pods & access** at the end of its menu, `HeaderMenu`
 for the header menu, `Input` and `ActionButton` for the new task, and
 `ResourceEditor` and `UpdateNotice` for editing and outcomes. The sign-in
 screen's settings (`AppAccess` `settings`) and the header menu pick the

@@ -775,10 +775,10 @@ const lists = useContexts();
 - While mounted, `AppAccess` shows no chooser (only its loading status until
   the hook selects), unless a kept selection loses access. Management still
   lists every readable Context with its access. Sign-in, recovery, **Change
-  sharing …** and **Remove from this device** stay in `AppAccess`.
+  access …** and **Remove from this device** stay in `AppAccess`.
 
 The [TODO example](../examples/todo/src/app.tsx) puts `ContextSwitch` (below)
-in its header and keeps sharing in **Pods & sharing**.
+in its header and opens **Pods & access** from it.
 
 #### One chooser across Pods
 
@@ -788,24 +788,49 @@ connected, its Pod, a **Read only** mark on Contexts the app cannot change,
 per-Pod recovery and guarded selection feedback.
 
 The chooser selects a Context; it does not manage access. Changing what is
-shared, connecting another Pod and signing out stay in `AppAccess`, which an
-app opens from its menu (the TODO example's **Pods & sharing**). The one
-sharing action in the chooser is contextual: a Pod that loaded and shares no
-readable Context offers **Share contexts …** for exactly that Pod. A Pod that
-is still loading, failed or signed out is not empty and offers its retry or
-sign-in instead. An app may still offer its own entry, such as **Share another
-list …** in its menu, with `useContexts().share()` beside the chooser
-([changing sharing](#changing-what-the-app-may-access)).
+shared, connecting another Pod and signing out stay in `AppAccess`. With
+`onManage` the chooser's menu ends with the way there: **Pods & access**
+(`controls.dataAccess`), also without a Pod or while one is unavailable. The
+entry only calls the app; it asks for no consent, signs in nowhere and selects
+nothing. Pass the chooser's button (`ref`) to `AppAccess` as `focusTarget`,
+since the entry has left with the menu by the time management closes. Leave
+the same entry out of the app's `HeaderMenu` while the chooser is shown; an
+app without a chooser keeps it there.
+
+The one sharing action in the chooser is contextual: a Pod that loaded and
+shares no readable Context offers **Share contexts …** for exactly that Pod. A
+Pod that is still loading, failed or signed out is not empty and offers its
+retry or sign-in instead. An app may still offer its own entry, such as
+**Share another list …** in its menu, with `useContexts().share()` beside the
+chooser ([changing sharing](#changing-what-the-app-may-access)).
 
 ```tsx
+import { useRef, useState } from 'react';
+import { AppAccess } from '@sempods/app-sdk/react';
 import { ContextSwitch } from '@sempods/app-ui';
 
-// Mount in the header, outside TargetScreen. Keep AppAccess for sign-in and management.
-<ContextSwitch
-  title="Groceries"
-  label="List"
-  texts={{ shareContexts: 'Share lists …' }}
-/>;
+// Mount in the header, outside TargetScreen. AppAccess owns sign-in and management.
+export function ListHeader() {
+  const [managing, setManaging] = useState(false);
+  const lists = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <ContextSwitch
+        ref={lists}
+        title="Groceries"
+        label="List"
+        texts={{ shareContexts: 'Share lists …' }}
+        onManage={() => setManaging(true)}
+      />
+      <AppAccess
+        appName="Groceries"
+        open={managing}
+        onClose={() => setManaging(false)}
+        focusTarget={lists}
+      />
+    </>
+  );
+}
 ```
 
 `label` names a Context in the trigger's and menu's accessible names. The
@@ -990,7 +1015,8 @@ const visible = rows.filter(filter.shows);
   forgotten; one whose Pod was only signed out or unreachable is tried again
   at the next start, also when only the Pod's public Contexts were read
   meanwhile.
-- With `filter`, `podNames` belong to the hook. Two more texts apply:
+- With `filter`, `podNames` belong to the hook; `onManage` and `ref` work as
+  [without it](#one-chooser-across-pods). Two more texts apply:
   `allContexts`, by default "All contexts", and `contextGone`.
 
 ### Changing what the app may access
@@ -1002,13 +1028,13 @@ or fewer. Signing in and changing sharing are separate requests:
   app already has, so it may return at once without asking. Startup never
   authorizes at all: it restores a saved session, renewing it with its refresh
   token when due, and offers recovery when that fails.
-- **Change sharing** (`authorize(id, { intent: 'change-sharing' })`) asks the
+- **Change access** (`authorize(id, { intent: 'change-sharing' })`) asks the
   Pod to show its consent page even when it could reuse the grant
   (`prompt=consent`). Only that one request carries it; later sign-ins and
   startups do not.
 
-The standard controls already change sharing: **Change sharing** in
-[`AppAccess` management](#pods--sharing-management), in the gate when
+The standard controls already change sharing: **Change access** in
+[`AppAccess` management](#pods--access-management), in the gate when
 required feature scopes are missing and in
 [`PodChooser`](#adding-another-pod-while-signed-in) for a Pod already signed
 in, **Share contexts …** in
@@ -1434,7 +1460,7 @@ function Notes() {
 - `open` needs no `TargetScreen` or selection; it resolves `true` once the
   target is open. `AppAccess` stays hidden while the catalogue loads but shows
   a failure with **Check access**; for `unreadable`, management offers
-  **Change sharing**.
+  **Change access**.
 - A Context listed as readable when the row was opened (by a read
   catalogue, or one being read again) must still be listed by a freshly read
   catalogue when the person confirms. Not listed there
@@ -1693,7 +1719,7 @@ const counts = usePodLoads(
 | `podNames`               | `Record<string, string>`          | Exact canonical Pod URL → display name; the address stays visible, duplicates are disambiguated                                           |
 | `podAddress`             | `'visible'` \| `'hidden'`         | `'hidden'` omits the address at sign-in while exactly one Pod is permitted; see [sign-in](#sign-in-and-pod-addresses)                     |
 | `podAddressPrefix`       | `string`                          | Initial editable address, default `https://sempods.org/`; empty disables it. Never changes permitted Pods or a configured target.         |
-| `open`                   | `boolean`                         | Host-owned **Pods & sharing** management; never starts a login, demands discovery in on-demand mode                                       |
+| `open`                   | `boolean`                         | Host-owned **Pods & access** management; never starts a login, demands discovery in on-demand mode                                        |
 | `onClose`                | `() => void`                      | Management as a modal dialog; Escape, **Close** and a click beside it call this to reset `open`. Without it, management is in place       |
 | `podView`                | `'selected'` \| `'combined'`      | How the app's view uses its Pods: `selected` (default) marks the active Pod **Selected**; `combined` shows several at once, no switch     |
 | `podViewDescription`     | `ReactNode`                       | With `podView="combined"`: one short line above management's Pod list on which Pods this view shows                                       |
@@ -1747,10 +1773,11 @@ const counts = usePodLoads(
 
 Catalogue failures stay visible even when earlier access facts are kept.
 
-### Pods & sharing management
+### Pods & access management
 
-The app puts a **Pods & sharing** button (`controls.dataAccess`) in its own
-menu or header:
+The app opens management from the end of its
+[`ContextSwitch`](#one-chooser-across-pods) (`onManage`), or puts its own
+**Pods & access** button (`controls.dataAccess`) in a menu or header:
 
 ```tsx
 function AppContent() {
@@ -1792,7 +1819,7 @@ function AppContent() {
   inspects it: it never switches Pods or changes the Context or a draft.
 - A row's marker says **Selected** for the Pod the app works in, or
   **Signed out**, **Unavailable** (unreachable) or **Session ended**. Its
-  actions are **Change sharing …** (`controls.updateAccess`; the "…" says
+  actions are **Change access …** (`controls.updateAccess`; the "…" says
   the Pod's page follows), **Use this Pod** for another connected Pod (a
   guarded switch, asking before drafts are left), and **Remove from this
   device**, which signs out and removes the address in one step; a
@@ -1802,7 +1829,7 @@ function AppContent() {
   this device**: a removed Pod signs in again on the next visit without a
   click, a signed-out one waits for **Sign in**. With `rememberPods: false`
   both remove the address. Removal stays on this device; revoking
-  access is the Pod's consent behind **Change sharing …**. An app can name
+  access is the Pod's consent behind **Change access …**. An app can name
   its Contexts in that label, for example
   `messages={{ controls: { updateAccess: 'Share lists …' } }}` on the
   provider. Signing out of or removing a Pod that is not the selected one
@@ -1811,7 +1838,7 @@ function AppContent() {
   such as an app's own `useDraftGuard` with the `connection` or `explicit`
   scope (`useApp().disconnect`). Its **Try again** holds only that Pod's
   row. After a sign-out that could not be saved, **Try again** repeats it,
-  also from its notice. A Pod action that fails, such as **Change sharing**
+  also from its notice. A Pod action that fails, such as **Change access**
   while that Pod cannot be reached, shows its error in that Pod's row.
 - Open, a row shows the Pod's address beside a display name, then all its
   readable Contexts with **Read only** or **Can edit**, or that they are
@@ -1831,7 +1858,7 @@ function AppContent() {
   focus to it. Without a connected Pod, management is that chooser.
 - These are the catalogue's rights for this session, not whether a Context is
   shared or public; changing them is the Pod's consent behind **Change
-  sharing** ([changing sharing](#changing-what-the-app-may-access)). Opening
+  access** ([changing sharing](#changing-what-the-app-may-access)). Opening
   the dialog sends one catalogue request for the selected Pod and no extra
   label reads.
 
@@ -2077,7 +2104,7 @@ function Access({ open, onClose }: { open: boolean; onClose: () => void }) {
   hovered, and hiding dismisses them, so they do not return. It passes its
   `focusTarget` prop on to each prompt (`AppAccess` passes its own).
 - Own buttons call the guarded actions directly: `sign-in` is
-  `authorize(connectionId)` (for `missing-scopes`, labelled **Change sharing**,
+  `authorize(connectionId)` (for `missing-scopes`, labelled **Change access**,
   `authorize(connectionId, { intent: 'change-sharing' })`), or without a
   connection `connect()` for a preset or
   sole allowed Pod and otherwise `connect(url)` from an address field; `retry`
@@ -2252,7 +2279,7 @@ affected row, where it stays until resolved.
   this is a typing convenience, not an `allowedPods` restriction or a connection.
 - A preset pre-fills the field. With `allowedPods`, the chooser is read-only
   and contains only permitted Pods. `mode="single"` keeps its existing limit.
-  A working session offers **Open**, missing scopes **Change sharing**, and an
+  A working session offers **Open**, missing scopes **Change access**, and an
   unreachable retained session **Try again**.
 - **Manage saved Pods**, inside the dropdown, separates removal from sign-in.
   **Remove from this device** deletes the address and local session record,
@@ -2271,7 +2298,7 @@ affected row, where it stays until resolved.
   the field and connection state in place.
 - No sign-in or consent without the person's action: login and consent use
   the Pod's UI. Startup still restores and renews a saved session without
-  interaction. A sign-in may reuse this app's grant; **Change sharing** always
+  interaction. A sign-in may reuse this app's grant; **Change access** always
   shows the consent page ([changing sharing](#changing-what-the-app-may-access)).
 - `podAddress="hidden"` works only while exactly one Pod is permitted, also
   when signing in again. A `podNames` name remains; without one no Pod line
@@ -2317,7 +2344,7 @@ function Sources() {
 - It starts on a new address, not on the active Pod. The address is cleaned
   up as at sign-in and matched to a saved connection by the runtime's
   [connection reuse](browser-runtime.md#one-known-pod): a remembered Pod is
-  signed in to, a signed-in one offers **Change sharing**, a new one
+  signed in to, a signed-in one offers **Change access**, a new one
   connects. It never adds a Pod twice, and the app compares no addresses.
 - While that Pod restores, the action is disabled and says **Loading…**.
   After a sign-out or removal that could not be saved, **Try again** repeats it
@@ -2353,7 +2380,7 @@ const runtime = createBrowserRuntime({
 ```
 
 - The first visit offers **Sign in** without an address field; after consent
-  the person chooses a Context. A header **Pods & sharing** button keeps sign
+  the person chooses a Context. A header **Pods & access** button keeps sign
   out, sharing and Context choice reachable once `AppAccess` hides.
 - The preset is a default, not an allowlist: with `mode="multiple"` other Pods
   stay possible unless `allowedPods` restricts them, which the runtime also
@@ -2624,7 +2651,7 @@ presentation. Standalone `AccessGate` accepts the same replacement. It receives
 `ConnectionsProps` (`mode`, `podNames`, `podAddress`, `podAddressPrefix` and
 `surface`, which is
 `sign-in`, `context` or `management`) and uses `useConnections`, `useAppState` and guarded `useApp()`
-actions, never raw runtime selection. The **Pods & sharing** button opens it;
+actions, never raw runtime selection. The **Pods & access** button opens it;
 access loss and toggling keep mounted content and drafts.
 
 ### Messages and language
@@ -2818,7 +2845,7 @@ Read state with `useAppState`, `useConnections` and `useView`.
   removal, a sign-out) is cancelled: the action resolves `false`, nothing runs.
   A prompt to open a row bound to its own connection follows that connection
   instead: it is cancelled once that connection goes or stops reading.
-- While any Pod's sign-in or **Change sharing** redirect is pending, not only
+- While any Pod's sign-in or **Change access** redirect is pending, not only
   the selected Pod's, the page is leaving: every guarded change resolves
   `false` at once, a prompt still open is cancelled, and the content is
   inert. Selecting the Pod or Context that is already selected resolves

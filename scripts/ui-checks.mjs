@@ -1085,14 +1085,14 @@ async function interaction({ browser, origin, engine }) {
         listChecked,
       };
     },
-    // Pods & sharing from the menu (#230): once the menu's popup has gone,
+    // Pods & access from the menu (#230): once the menu's popup has gone,
     // closing management with Escape or with a press on Close returns the
     // focus to the menu button, which the frame passes as `focusTarget`.
     // The button keeps the keyboard's ring after Escape, also after a Tab
     // inside management, and has none after a pointer's Close (#232).
     async 'menu-access-focus'() {
       const menu = page.getByRole('button', { name: 'Menu', exact: true });
-      const sheet = page.getByRole('dialog', { name: /Pods & sharing/ });
+      const sheet = page.getByRole('dialog', { name: /Pods & access/ });
       const ring = async () => {
         await settle(page);
         return menu.evaluate((el) => ({
@@ -1110,11 +1110,11 @@ async function interaction({ browser, origin, engine }) {
           await menu.focus();
           await page.keyboard.press('Enter');
           await page.getByRole('menuitem', { name: 'View' }).waitFor();
-          await focusItem(page, 'Pods & sharing');
+          await focusItem(page, 'Pods & access');
           await page.keyboard.press('Enter');
         } else {
           await menu.click();
-          await page.getByRole('menuitem', { name: 'Pods & sharing' }).click();
+          await page.getByRole('menuitem', { name: 'Pods & access' }).click();
         }
         await sheet.waitFor();
         // The popup unmounts after its exit; only then close management.
@@ -1161,7 +1161,7 @@ async function interaction({ browser, origin, engine }) {
         closeRing,
       };
     },
-    // Pods & sharing groups by Pod (#386): the Pod's row and its actions
+    // Pods & access groups by Pod (#386): the Pod's row and its actions
     // button are 44px targets, the actions open inside the viewport with the
     // focus on the first, and Escape returns to the button without closing
     // management. Connect another Pod, where offered, is a step of its own
@@ -1172,7 +1172,7 @@ async function interaction({ browser, origin, engine }) {
         // Management's dialog, also while its step names it otherwise.
         const sheet = page.locator('dialog[data-sempods-ui="management"]');
         await page.getByRole('button', { name: 'Menu', exact: true }).click();
-        await page.getByRole('menuitem', { name: 'Pods & sharing' }).click();
+        await page.getByRole('menuitem', { name: 'Pods & access' }).click();
         await sheet.waitFor();
         await gone(page.getByRole('menu'));
         const more = podActionsButton(sheet);
@@ -1269,7 +1269,7 @@ async function interaction({ browser, origin, engine }) {
             box.x + box.width <= viewport.width &&
             group.role === 'group' &&
             actionsName.test(group.name ?? '') &&
-            names.includes('Change sharing …') &&
+            names.includes('Change access …') &&
             names.includes('Remove from this device') &&
             firstFocused &&
             actionsGone &&
@@ -1399,7 +1399,7 @@ async function interaction({ browser, origin, engine }) {
         afterEscape,
       };
     },
-    // A decorative leading icon (#231): Pods & sharing keeps its label as
+    // A decorative leading icon (#231): Pods & access keeps its label as
     // its whole name and leads typeahead; every row's label starts in one
     // column next to the 16px icon, and rows stay 44px high. Right to left
     // too: React Aria lays the menu out by the browser's locale (Arabic here).
@@ -1409,7 +1409,7 @@ async function interaction({ browser, origin, engine }) {
         await menu.focus();
         await p.keyboard.press('Enter');
         await p
-          .getByRole('menuitem', { name: 'Pods & sharing', exact: true })
+          .getByRole('menuitem', { name: 'Pods & access', exact: true })
           .waitFor();
         await settle(p);
         const rows = await p.getByRole('menu').evaluate((list) =>
@@ -1440,7 +1440,7 @@ async function interaction({ browser, origin, engine }) {
       };
       const ltr = await measure(page);
       await page.keyboard.press('p');
-      const typeahead = await focusUntil(page, /Pods & sharing/, focused);
+      const typeahead = await focusUntil(page, /Pods & access/, focused);
       await page.keyboard.press('Escape');
       await hidden(page.getByRole('menu'));
       const arabic = await newPage(browser, { locale: 'ar-EG' });
@@ -1451,7 +1451,7 @@ async function interaction({ browser, origin, engine }) {
       } finally {
         await arabic.context.close();
       }
-      const podsRow = ltr.rows.find((row) => row.label === 'Pods & sharing');
+      const podsRow = ltr.rows.find((row) => row.label === 'Pods & access');
       return {
         pass:
           ltr.column &&
@@ -1459,7 +1459,7 @@ async function interaction({ browser, origin, engine }) {
           rtl.column &&
           rtl.rows.every((row) => row.dir === 'rtl' && row.height >= 44) &&
           podsRow?.icon === 16 &&
-          /Pods & sharing/.test(typeahead),
+          /Pods & access/.test(typeahead),
         ltr,
         rtl,
         typeahead,
@@ -1475,7 +1475,7 @@ async function interaction({ browser, origin, engine }) {
     async 'menu-focus-modality'() {
       const menu = page.getByRole('button', { name: 'Menu', exact: true });
       const view = page.getByRole('menuitem', { name: 'View' });
-      const sharing = page.getByRole('menuitem', { name: 'Pods & sharing' });
+      const sharing = page.getByRole('menuitem', { name: 'Pods & access' });
       const paint = (locator) =>
         locator.evaluate((el) => {
           const s = getComputedStyle(el);
@@ -1869,7 +1869,7 @@ async function interaction({ browser, origin, engine }) {
     },
     // sempods-apps-template#115: at 375px on a page taller than the screen,
     // with a scrollbar that takes width, the routed screen and the SDK's
-    // Pods & sharing sheet stay inside the visible width, their Close
+    // Pods & access sheet stay inside the visible width, their Close
     // buttons included. Engines that draw overlay scrollbars skip it.
     async 'dialogs-with-page-scrollbar'() {
       const { context: tall, page: p } = await newPage(browser, {
@@ -1917,8 +1917,8 @@ async function interaction({ browser, origin, engine }) {
             };
           });
         await p.getByRole('button', { name: 'Menu', exact: true }).click();
-        await p.getByRole('menuitem', { name: 'Pods & sharing' }).click();
-        const sheetDialog = p.getByRole('dialog', { name: /Pods & sharing/ });
+        await p.getByRole('menuitem', { name: 'Pods & access' }).click();
+        const sheetDialog = p.getByRole('dialog', { name: /Pods & access/ });
         await sheetDialog.waitFor();
         await settle(p);
         const sheet = await inside(sheetDialog);
@@ -5332,9 +5332,9 @@ async function workspace({ browser, origin, engine }) {
       await toggle.click();
       await panel.waitFor();
       const menu = page.getByRole('button', { name: 'Menu', exact: true });
-      const sheet = page.getByRole('dialog', { name: /Pods & sharing/ });
+      const sheet = page.getByRole('dialog', { name: /Pods & access/ });
       await menu.click();
-      await page.getByRole('menuitem', { name: 'Pods & sharing' }).click();
+      await page.getByRole('menuitem', { name: 'Pods & access' }).click();
       await sheet.waitFor();
       await gone(page.getByRole('menu'));
       await settle(page);
@@ -7275,7 +7275,7 @@ async function addPod({ browser, origin, engine }) {
         const label = await primary.textContent();
         const count = await pods.getByRole('listitem').count();
         return {
-          pass: label === 'Change sharing …' && count === 1,
+          pass: label === 'Change access …' && count === 1,
           label,
           count,
         };
@@ -9607,11 +9607,13 @@ async function contexts({ browser, origin }) {
 /**
  * The chooser as a view's filter (#522): All first and apart from the Pods, a
  * choice that moves no target and asks about no draft, remembered over a
- * reload, and a line once the chosen Context is gone.
+ * reload, and a line once the chosen Context is gone. Its last entry opens
+ * management (#523).
  */
 async function contextFilter({ browser, origin }) {
   const { context, page, errors } = await newPage(browser, {
     viewport: { width: 375, height: 812 },
+    hasTouch: true,
   });
   let removed = false;
   await page.route('**/_system/contexts', async (route) => {
@@ -9692,7 +9694,19 @@ async function contextFilter({ browser, origin }) {
             };
             const [first, second] = el.querySelectorAll('[role=group]');
             const row = first.querySelector('[role=menuitemradio]');
+            // Management ends the menu, apart from the Pods (#523).
+            const manage = el.lastElementChild;
             return {
+              manage: {
+                name: manage.textContent,
+                height: manage.getBoundingClientRect().height,
+                apart: manage.previousElementSibling.getAttribute('role'),
+                indent:
+                  start(manage) -
+                  start(
+                    second.querySelector('[data-slot=dropdown-menu-label]'),
+                  ),
+              },
               rows: el.querySelectorAll('[role=menuitemradio]').length,
               alone: first.querySelectorAll('[role=menuitemradio]').length,
               label: row.querySelector('[slot=label]').textContent,
@@ -9721,6 +9735,10 @@ async function contextFilter({ browser, origin }) {
               menu.height >= 44 &&
               Math.abs(menu.indent) < 1 &&
               menu.gap >= 7 &&
+              menu.manage.name === 'Pods & Zugriff' &&
+              menu.manage.height >= 44 &&
+              menu.manage.apart === 'separator' &&
+              Math.abs(menu.manage.indent) < 1 &&
               inside &&
               (await focused()),
             text,
@@ -9763,6 +9781,52 @@ async function contextFilter({ browser, origin }) {
       before,
       after,
     });
+    // The last entry only opens management; closing it returns the focus to
+    // the trigger, since the entry left with the menu (#523).
+    const sheet = page.getByRole('dialog', {
+      name: 'Pods & Zugriff',
+      exact: true,
+    });
+    const manage = page.getByRole('menuitem', {
+      name: 'Pods & Zugriff',
+      exact: true,
+    });
+    for (const how of ['keyboard', 'touch']) {
+      step = `filter-manage-${how}`;
+      const opened = page.url();
+      if (how === 'keyboard') {
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        await manage.waitFor();
+        await settle(page);
+        await page.keyboard.press('End');
+        await page.keyboard.press('Enter');
+      } else {
+        await trigger.tap();
+        await manage.waitFor();
+        await settle(page);
+        await manage.tap();
+      }
+      await sheet.waitFor();
+      const menuGone = await gone(page.getByRole('menu'));
+      const kept = await facts();
+      if (how === 'keyboard') await page.keyboard.press('Escape');
+      else await sheet.getByRole('button', { name: 'Schließen' }).tap();
+      const closed = await hidden(sheet);
+      results.push({
+        id: `filter-manage-${how}`,
+        pass:
+          menuGone &&
+          closed &&
+          JSON.stringify(kept) === JSON.stringify(after) &&
+          page.url() === opened &&
+          (await focused()) &&
+          (await chosen.isVisible()),
+        menuGone,
+        closed,
+        kept,
+      });
+    }
     step = 'filter-remembered';
     await page.goto(origin + address);
     await chosen.waitFor();

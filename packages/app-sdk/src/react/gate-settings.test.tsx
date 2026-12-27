@@ -341,7 +341,7 @@ it('shows settings only in the gate', async () => {
       <ContextAccess appName="Focus" />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   expect(gate()).toBeNull();
   expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
   expect(screen.queryByText('Choices')).toBeNull();

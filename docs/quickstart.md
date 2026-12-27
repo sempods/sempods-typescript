@@ -298,7 +298,7 @@ expected, and the editor shows the comparison.
 
 After a reload the session stays signed in and the app returns to the context
 you chose last, as long as the Pod still lets you read it; otherwise you choose
-again. To grant the app another context later, use **Change sharing**: the Pod
+again. To grant the app another context later, use **Change access**: the Pod
 shows its consent page, and you choose the new context after returning
 ([changing sharing](react-authoring.md#changing-what-the-app-may-access)). A second ordinary tab of the same
 app shares the session: both stay signed in, each with its own context and

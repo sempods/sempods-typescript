@@ -41,7 +41,7 @@ import {
 import { englishMessages, germanMessages } from '../locale.js';
 import { contextLabeler } from './access-pods.js';
 
-// Pods & sharing management grouped by Pod (#386): one row per Pod, its
+// Pods & access management grouped by Pod (#386): one row per Pod, its
 // actions behind its own button, and connecting another Pod as a step.
 const cleanups: (() => void)[] = [];
 beforeEach(async () => {
@@ -95,7 +95,7 @@ it('marks the selected Pod, loads another Pod’s access when its row opens and 
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
   // Bob is selected: his row is marked and open, Alice's names only her Pod.
   await waitFor(() =>
     expect(within(row('pod.example/bob')).getByText('Selected')).toBeTruthy(),
@@ -122,12 +122,12 @@ it('marks the selected Pod, loads another Pod’s access when its row opens and 
   // Inspecting is not switching.
   expect(within(row('pod.example/bob')).getByText('Selected')).toBeTruthy();
   expect(await podActionNames('pod.example/alice')).toEqual([
-    'Change sharing …',
+    'Change access …',
     'Use this Pod',
     'Remove from this device',
   ]);
   expect(await podActionNames('pod.example/bob')).toEqual([
-    'Change sharing …',
+    'Change access …',
     'Remove from this device',
   ]);
   // Switching asks before leaving the draft.
@@ -170,7 +170,7 @@ it('lists the same Contexts for a Pod whether or not it is the selected one (#52
       </TargetScreen>
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   const listed = (name: string) =>
     within(row(name))
       .queryAllByRole('listitem')
@@ -204,7 +204,7 @@ it('shows a combined view without a selected Pod or a switch, with the app’s l
       />
     </SempodsProvider>,
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
   expect(
     within(dialog).getByText('Tasks from all signed-in Pods'),
   ).toBeTruthy();
@@ -213,7 +213,7 @@ it('shows a combined view without a selected Pod or a switch, with the app’s l
     // Several Pods: each row closed until opened.
     expect(podToggle(row(name)).getAttribute('aria-expanded')).toBe('false');
     expect(await podActionNames(name)).toEqual([
-      'Change sharing …',
+      'Change access …',
       'Remove from this device',
     ]);
   }
@@ -298,7 +298,7 @@ it.each(['en', 'de'] as const)(
         <AppAccess appName="Tasks" open onClose={onClose} />
       </SempodsProvider>,
     );
-    const title = de ? 'Pods & Freigaben' : 'Pods & sharing';
+    const title = de ? 'Pods & Zugriff' : 'Pods & access';
     const step = de ? 'Weiteren Pod verbinden' : 'Connect another Pod';
     const dialog = await screen.findByRole('dialog', { name: title });
     expect(
@@ -348,7 +348,7 @@ it.each(['required', 'on-demand'] as const)(
         <AppAccess appName="Tasks" open onClose={() => {}} />
       </SempodsProvider>,
     );
-    await screen.findByRole('dialog', { name: 'Pods & sharing' });
+    await screen.findByRole('dialog', { name: 'Pods & access' });
     const alice = await screen.findByRole('group', {
       name: 'pod.example/alice',
     });
@@ -400,7 +400,7 @@ it('focuses the Pod just opened once no other permitted Pod is left to connect',
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
   fireEvent.click(
     within(dialog).getByRole('button', { name: 'Connect another Pod' }),
   );
@@ -449,7 +449,7 @@ it('removes another Pod keeping the selected Pod’s drafts, also in an explicit
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   const title = screen.getByLabelText('Title') as HTMLInputElement;
   await waitFor(() => expect(title.disabled).toBe(false));
   fireEvent.change(title, { target: { value: 'Club evening' } });
@@ -475,7 +475,7 @@ it('moves a focus lost with a removed Pod’s row to the list', async () => {
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   // Removing a signed-in Pod signs out and forgets it in one step (#499).
   const remove = await podAction(
     'Remove from this device',
@@ -504,7 +504,7 @@ it('tells Pods with the same name apart and names each one’s actions', async (
       />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   expect(row(`Home · ${pod}`)).toBeTruthy();
   expect(row(`Home · ${bob}`)).toBeTruthy();
   expect(await podActions(`Home · ${pod}`)).toBeTruthy();
@@ -532,7 +532,7 @@ it('marks an unreachable Pod and offers its retry while the other Pod stays usab
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   const unreachable = row('pod.example/bob');
   expect(within(unreachable).getByText('Unavailable')).toBeTruthy();
   expect(await podActionNames('pod.example/bob')).toEqual([
@@ -564,7 +564,7 @@ it('marks an unreachable Pod and offers its retry while the other Pod stays usab
     ).hasAttribute('disabled'),
   ).toBe(true);
   expect(
-    (await podAction('Change sharing …', 'pod.example/alice')).hasAttribute(
+    (await podAction('Change access …', 'pod.example/alice')).hasAttribute(
       'disabled',
     ),
   ).toBe(false);
@@ -595,9 +595,9 @@ it('starts no second redirect from the app once management closed', async () => 
       <Page />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   const navigations = f.navigate.mock.calls.length;
-  const sharing = await podAction('Change sharing …', 'pod.example/alice');
+  const sharing = await podAction('Change access …', 'pod.example/alice');
   await act(async () => sharing.click());
   await waitFor(() =>
     expect(f.navigate).toHaveBeenCalledTimes(navigations + 1),
@@ -633,10 +633,10 @@ it('stays on the page when another Pod’s redirect did not leave', async () => 
       <Page />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   cleanups.push(() => vi.useRealTimers());
-  const sharing = await podAction('Change sharing …', 'pod.example/alice');
+  const sharing = await podAction('Change access …', 'pod.example/alice');
   await act(async () => sharing.click());
   await waitFor(() => expect(f.navigate).toHaveBeenCalled());
   await waitFor(() =>
@@ -679,7 +679,7 @@ it('stays on the page when another Pod’s redirect did not leave', async () => 
     screen.getByRole('button', { name: 'Host' }).closest('[inert]'),
   ).toBeNull();
   expect(await podActionNames('pod.example/alice')).toContain(
-    'Change sharing …',
+    'Change access …',
   );
 });
 
@@ -690,14 +690,14 @@ it('asks about each Pod redirect after its own while', async () => {
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   vi.useFakeTimers({ shouldAdvanceTime: true });
   cleanups.push(() => vi.useRealTimers());
   const alice = () =>
     runtime.getSnapshot().find((entry) => entry.podUrl === pod)!;
   const navigations = f.navigate.mock.calls.length;
   const share = async () => {
-    const sharing = await podAction('Change sharing …', 'pod.example/alice');
+    const sharing = await podAction('Change access …', 'pod.example/alice');
     await act(async () => sharing.click());
     await waitFor(() => expect(alice().session.kind).toBe('leaving'));
   };
@@ -772,9 +772,9 @@ it('offers no other action once another Pod leaves for its sign-in', async () =>
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   const navigations = f.navigate.mock.calls.length;
-  const sharing = await podAction('Change sharing …', 'pod.example/alice');
+  const sharing = await podAction('Change access …', 'pod.example/alice');
   await act(async () => sharing.click());
   await waitFor(() =>
     expect(f.navigate).toHaveBeenCalledTimes(navigations + 1),
@@ -814,7 +814,7 @@ it('shows a failed retry in its Pod’s row, apart from the other Pod', async ()
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
   const retry = await podAction('Try again', 'pod.example/bob');
   await act(async () => retry.click());
   await waitFor(() =>
@@ -825,14 +825,14 @@ it('shows a failed retry in its Pod’s row, apart from the other Pod', async ()
   expect(within(dialog).getAllByRole('alert')).toHaveLength(1);
 });
 
-it('shows a failed Change sharing in its Pod’s row', async () => {
+it('shows a failed Change access in its Pod’s row', async () => {
   const { f, runtime } = await alicesAndBobs();
   render(
     <SempodsProvider runtime={runtime}>
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  const dialog = await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
   // Bob is selected; Alice's Pod cannot be reached to change her sharing.
   const original = f.fetch.getMockImplementation()!;
   f.fetch.mockImplementation((url, init) =>
@@ -841,7 +841,7 @@ it('shows a failed Change sharing in its Pod’s row', async () => {
       : original(url, init),
   );
   const navigations = f.navigate.mock.calls.length;
-  const sharing = await podAction('Change sharing …', 'pod.example/alice');
+  const sharing = await podAction('Change access …', 'pod.example/alice');
   await act(async () => sharing.click());
   await waitFor(() =>
     expect(within(row('pod.example/alice')).getByRole('alert')).toBeTruthy(),
@@ -859,7 +859,7 @@ it('leaves the focus alone when another Pod’s row goes', async () => {
       <button type="button">Outside</button>
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   // The person was last in Bob's row, then the focus was lost elsewhere.
   podToggle(row('pod.example/bob')).focus();
   (document.activeElement as HTMLElement).blur();
@@ -884,7 +884,7 @@ it('leaves a focus that moved out of the list when its row goes', async () => {
       <button type="button">Outside</button>
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   // The person was in Alice's row, moved on to the page, then lost the focus.
   podToggle(row('pod.example/alice')).focus();
   screen.getByRole('button', { name: 'Outside', hidden: true }).focus();
@@ -909,7 +909,7 @@ it('closes a Pod’s actions when its details open', async () => {
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   fireEvent.click(await podActions('pod.example/alice'));
   expect(document.querySelector('.sp-pod-menu')).not.toBeNull();
   const toggle = podToggle(row('pod.example/alice'));
@@ -942,7 +942,7 @@ it('closes a Pod’s actions once it has none left', async () => {
       <AppAccess appName="Tasks" open onClose={() => {}} />
     </SempodsProvider>,
   );
-  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  await screen.findByRole('dialog', { name: 'Pods & access' });
   fireEvent.click(await podActions('pod.example/alice'));
   expect(document.querySelector('.sp-pod-menu')).not.toBeNull();
   // Removed elsewhere while its actions are open: until that is saved, the

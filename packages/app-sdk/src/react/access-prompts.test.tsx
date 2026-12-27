@@ -390,9 +390,9 @@ it('shows each message once in a custom composition with open management', async
   ).toHaveLength(1);
   expect(gate()).toBeNull();
   // No second automatic composition: one connection view, in the dialog.
-  expect(
-    screen.getAllByRole('region', { name: 'Pods & sharing' }),
-  ).toHaveLength(1);
+  expect(screen.getAllByRole('region', { name: 'Pods & access' })).toHaveLength(
+    1,
+  );
   const occurrences = document.body.textContent!.split(
     text.replace('OK', ''),
   ).length;

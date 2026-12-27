@@ -148,7 +148,10 @@ export interface UiMessages {
   readonly connect: string;
   readonly podUrl: string;
   readonly signIn: string;
-  /** Re-authorizes an active connection, for example to share another context. */
+  /**
+   * Re-authorizes an active connection on the Pod's consent page, for example
+   * to share another context.
+   */
   readonly updateAccess: string;
   readonly presetContextUnavailable: string;
   /**
@@ -423,7 +426,7 @@ export const englishMessages: SdkMessages = {
     connect: 'Connect',
     podUrl: 'Pod URL',
     signIn: 'Sign in',
-    updateAccess: 'Change sharing …',
+    updateAccess: 'Change access …',
     presetContextUnavailable:
       'The configured context is not readable on this Pod.',
     disconnect: 'Sign out',
@@ -528,7 +531,7 @@ export const englishMessages: SdkMessages = {
     continued:
       'Your changes now build on the pod’s version. Save to store them.',
     alongside: 'Saved alongside changes to other fields.',
-    dataAccess: 'Pods & sharing',
+    dataAccess: 'Pods & access',
     yourPod: 'Pod address',
     podHint: 'A Pod is where your data lives.',
     loginHint: 'You sign in at your Pod.',
@@ -623,7 +626,7 @@ export const germanMessages: SdkMessages = {
     connect: 'Verbinden',
     podUrl: 'Pod-URL',
     signIn: 'Anmelden',
-    updateAccess: 'Freigaben ändern …',
+    updateAccess: 'Zugriff ändern …',
     presetContextUnavailable:
       'Der konfigurierte Kontext ist auf diesem Pod nicht lesbar.',
     disconnect: 'Abmelden',
@@ -658,7 +661,7 @@ export const germanMessages: SdkMessages = {
     ended: 'Sitzung beendet',
     usePod: 'Diesen Pod verwenden',
     disconnectHere: 'Auf diesem Gerät abmelden',
-    signInToSee: 'Melde dich an, um die Freigaben zu sehen.',
+    signInToSee: 'Melde dich an, um zu sehen, worauf diese App zugreifen darf.',
     back: 'Zurück',
     leavingSlow:
       'Die Anmeldung hat sich noch nicht geöffnet. Wurde sie abgebrochen, bleib auf dieser Seite, um hier weiterzuarbeiten.',
@@ -732,7 +735,7 @@ export const germanMessages: SdkMessages = {
     continued:
       'Deine Änderungen bauen jetzt auf dem Stand im Pod auf. Speichere, um sie abzulegen.',
     alongside: 'Zusammen mit Änderungen an anderen Feldern gespeichert.',
-    dataAccess: 'Pods & Freigaben',
+    dataAccess: 'Pods & Zugriff',
     yourPod: 'Pod-Adresse',
     podHint: 'Ein Pod ist der Ort, an dem deine Daten liegen.',
     loginHint: 'Die Anmeldung erfolgt bei deinem Pod.',

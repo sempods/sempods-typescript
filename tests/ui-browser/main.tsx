@@ -569,7 +569,7 @@ function Frame({
   settings: { readonly label: string; readonly content: ReactNode };
 }) {
   const [managing, setManaging] = useState(false);
-  // Closing Pods & sharing returns here: the menu item is gone by then.
+  // Closing Pods & access returns here: the menu item is gone by then.
   const menu = useRef<HTMLButtonElement>(null);
   const { connections, view: target } = useAppState();
   const { messages } = useSdkLocale();

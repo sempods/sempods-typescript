@@ -86,8 +86,8 @@ version, app origin and browser. Keep credentials and private data out of report
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Connect and consent                            | Sign-in occurs on the Pod/provider; the callback returns to the app; context choice is explicit                                                                                             |
 | Cancel sign-in                                 | Visible cancellation/failure; existing connections and drafts remain usable where eligible                                                                                                  |
-| **Change sharing** with an existing grant      | The Pod shows its consent page, also when it would reuse the grant for a sign-in; a changed choice of contexts shows after the return                                                       |
-| Cancel **Change sharing**                      | The session stays in use with the same context and data; the app says that the change was not confirmed. Other tabs of the app keep working meanwhile                                       |
+| **Change access** with an existing grant       | The Pod shows its consent page, also when it would reuse the grant for a sign-in; a changed choice of contexts shows after the return                                                       |
+| Cancel **Change access**                       | The session stays in use with the same context and data; the app says that the change was not confirmed. Other tabs of the app keep working meanwhile                                       |
 | Create, list, complete, reopen, rename, delete | Correct resource in the selected context; list updates after confirmed writes; deletion checks the version the person saw                                                                   |
 | Reload                                         | Accepted connection restores; the last readable context is selected again; no app-owned token handling                                                                                      |
 | Change target with a draft                     | Leaving requires confirmation; cancelled navigation preserves the draft                                                                                                                     |
@@ -103,7 +103,7 @@ version, app origin and browser. Keep credentials and private data out of report
 
 A local app signs in as a dynamically registered client, for which the Pod
 shows consent on every interactive sign-in. Whether a sign-in reuses the grant
-while **Change sharing** still asks therefore shows only with a deployed
+while **Change access** still asks therefore shows only with a deployed
 `did:web` app.
 
 For concurrent edits, use another browser profile, a private window or another

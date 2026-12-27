@@ -50,7 +50,7 @@ it('passes its button through ref, which stays after an item closes the menu', a
     <HeaderMenu
       ref={menu}
       label="Menu"
-      items={[{ label: 'Pods & sharing', onSelect: manage }]}
+      items={[{ label: 'Pods & access', onSelect: manage }]}
     />,
   );
   const button = screen.getByRole('button', { name: 'Menu' });
@@ -58,7 +58,7 @@ it('passes its button through ref, which stays after an item closes the menu', a
   await act(async () => {
     fireEvent.keyDown(button, { key: 'Enter' });
   });
-  const item = screen.getByRole('menuitem', { name: 'Pods & sharing' });
+  const item = screen.getByRole('menuitem', { name: 'Pods & access' });
   await act(async () => {
     fireEvent.keyDown(item, { key: 'Enter' });
     fireEvent.keyUp(item, { key: 'Enter' });
@@ -100,7 +100,7 @@ it('keeps the label as the name of an action with a silent leading icon', async 
         { label: 'List', onSelect: () => {}, icon: <Icon /> },
         { label: 'View', choices: [] },
         null,
-        { label: 'Pods & sharing', onSelect: manage, icon: <Icon /> },
+        { label: 'Pods & access', onSelect: manage, icon: <Icon /> },
         { label: 'Print', onSelect: () => {} },
       ]}
     />,
@@ -111,10 +111,10 @@ it('keeps the label as the name of an action with a silent leading icon', async 
   expect(items.map((item) => item.textContent)).toEqual([
     'peopleList',
     'View',
-    'peoplePods & sharing',
+    'peoplePods & access',
     'Print',
   ]);
-  const pods = screen.getByRole('menuitem', { name: 'Pods & sharing' });
+  const pods = screen.getByRole('menuitem', { name: 'Pods & access' });
   expect(screen.getByRole('menuitem', { name: 'List' })).toBe(items[0]);
   expect(screen.getByRole('menuitem', { name: 'View' })).toBe(items[1]);
   // Every row leads with a silent 16px box, filled or empty, so the labels

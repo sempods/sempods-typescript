@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   AppAccess,
   useApp,
@@ -23,13 +23,23 @@ export function ContextSwitchGate() {
   );
 }
 
-/** The same chooser as a view's filter (#522). */
+/** The same chooser as a view's filter (#522), with management (#523). */
 export function ContextFilterGate() {
   const filter = useContextFilter({ podNames });
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <Fixture>
+    <Fixture
+      management={{
+        open,
+        onClose: () => setOpen(false),
+        focusTarget: trigger,
+      }}
+    >
       <ContextSwitch
         {...look}
+        ref={trigger}
+        onManage={() => setOpen(true)}
         texts={{ allContexts: 'Alle Listen' }}
         filter={filter}
       />
@@ -38,7 +48,13 @@ export function ContextFilterGate() {
 }
 
 // Only fixture controls live here: the chooser itself comes from the tarball.
-function Fixture({ children }: { readonly children: ReactNode }) {
+function Fixture({
+  children,
+  management,
+}: {
+  readonly children: ReactNode;
+  readonly management?: Partial<ComponentProps<typeof AppAccess>>;
+}) {
   const actions = useApp();
   const state = useAppState();
   const [rtl, setRtl] = useState(false);
@@ -55,7 +71,7 @@ function Fixture({ children }: { readonly children: ReactNode }) {
         />
         Right-to-left layout
       </label>
-      <AppAccess appName="Groceries" />
+      <AppAccess appName="Groceries" {...management} />
       <button onClick={() => void actions.connect(location.origin + '/bob')}>
         Connect second Pod
       </button>

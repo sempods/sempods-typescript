@@ -203,7 +203,7 @@ function Evidence() {
               aria-expanded={open}
               onClick={() => setOpen(!open)}
             >
-              Pods & sharing
+              Pods & access
             </button>
           )}
           <AppAccess
@@ -231,7 +231,7 @@ function Evidence() {
               aria-expanded={open}
               onClick={() => setOpen(!open)}
             >
-              Pods & sharing
+              Pods & access
             </button>
           )}
           <AppAccess

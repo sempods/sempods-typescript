@@ -1,4 +1,4 @@
-// Helpers for Pods & sharing management (#386), shared by its test suites.
+// Helpers for Pods & access management (#386), shared by its test suites.
 // A `.helpers.test` module registers no tests: Vitest does not collect it
 // (vitest.config.ts), and importing it adds none to a suite.
 import { expect } from 'vitest';
