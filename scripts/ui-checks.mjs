@@ -6349,6 +6349,30 @@ async function search({ browser, origin }) {
   return results;
 }
 
+const longList = '夏の買い物 / Dinge für die nächste gemeinsame Reise'.repeat(
+  2,
+);
+
+/** Answers every Context description of the fixture Pods with its label. */
+function labelContexts(page, label) {
+  return page.route('**/_system/contexts/*', (route) => {
+    const iri = route.request().url();
+    return route.fulfill({
+      json: {
+        '@id': iri,
+        '@type': ['http://www.w3.org/ns/sparql-service-description#NamedGraph'],
+        'http://www.w3.org/ns/sparql-service-description#name': [
+          { '@id': iri },
+        ],
+        'https://schema.sempods.org/public': [{ '@value': false }],
+        'http://www.w3.org/2000/01/rdf-schema#label': [
+          { '@value': label(iri) },
+        ],
+      },
+    });
+  });
+}
+
 /**
  * Equal Context labels within one Pod (#290): each row names its quieter
  * qualifier, the trigger keeps the Pod beneath, at 320px in both schemes.
@@ -6365,22 +6389,7 @@ async function contextQualifiers({ browser, origin }) {
     ].filter((c) => c['@id'].endsWith('/work'));
     await route.fulfill({ json: body });
   });
-  await page.route('**/_system/contexts/*', (route) => {
-    const iri = route.request().url();
-    return route.fulfill({
-      json: {
-        '@id': iri,
-        '@type': ['http://www.w3.org/ns/sparql-service-description#NamedGraph'],
-        'http://www.w3.org/ns/sparql-service-description#name': [
-          { '@id': iri },
-        ],
-        'https://schema.sempods.org/public': [{ '@value': false }],
-        'http://www.w3.org/2000/01/rdf-schema#label': [
-          { '@value': 'Einkaufsliste' },
-        ],
-      },
-    });
-  });
+  await labelContexts(page, () => 'Einkaufsliste');
   const results = [];
   try {
     await signIn(page, origin, '/?screen=contexts&lang=de', { choose: false });
@@ -9129,6 +9138,7 @@ async function dateChoice({ browser, origin, engine }) {
 
 export const suites = {
   contexts,
+  contextFilter,
   contextQualifiers,
   sourceBadges,
   gate,
@@ -9187,23 +9197,9 @@ async function contexts({ browser, origin }) {
     }
     await route.fulfill({ json: body });
   });
-  await page.route('**/_system/contexts/*', (route) => {
-    const iri = route.request().url();
-    const label = iri.endsWith('/work')
-      ? 'Einkaufsliste'
-      : '夏の買い物 / Dinge für die nächste gemeinsame Reise'.repeat(2);
-    return route.fulfill({
-      json: {
-        '@id': iri,
-        '@type': ['http://www.w3.org/ns/sparql-service-description#NamedGraph'],
-        'http://www.w3.org/ns/sparql-service-description#name': [
-          { '@id': iri },
-        ],
-        'https://schema.sempods.org/public': [{ '@value': false }],
-        'http://www.w3.org/2000/01/rdf-schema#label': [{ '@value': label }],
-      },
-    });
-  });
+  await labelContexts(page, (iri) =>
+    iri.endsWith('/work') ? 'Einkaufsliste' : longList,
+  );
   const trigger = () => page.getByRole('button', { name: /^List:/ });
   const results = [];
   // The step that runs, so that a timeout names the wait it ended in.
@@ -9601,6 +9597,199 @@ async function contexts({ browser, origin }) {
           last: last?.getBoundingClientRect().toJSON(),
         };
       }),
+    });
+  }
+  results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });
+  await context.close();
+  return results;
+}
+
+/**
+ * The chooser as a view's filter (#522): All first and apart from the Pods, a
+ * choice that moves no target and asks about no draft, remembered over a
+ * reload, and a line once the chosen Context is gone.
+ */
+async function contextFilter({ browser, origin }) {
+  const { context, page, errors } = await newPage(browser, {
+    viewport: { width: 375, height: 812 },
+  });
+  let removed = false;
+  await page.route('**/_system/contexts', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (removed && route.request().url().includes('/bob/'))
+      for (const [key, value] of Object.entries(body))
+        if (Array.isArray(value))
+          body[key] = value.filter((c) => !c['@id']?.endsWith('/personal'));
+    await route.fulfill({ json: body });
+  });
+  await labelContexts(page, (iri) =>
+    iri.endsWith('/work') ? 'Einkaufsliste' : longList,
+  );
+  const address = '/?screen=contexts&part=filter&lang=de';
+  const trigger = page.getByRole('button', { name: /^List:/ });
+  const all = page.getByRole('button', {
+    name: 'List: Alle Listen',
+    exact: true,
+  });
+  const chosen = page.getByRole('button', {
+    name: `List: ${longList} · Familie/`,
+    exact: true,
+  });
+  const line = page.getByText(
+    'Dieser Kontext ist gerade nicht verfügbar. Alle werden angezeigt.',
+  );
+  const facts = async () => ({
+    target: await page.getByLabel('target').textContent(),
+    draft: await page.getByLabel('draft').textContent(),
+    asked: await page.getByRole('alertdialog').isVisible(),
+  });
+  const fits = () =>
+    page.evaluate(
+      () => document.documentElement.scrollWidth <= document.body.clientWidth,
+    );
+  // React Aria gives the focus back a frame after the menu closed.
+  const focused = () =>
+    page
+      .waitForFunction(
+        () =>
+          document.activeElement
+            ?.getAttribute('aria-label')
+            ?.startsWith('List:'),
+        undefined,
+        { timeout: 2000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+  const results = [];
+  let step = 'sign-in';
+  try {
+    await signIn(page, origin, address, { choose: false });
+    await all.waitFor();
+    await page.getByRole('button', { name: 'Connect second Pod' }).click();
+    await all.waitFor();
+    step = 'filter-layout';
+    const text = await trigger.textContent();
+    for (const width of [375, 960])
+      for (const scheme of ['light', 'dark'])
+        for (const dir of ['ltr', 'rtl']) {
+          await page.setViewportSize({ width, height: 812 });
+          await page.emulateMedia({ colorScheme: scheme });
+          await page
+            .getByRole('checkbox', { name: 'Right-to-left layout' })
+            .setChecked(dir === 'rtl');
+          await trigger.click();
+          await page.getByRole('menuitemradio').nth(4).waitFor();
+          await settle(page);
+          const menu = await page.getByRole('menu').evaluate((el, dir) => {
+            const edge = dir === 'ltr' ? 'left' : 'right';
+            const start = (node) => {
+              const range = document.createRange();
+              range.selectNodeContents(node);
+              return range.getBoundingClientRect()[edge];
+            };
+            const [first, second] = el.querySelectorAll('[role=group]');
+            const row = first.querySelector('[role=menuitemradio]');
+            return {
+              rows: el.querySelectorAll('[role=menuitemradio]').length,
+              alone: first.querySelectorAll('[role=menuitemradio]').length,
+              label: row.querySelector('[slot=label]').textContent,
+              checked: row.getAttribute('aria-checked'),
+              height: row.getBoundingClientRect().height,
+              // All starts where the Pod headings do, not indented as a list.
+              indent:
+                start(row.querySelector('[slot=label]')) -
+                start(second.querySelector('[data-slot=dropdown-menu-label]')),
+              gap:
+                second.getBoundingClientRect().top -
+                first.getBoundingClientRect().bottom,
+            };
+          }, dir);
+          const inside = await fits();
+          await page.keyboard.press('Escape');
+          await page.getByRole('menu').waitFor({ state: 'hidden' });
+          results.push({
+            id: `filter-layout-${width}-${scheme}-${dir}`,
+            pass:
+              text === 'KAlle Listen' &&
+              menu.rows === 5 &&
+              menu.alone === 1 &&
+              menu.label === 'Alle Listen' &&
+              menu.checked === 'true' &&
+              menu.height >= 44 &&
+              Math.abs(menu.indent) < 1 &&
+              menu.gap >= 7 &&
+              inside &&
+              (await focused()),
+            text,
+            inside,
+            ...menu,
+          });
+        }
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page
+      .getByRole('checkbox', { name: 'Right-to-left layout' })
+      .uncheck();
+    step = 'filter-selects-nothing';
+    await page.getByRole('button', { name: 'Keep a draft' }).click();
+    const before = await facts();
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('menuitemradio').first().waitFor();
+    await settle(page);
+    // Down to the other Pod's long name; the runtime decides the Pods' order.
+    const target = page
+      .getByRole('group', { name: 'Familie/', exact: true })
+      .getByRole('menuitemradio', { name: longList, exact: true });
+    const reached = () =>
+      target.evaluate((el) => el === document.activeElement);
+    for (let i = 0; i < 5 && !(await reached()); i++)
+      await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await chosen.waitFor();
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+    const after = await facts();
+    results.push({
+      id: 'filter-selects-nothing',
+      pass:
+        JSON.stringify(before) === JSON.stringify(after) &&
+        after.draft === 'dirty' &&
+        !after.asked &&
+        (await focused()) &&
+        (await fits()),
+      before,
+      after,
+    });
+    step = 'filter-remembered';
+    await page.goto(origin + address);
+    await chosen.waitFor();
+    results.push({ id: 'filter-remembered', pass: !(await line.isVisible()) });
+    step = 'filter-gone';
+    removed = true;
+    await page.getByRole('button', { name: 'Reload second Pod' }).click();
+    await line.waitFor();
+    const shownAll = await all.isVisible();
+    const inside = await fits();
+    const role = await line.getAttribute('role');
+    await trigger.click();
+    await page.getByRole('menuitemradio', { name: 'Alle Listen' }).click();
+    await line.waitFor({ state: 'hidden' });
+    results.push({
+      id: 'filter-gone',
+      pass: shownAll && inside && role === 'status',
+      shownAll,
+      inside,
+      role,
+    });
+  } catch (error) {
+    results.push({
+      id: 'filter-journey',
+      pass: false,
+      step,
+      error: String(error),
     });
   }
   results.push({ id: 'no-page-errors', pass: errors.length === 0, errors });

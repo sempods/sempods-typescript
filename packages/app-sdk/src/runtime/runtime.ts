@@ -82,6 +82,7 @@ import {
 } from './catalogue.js';
 import {
   activeMemories,
+  filterMemories,
   browserPreferences,
   createContextMemory,
 } from './context-memory.js';
@@ -3635,6 +3636,7 @@ export function createBrowserRuntime(
     },
   };
   activeMemories.set(runtime, contexts.active);
+  filterMemories.set(runtime, contexts.filter);
   connectionRemovals.set(runtime, (id) => removals.get(id) ?? 0);
   return runtime;
 }

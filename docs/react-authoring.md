@@ -180,6 +180,7 @@ The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
 | [Offer public Pod tools](#public-screens-and-webmcp)                              | `useWebMcpView` (React)                                                    | One public reader, the current selection and a host navigation policy        |
 | [Switch between Contexts](#apps-that-switch-contexts)                             | `useContexts` (React)                                                      | Mount outside `TargetScreen`                                                 |
 | [Switch across Pods](#one-chooser-across-pods)                                    | `usePodContexts` (React)                                                   | Optional `podNames`; `select({ connectionId, contextIri })`                  |
+| [Show all Contexts or one](#a-choice-that-only-filters)                           | `useContextFilter` (React), `ContextSwitch` with `filter` (app-ui)         | One call per screen; `filter.shows(row)` for every list                      |
 | [Name a row's source](#naming-a-rows-source)                                      | `useContextSources` (React), `SourceBadge` (app-ui)                        | Optional `podNames`; `of({ connection, context })` per row                   |
 | [Share more Contexts with the app](#changing-what-the-app-may-access)             | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
 | [Add another Pod while signed in](#adding-another-pod-while-signed-in)            | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
@@ -829,6 +830,9 @@ writes the gender and plural it needs:
 />
 ```
 
+For a view that combines Contexts, the same component takes a `filter`
+instead of selecting: [a choice that only filters](#a-choice-that-only-filters).
+
 For a custom presentation, `usePodContexts({ podNames })` supplies the facts.
 `pod.label` is the configured name as given, else the host and decoded path
 without scheme and terminal slash; where that fallback would equal another
@@ -922,13 +926,67 @@ const source = sources.of(row);
   ([several rows from one decision](#several-rows-from-one-decision)) and as
   the selected value of a labelled destination control ("Save in"). Its
   README's destination control lets the trigger grow so a long name wraps.
-  Mount `ContextSwitch` beside it only where the app works in a selected
-  Context.
+  Beside it, mount `ContextSwitch` with a
+  [`filter`](#a-choice-that-only-filters), or without one only where the app
+  works in a selected Context.
 - It reads what `usePodContexts` reads: under `contextSelection="on-demand"`
   each signed-in connection's catalogue and the labels of up to 20 Contexts
   per Pod, shared with every other reader of the same labels. An overview
   that otherwise reads with `usePodLoad` alone, without catalogue requests,
   gains these.
+
+#### A choice that only filters
+
+A view that combines Contexts or Pods can offer **All** or one of them in its
+header. `useContextFilter` holds that choice, and `ContextSwitch` shows it
+with the same trigger, Pod groups, **Read only** mark and per-Pod recovery:
+
+```tsx
+import { useContextFilter } from '@sempods/app-sdk/react';
+import { ContextSwitch } from '@sempods/app-ui';
+
+// Once per screen, passed down: each call holds its own choice.
+const filter = useContextFilter({ podNames });
+
+<ContextSwitch
+  title="Tasks"
+  label="Area"
+  texts={{ allContexts: 'All areas' }}
+  filter={filter}
+/>;
+
+const visible = rows.filter(filter.shows);
+```
+
+- **It selects nothing.** Choosing changes neither the selected Context nor
+  the active Pod and asks no question about drafts, so the write target stays
+  as it is, and `AppAccess` keeps its chooser. Creating still needs a concrete
+  destination ([a view-only area filter](#a-view-only-area-filter)). Use
+  `contextSelection="on-demand"`.
+- **`filter.shows(row)`** takes `{ context, connection? }` as
+  `sources.of(row)` does. With one Context chosen, only its rows show. With
+  all, a row shows unless `sources.listing(row)` is `unlisted`. Use it for
+  every list, count and bulk action of the view.
+- **`filter.sources`** is what `useContextSources` returns, to name rows;
+  **`filter.chosen`** is the chosen source, or `null`. `filter.choose(source)`
+  and `filter.choose(null)` serve an app's own control.
+- **Every listed Context can be chosen**, also an empty or a read-only one,
+  and one kept from the last catalogue read while its Pod reloads or after
+  that failed.
+- **The choice is remembered** on this device like the selected Context
+  (`preferences`; `null` disables it), each tab's own first. The first visit
+  shows all. After a reload `filter.waiting` is true until the chosen
+  Context's Pod has restored its session and listed its Contexts: `shows` lets
+  only its rows through, so show that the view loads, not an empty list.
+- **A chosen Context that goes away** returns the view to all, never to
+  another Context: its Pod stopped sharing it, was signed out or removed, or
+  cannot be reached. `filter.gone` is true until the next choice, and
+  `ContextSwitch` announces it below the trigger (`texts.contextGone`). The
+  view does not move back by itself. One the Pod no longer shares is
+  forgotten; one whose Pod was only signed out or unreachable is tried again
+  at the next start.
+- With `filter`, `podNames` belong to the hook. Two more texts apply:
+  `allContexts`, by default "All contexts", and `contextGone`.
 
 ### Changing what the app may access
 
@@ -1237,37 +1295,20 @@ rows.map((item) => {
 A combined overview, such as one task queue across connected Pods, can offer
 a header choice of **All areas** or one readable Context, applied to every
 list of the view. The [area-filter recipe](../examples/todo/recipes/area-filter.tsx)
-composes it from `useContextSources`, `SourceBadge` and the row commands
-above:
+composes it from [`useContextFilter` and `ContextSwitch`](#a-choice-that-only-filters),
+`SourceBadge` and the row commands above:
 
-- **The filter only filters.** It is the app's own state, `'all'` or a
-  source's `key`, starting on All: the key names the connection too, so two
-  connections to one Pod stay apart. Links use the Pod address instead
-  (below). It never calls `select`,
-  `selectTarget` or `selectContext`, so the SDK's selected Context, the write
-  target, stays as it is until an operation needs one. Use
-  `contextSelection="on-demand"`.
-- **Options come from the catalogues**, `sources.pods` and `sources.choices`,
-  not from the rows: empty and read-only Contexts are listed too, grouped by
-  Pod once there are several, and every option reads `source.text`, so
-  equal labels on two Pods read apart. Mark read-only ones with the SDK's
-  `controls.canRead`. Build the choice, and "Save in", like app-ui's
-  destination control: its value is the source's badge, and the control and
-  its options wrap a long name. A native select widens to its longest option
-  and cuts the Pod off its value on a phone.
-- **One predicate** narrows every list, its counts and its bulk action to
-  the visible rows: with one area chosen, a row is visible when
-  `sources.of(row)` is that source. In All areas a row is visible unless
-  `sources.listing(row)` is `unlisted`: a failed reload keeps an area that a
-  read found gone hidden, and a row whose source the kept listing still
-  names keeps its badge. Before a first catalogue read the row stays without
-  a badge. A bulk action captures only visible rows (see
+- **The filter only filters.** The SDK's selected Context, the write target,
+  stays as it is until an operation needs one.
+- **One predicate**, `filter.shows`, narrows every list, its counts and its
+  bulk action to the visible rows. A failed reload keeps an area that a read
+  found gone hidden, and a row whose source the kept listing still names keeps
+  its badge. Before a first catalogue read the row stays without a badge. A
+  bulk action captures only visible rows (see
   [several rows from one decision](#several-rows-from-one-decision)); pass
   the visible rows to `UnresolvedNotices` so hidden rows keep their notices.
 - **A read-only area** stays a usable filter: its rows show, and
   `row.canMutate` disables their actions.
-- **A filtered area that goes away** (access lost, Pod signed out) returns
-  the view to All with a status line, never to another area.
 - **Links** name a task's source exactly (Pod address, Context IRI, task
   IRI) and resolve only to that source among every connection to that Pod.
   While the Pod restores or reads its Contexts the link waits; a Pod that is
@@ -1276,7 +1317,10 @@ above:
   focused-task view, which reads that task.
 - **Creating** asks for a concrete writable destination: the filtered area
   when it is writable, else a "Save in" choice among writable, selectable
-  sources, never an implicit fallback. Once a task is typed, its
+  sources, never an implicit fallback. Build that choice like app-ui's
+  destination control: its value is the source's badge, and the control and
+  its options wrap a long name, where a native select widens to its longest
+  option and cuts the Pod off its value on a phone. Once a task is typed, its
   destination is held: a filter change, a reload or lost write access
   never moves it or discards the draft, and the creation keeps it from
   being sent while the area cannot take it. On the active connection,

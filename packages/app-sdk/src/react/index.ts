@@ -44,6 +44,7 @@ export {
   useAppState,
   useConnections,
   useContexts,
+  useContextFilter,
   useContextSources,
   usePodContexts,
   useView,
@@ -52,6 +53,7 @@ export {
 export type {
   AppActions,
   ContextChoice,
+  ContextFilter,
   ContextList,
   ContextSource,
   ContextSourceList,

@@ -194,7 +194,7 @@ async function setup() {
   ];
   act(() => setRows(rows));
   await waitFor(() =>
-    expect(options()).toEqual(
+    expect(sources.choices.map((source) => source.text)).toEqual(
       expect.arrayContaining([
         'Tasks · pod.example/alice',
         'Tasks · pod.example/bob',
@@ -204,42 +204,27 @@ async function setup() {
   return { runtime, alice, bob, writes, bobAreas, unconfirmed, rows };
 }
 
-/** A source control's trigger, by the visible label that names it. */
-const control = (label: string) => {
-  const labels = screen.getByText(label, { selector: 'span' }).id;
+/** The header choice's trigger. */
+const area = () => screen.getByRole('button', { name: /^Area: / });
+/** Shows one area by its label and Pod ("Tasks · pod.example/bob"), or all. */
+const choose = (text: string) => {
+  fireEvent.click(area());
+  const [label, podLabel] = text.split(' · ') as [string, string?];
+  const menu = screen.getByRole('menu');
+  fireEvent.click(
+    within(
+      podLabel ? within(menu).getByRole('group', { name: podLabel }) : menu,
+    ).getByRole('menuitemradio', { name: label }),
+  );
+};
+/** The "Save in" control's trigger, by the visible label that names it. */
+const saveIn = () => {
+  const label = screen.getByText('Save in', { selector: 'span' }).id;
   return screen
     .getAllByRole('button')
     .find((b) =>
-      b.getAttribute('aria-labelledby')?.split(' ').includes(labels),
+      b.getAttribute('aria-labelledby')?.split(' ').includes(label),
     )!;
-};
-/** What a control shows as its value. */
-const shown = (label: string) =>
-  control(label).querySelector('[data-slot=select-value]')!.textContent;
-/** Opens a control, reads its options and Pod groups, and closes it. */
-const listed = (label: string) => {
-  fireEvent.click(control(label));
-  const list = screen.getByRole('listbox');
-  const result = {
-    options: within(list)
-      .getAllByRole('option')
-      .map((o) => o.textContent ?? ''),
-    groups: [...list.querySelectorAll('[data-slot=select-label]')].map(
-      (g) => g.textContent,
-    ),
-  };
-  fireEvent.keyDown(list, { key: 'Escape' });
-  return result;
-};
-const options = () =>
-  listed('Area').options.map((text) => text.replace(/ · Read only$/, ''));
-const choose = (text: string) => {
-  fireEvent.click(control('Area'));
-  fireEvent.click(
-    within(screen.getByRole('listbox'))
-      .getAllByRole('option')
-      .find((o) => o.textContent?.startsWith(text))!,
-  );
 };
 const titles = () =>
   screen
@@ -252,24 +237,10 @@ const rowBadges = () =>
     (b) => b.textContent,
   );
 
-it('starts on All areas, lists every readable area by its source and filters without selecting', async () => {
+it('starts on All areas, names each row there and filters without selecting', async () => {
   const { runtime } = await setup();
   const before = runtime.getSnapshot().map((c) => c.selectedContext ?? null);
-  expect(shown('Area')).toBe('All areas');
-  // Equal labels on two Pods read apart; empty and read-only areas count.
-  // In connection order, which the runtime decides.
-  expect(options()[0]).toBe('All areas');
-  expect(options().slice(1).sort()).toEqual([
-    'Garden · pod.example/bob',
-    'Home · pod.example/alice',
-    'Tasks · pod.example/alice',
-    'Tasks · pod.example/bob',
-  ]);
-  const { groups, options: texts } = listed('Area');
-  expect(groups.sort()).toEqual(['pod.example/alice', 'pod.example/bob']);
-  expect(texts.find((t) => t.startsWith('Home'))).toBe(
-    'Home · pod.example/alice · Read only',
-  );
+  expect(area().textContent).toBe('All areas');
   expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
   expect(screen.getByRole('heading', { name: 'Open (2)' })).toBeTruthy();
   // All areas: each row names its source, by badge and in its name.
@@ -289,6 +260,7 @@ it('starts on All areas, lists every readable area by its source and filters wit
   expect(rowBadges()).toEqual([]);
   expect(screen.getByRole('heading', { name: 'Open (1)' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Done (1)' })).toBeTruthy();
+  // An empty area can be chosen too.
   choose('Garden');
   expect(titles()).toEqual([]);
   expect(screen.getByRole('heading', { name: 'Open (0)' })).toBeTruthy();
@@ -308,18 +280,28 @@ it('keeps a read-only area usable and asks where to save', async () => {
         .disabled,
     ).toBe(true),
   );
-  expect(shown('Save in')).toBe('Choose an area');
+  expect(saveIn().querySelector('[data-slot=select-value]')!.textContent).toBe(
+    'Choose an area',
+  );
   // Only writable areas are destinations, never the read-only filter.
-  const destinations = listed('Save in');
-  expect(destinations.groups.sort()).toEqual([
-    'pod.example/alice',
-    'pod.example/bob',
-  ]);
-  expect(destinations.options.sort()).toEqual([
+  fireEvent.click(saveIn());
+  const list = screen.getByRole('listbox');
+  expect(
+    [...list.querySelectorAll('[data-slot=select-label]')]
+      .map((group) => group.textContent)
+      .sort(),
+  ).toEqual(['pod.example/alice', 'pod.example/bob']);
+  expect(
+    within(list)
+      .getAllByRole('option')
+      .map((option) => option.textContent)
+      .sort(),
+  ).toEqual([
     'Garden · pod.example/bob',
     'Tasks · pod.example/alice',
     'Tasks · pod.example/bob',
   ]);
+  fireEvent.keyDown(list, { key: 'Escape' });
   expect(screen.queryByLabelText('Title')).toBeNull();
 });
 
@@ -390,7 +372,9 @@ it("creates in the filter's writable area, and in another Pod's only after selec
     expect(writes).toEqual(['PUT Tasks bob', 'PUT Tasks alice']),
   );
   // The filter stays as it was.
-  expect(shown('Area')).toBe('Tasks · pod.example/alice');
+  expect(area().getAttribute('aria-label')).toBe(
+    'Area: Tasks · pod.example/alice',
+  );
 });
 
 it('keeps a draft while its area reloads', async () => {
@@ -472,34 +456,14 @@ it.each([
   },
 );
 
-it('returns to All areas when the filtered area goes away, and stays there', async () => {
-  const { runtime, bob, bobAreas } = await setup();
-  choose('Garden');
-  expect(titles()).toEqual([]);
-  bobAreas.list = [shop];
-  await act(() => runtime.loadContexts(bob));
-  await screen.findByText('That area is no longer available; showing all.');
-  expect(shown('Area')).toBe('All areas');
-  expect(titles()).toEqual(['Bread', 'Call Ann', 'Eggs', 'Milk', 'Soap']);
-  // The area comes back: the view does not narrow again by itself.
-  bobAreas.list = [shop, garden];
-  await act(() => runtime.loadContexts(bob));
-  await waitFor(() => expect(options()).toContain('Garden · pod.example/bob'));
-  expect(shown('Area')).toBe('All areas');
-  expect(titles()).toHaveLength(5);
-  choose('Tasks · pod.example/bob');
-  expect(
-    screen.queryByText('That area is no longer available; showing all.'),
-  ).toBeNull();
-});
-
-it('drops the rows of an area that can no longer be read, with their counts', async () => {
+it('returns to All areas without the rows of an area that can no longer be read', async () => {
   const { runtime, bob, bobAreas } = await setup();
   choose('Tasks · pod.example/bob');
   expect(titles()).toEqual(['Eggs', 'Soap']);
   bobAreas.list = [garden];
   await act(() => runtime.loadContexts(bob));
-  await screen.findByText('That area is no longer available; showing all.');
+  await screen.findByText('That area is not available right now. Showing all.');
+  expect(area().textContent).toBe('All areas');
   expect(titles()).toEqual(['Bread', 'Call Ann', 'Milk']);
   expect(screen.getByRole('heading', { name: 'Open (1)' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Done (2)' })).toBeTruthy();

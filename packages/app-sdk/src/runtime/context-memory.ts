@@ -12,22 +12,37 @@ import type { PreferenceStorage } from './types.js';
 export interface ContextMemory {
   recall(id: string): string | undefined;
   remember(id: string, iri: string): void;
-  /** Forgets the connection's Context, and the connection as the last active one. */
+  /**
+   * Forgets the connection's Context, and the connection as the last active
+   * one and as the one a view filter showed.
+   */
   forget(id: string): void;
   /**
    * The connection the app last worked with (#305), so the next start prefers
    * it. A convenience like the Context, never a grant.
    */
   readonly active: ActiveMemory;
+  /** What a view-only filter last showed (#522). A convenience, never a grant. */
+  readonly filter: FilterMemory;
 }
 /** The last active connection of one app identity. */
 export interface ActiveMemory {
   recall(): string | undefined;
   remember(id: string): void;
 }
+/** The Context a view-only filter shows; `null` for all of them. */
+export interface FilterMemory {
+  recall(): FilterTarget | null;
+  remember(target: FilterTarget | null): void;
+}
+interface FilterTarget {
+  readonly connectionId: string;
+  readonly contextIri: string;
+}
 
 const prefix = '@sempods/app-sdk:context:';
 const activePrefix = '@sempods/app-sdk:active:';
+const filterPrefix = '@sempods/app-sdk:filter:';
 
 export function createContextMemory(
   namespace: string,
@@ -37,6 +52,7 @@ export function createContextMemory(
 ): ContextMemory {
   const key = prefix + namespace;
   const activeKey = activePrefix + namespace;
+  const filterKey = filterPrefix + namespace;
   /** This tab's storage first, then the device's. */
   const stores = (): PreferenceStorage[] => {
     let own: PreferenceStorage | null | undefined;
@@ -65,6 +81,38 @@ export function createContextMemory(
           if (to.getItem(activeKey) !== id) to.setItem(activeKey, id);
         } catch {
           // The connection simply is not remembered there.
+        }
+    },
+  };
+  /** `undefined`: nothing (usable) is stored there; `null`: all, as chosen. */
+  const readFilter = (
+    from: PreferenceStorage,
+  ): FilterTarget | null | undefined => {
+    try {
+      const value: unknown = JSON.parse(from.getItem(filterKey) ?? '0');
+      if (value === null) return null;
+      const { connectionId, contextIri } = value as Partial<FilterTarget>;
+      return typeof connectionId === 'string' && typeof contextIri === 'string'
+        ? { connectionId, contextIri }
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const filter: FilterMemory = {
+    recall() {
+      for (const from of stores()) {
+        const target = readFilter(from);
+        if (target !== undefined) return target;
+      }
+      return null;
+    },
+    remember(target) {
+      for (const to of stores())
+        try {
+          to.setItem(filterKey, JSON.stringify(target));
+        } catch {
+          // The choice simply is not remembered there.
         }
     },
   };
@@ -105,10 +153,12 @@ export function createContextMemory(
       }
     },
     active,
+    filter,
     forget(id) {
       for (const from of stores())
         try {
           if (from.getItem(activeKey) === id) from.removeItem(activeKey);
+          if (readFilter(from)?.connectionId === id) from.removeItem(filterKey);
         } catch {
           // Left behind, it names a connection that no longer exists.
         }
@@ -137,3 +187,6 @@ export function browserPreferences(): PreferenceStorage | undefined {
  * `createBrowserRuntime`, which keeps the store order.
  */
 export const activeMemories = new WeakMap<object, ActiveMemory>();
+
+/** Internal: the same runtime's memory of the view filter, for `useContextFilter`. */
+export const filterMemories = new WeakMap<object, FilterMemory>();

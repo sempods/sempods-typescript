@@ -152,6 +152,9 @@ one count per filter: a key that leaves is kept, not aborted.
 An app that switches Contexts in its own UI, such as a list switch, uses
 `useContexts()`: readable Contexts with names and access, a guarded `select`,
 catalogue state and a default selection; `AppAccess` then shows no chooser.
+A view that combines Contexts or Pods uses `useContextFilter()` to show all of
+them or one: it selects nothing, remembers the choice and filters rows with
+`shows`.
 
 `useCreation(definition, { initial, collection, context })` creates in an
 explicit Context instead of the selected one; `bindCreation` does the same

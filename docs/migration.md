@@ -36,6 +36,23 @@ No app code changes. Tests that expect a single Context, or a single **Can
 edit**, in management look for its entry in the list **Available to this app**
 instead.
 
+## Pending release: the header choice can only filter
+
+The source adds `useContextFilter` to app-sdk and the `filter` prop to
+app-ui's `ContextSwitch` (#522). This is not part of published 0.11.0;
+upgrade all three SDK packages together after the containing release exists.
+
+`ContextSwitch` without `filter` is unchanged. An app that built its own
+**All** choice from `useContextSources` and a `Select` replaces the state, the
+row predicate, the line for an area that went away and its own remembering
+with `useContextFilter`, and the control with `ContextSwitch`
+([a choice that only filters](react-authoring.md#a-choice-that-only-filters)).
+Two things differ from the earlier area-filter recipe: the choice is
+remembered on the device, and while the remembered Context's Pod restores,
+`filter.waiting` asks the view to show that it loads. A choice the app stored
+itself is not taken over. Tests that open a listbox look for a menu with
+`menuitemradio` entries instead.
+
 ## From 0.10.0 to 0.11.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to

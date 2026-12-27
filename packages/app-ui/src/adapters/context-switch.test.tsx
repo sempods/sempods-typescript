@@ -8,20 +8,32 @@ import {
   within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { PodContextList } from '@sempods/app-sdk/react';
+import type {
+  ContextFilter,
+  ContextSource,
+  PodContextGroup,
+  PodContextList,
+} from '@sempods/app-sdk/react';
 import { ContextSwitch } from './context-switch.js';
 
 const api = vi.hoisted(() => ({
   list: {} as PodContextList,
   authorize: vi.fn(),
+  selecting: vi.fn(),
   canShare: true,
   activeId: 'alice',
   signIn: 'required' as 'required' | 'none',
 }));
 vi.mock('@sempods/app-sdk/react', async (original) => ({
   ...(await original<object>()),
-  usePodContexts: () => api.list,
-  useContexts: () => ({ canShare: api.canShare }),
+  usePodContexts: () => {
+    api.selecting();
+    return api.list;
+  },
+  useContexts: () => {
+    api.selecting();
+    return { canShare: api.canShare };
+  },
   useApp: () => ({ authorize: api.authorize }),
   useAppState: () => ({ signIn: api.signIn, activeId: api.activeId }),
 }));
@@ -30,6 +42,7 @@ beforeEach(() => {
   api.canShare = true;
   api.activeId = 'alice';
   api.signIn = 'required';
+  api.selecting.mockClear();
   api.authorize.mockReset().mockResolvedValue(true);
   const pods = ['alice', 'bob'].map((id) => ({
     connectionId: id,
@@ -500,4 +513,138 @@ it('shows the Pod under the list name only when there is a second Pod to choose'
   // One Pod: only the list's name is shown; the accessible name keeps the Pod.
   expect(trigger().textContent).toBe('Icon must be silentShopping');
   expect(trigger().getAttribute('aria-label')).toBe('List: Shopping · alice');
+});
+
+/** A view-only choice over the same Pods, as `useContextFilter` returns it. */
+const filterOf = (
+  over: Partial<ContextFilter> = {},
+  pods: readonly PodContextGroup[] = api.list.pods,
+): ContextFilter => ({
+  sources: {
+    pods,
+    choices: [],
+    of: () => null,
+    listing: () => 'unknown',
+  },
+  chosen: null,
+  waiting: false,
+  gone: false,
+  choose: vi.fn(),
+  shows: () => true,
+  ...over,
+});
+const source = (pod: number): ContextSource => ({
+  ...api.list.pods[pod]!.choices[0]!,
+  text: 'Shopping',
+  tint: 0,
+});
+const showFilter = (filter: ContextFilter) => (
+  <ContextSwitch
+    title="Groceries"
+    label="List"
+    texts={{ allContexts: 'All lists' }}
+    filter={filter}
+  />
+);
+const line = () => screen.getByRole('status').textContent;
+
+it('adds All before the Pods with a filter, chooses through it and selects nothing itself', async () => {
+  const filter = filterOf();
+  const view = render(showFilter(filter));
+  const trigger = screen.getByRole('button', { name: 'List: All lists' });
+  // Neither a Pod nor "Choose a context": nothing is missing.
+  expect(trigger.textContent).toBe('All lists');
+  expect(screen.getByRole('heading', { name: 'Groceries' })).toBeTruthy();
+  await open();
+  const rows = screen.getAllByRole('menuitemradio');
+  expect(
+    rows.map((r) => [
+      r.querySelector('[slot=label]')?.textContent,
+      r.getAttribute('aria-checked'),
+    ]),
+  ).toEqual([
+    ['All lists', 'true'],
+    // The heading names the Pod, not every entry.
+    ['Shopping', 'false'],
+    ['Shopping', 'false'],
+  ]);
+  expect(
+    screen
+      .getAllByRole('group')
+      .map((g) => within(g).getAllByRole('menuitemradio').length),
+  ).toEqual([1, 1, 1]);
+  await press(rows[2]!);
+  expect(filter.choose).toHaveBeenLastCalledWith(api.list.pods[1]!.choices[0]);
+  const chosen = filterOf({ chosen: source(1) });
+  view.rerender(showFilter(chosen));
+  const named = screen.getByRole('button', { name: 'List: Shopping · bob' });
+  expect(named.textContent).toBe('Shoppingbob');
+  await open();
+  expect(
+    screen
+      .getAllByRole('menuitemradio')
+      .map((r) => r.getAttribute('aria-checked')),
+  ).toEqual(['false', 'false', 'true']);
+  await press(screen.getByRole('menuitemradio', { name: 'All lists' }));
+  expect(chosen.choose).toHaveBeenLastCalledWith(null);
+  // No hook that selects a Context or takes AppAccess's chooser over.
+  expect(api.selecting).not.toHaveBeenCalled();
+  expect(api.list.select).not.toHaveBeenCalled();
+});
+
+it('waits for a chosen Context without showing All as chosen, and leaves All to choose', async () => {
+  const filter = filterOf({ waiting: true });
+  render(showFilter(filter));
+  expect(
+    screen.getByRole('button', { name: 'List: Groceries' }).textContent,
+  ).toBe('GroceriesLoading contexts …');
+  await open();
+  expect(
+    screen
+      .getAllByRole('menuitemradio')
+      .map((r) => r.getAttribute('aria-checked')),
+  ).toEqual(['false', 'false', 'false']);
+  await press(screen.getByRole('menuitemradio', { name: 'All lists' }));
+  expect(filter.choose).toHaveBeenCalledWith(null);
+});
+
+it('says politely that a chosen Context is gone, until the filter ends it', () => {
+  const view = render(showFilter(filterOf()));
+  // The live region is there before its text.
+  expect(line()).toBe('');
+  view.rerender(showFilter(filterOf({ gone: true })));
+  expect(line()).toBe('This context is not available right now. Showing all.');
+  view.rerender(showFilter(filterOf()));
+  expect(line()).toBe('');
+});
+
+it("keeps a failed Pod's Contexts to filter by, and its own retry", async () => {
+  const failed: PodContextGroup = {
+    ...api.list.pods[1]!,
+    status: 'failed',
+    choices: api.list.pods[1]!.choices.map((c) => ({
+      ...c,
+      selectable: false,
+    })),
+  };
+  const filter = filterOf({}, [api.list.pods[0]!, failed]);
+  render(showFilter(filter));
+  await open();
+  const kept = screen.getAllByRole('menuitemradio')[2]!;
+  expect(kept.getAttribute('aria-disabled')).toBeNull();
+  expect(
+    document.getElementById(kept.getAttribute('aria-describedby')!)
+      ?.textContent,
+  ).toBe('bob · Read only');
+  await press(screen.getByRole('menuitem', { name: 'Try again: bob' }));
+  expect(failed.retry).toHaveBeenCalledOnce();
+  await press(kept);
+  expect(filter.choose).toHaveBeenCalledWith(failed.choices[0]);
+});
+
+it('offers only the way to a Pod while a filter has none', async () => {
+  render(showFilter(filterOf({}, [])));
+  await open();
+  expect(screen.queryAllByRole('menuitemradio')).toHaveLength(0);
+  expect(screen.getByText('Connect a Pod to choose a context.')).toBeTruthy();
 });

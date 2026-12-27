@@ -23,6 +23,10 @@ import {
 import { demandSelection, targetProblem } from '../authoring/app.js';
 import type { CatalogueContext } from '@sempods/client-sdk';
 import type { AuthorizationIntent, CatalogueFact } from '../runtime/types.js';
+import {
+  filterMemories,
+  type FilterMemory,
+} from '../runtime/context-memory.js';
 import { SdkLocaleProvider, useSdkLocale } from './locale.js';
 import { ConfirmDialog, TopLayerSlot } from './confirm.js';
 import { useCommands } from './commands.js';
@@ -44,6 +48,8 @@ const Context = createContext<{
   readonly retainDiscovery: () => () => void;
   /** An app-owned Context switch (`useContexts`) selects instead of AppAccess. */
   readonly retainSwitch: () => () => void;
+  /** Where `useContextFilter` keeps its choice; absent for a custom runtime. */
+  readonly filterMemory: FilterMemory | undefined;
 } | null>(null);
 /**
  * Whether any Context demand exists, apart from the stable owner above: a
@@ -245,7 +251,7 @@ export function SempodsProvider({
         controller.navigate(action),
       selectTarget: (target: ContextTarget) => controller.selectTarget(target),
     });
-    return { controller, actions };
+    return { controller, actions, filterMemory: filterMemories.get(runtime) };
   }, [runtime, contextSelection, unloadPrompt]);
   const [demands, setDemands] = useState(0);
   const retainContext = useRetain(setDemands);
@@ -922,6 +928,124 @@ export function useContextSources(
     };
   }, [connections, activeId, preset, of]);
   return { pods, choices, of, listing };
+}
+
+/** What `useContextFilter` returns; `ContextSwitch` takes it as `filter`. */
+export interface ContextFilter {
+  /** The Contexts to choose from, to name rows with (`useContextSources`). */
+  readonly sources: ContextSourceList;
+  /** The one Context shown; `null` while all are, or while `waiting`. */
+  readonly chosen: ContextSource | null;
+  /**
+   * One Context is chosen, but its Pod still restores its session or loads its
+   * Contexts, as after a reload: show that the view is loading, not all rows.
+   */
+  readonly waiting: boolean;
+  /**
+   * The chosen Context could not be read any more, so the view shows all
+   * again. Until the next choice; `ContextSwitch` says it.
+   */
+  readonly gone: boolean;
+  /** Shows one Context, or all of them (`null`). Selects nothing. */
+  choose(target: ContextTarget | null): void;
+  /**
+   * Whether the view shows a row: every list, count and bulk action uses it.
+   * With one Context chosen, only its rows. With all, every row whose Context
+   * is not known to be unreadable (`sources.listing`).
+   */
+  shows(row: ContextSourceRef): boolean;
+}
+
+/** While a connection has one of these, its Contexts are still to come. */
+const pending: readonly PodContextGroup['status'][] = [
+  'restoring',
+  'leaving',
+  'unknown',
+  'loading',
+];
+
+/**
+ * A view-only choice for a view that combines Contexts or Pods: all of them,
+ * or one. It only filters: it selects no Context and no Pod, asks no draft
+ * question and leaves `AppAccess` its chooser, so the write target stays as it
+ * is until an operation needs one. Reads what `useContextSources` reads; pass
+ * the same `podNames`.
+ *
+ * The choice starts with all and is remembered on this device like the
+ * selected Context (`preferences`), a tab's own first. When the chosen Context
+ * cannot be read any more (access lost, its Pod signed out, unreachable or
+ * removed), the view returns to all, never to another Context, and stays there
+ * if it comes back (`gone`). A Context the Pod no longer shares is forgotten;
+ * one whose Pod is only signed out or unreachable is tried again at the next
+ * start. Each call holds its own choice: call it once and pass it down.
+ */
+export function useContextFilter(
+  options: { readonly podNames?: Readonly<Record<string, string>> } = {},
+): ContextFilter {
+  const value = useContext(Context);
+  if (!value) throw new Error('SempodsProvider is required.');
+  const { filterMemory } = value;
+  const sources = useContextSources(options);
+  const { started, complete, activeId } = useAppFacts(
+    (s) => ({
+      // Before that, the connections are not known yet.
+      started: s.startup !== undefined || s.startupError !== undefined,
+      // Without the saved sessions, a missing connection may still exist.
+      complete: s.startup?.storage === 'durable' || s.signIn === 'none',
+      activeId: s.activeId,
+    }),
+    shallowEqual,
+  );
+  const [choice, setChoice] = useState<ContextTarget | null>(
+    () => filterMemory?.recall() ?? null,
+  );
+  const [gone, setGone] = useState<'unshared' | 'unavailable' | null>(null);
+  const chosen = choice
+    ? sources.of({
+        connection: choice.connectionId,
+        context: choice.contextIri,
+      })
+    : null;
+  if (choice && !chosen && started) {
+    const status = sources.pods.find(
+      (pod) => pod.connectionId === choice.connectionId,
+    )?.status;
+    if (!status || !pending.includes(status)) {
+      setChoice(null);
+      setGone(
+        status === 'ready' || (!status && complete)
+          ? 'unshared'
+          : 'unavailable',
+      );
+    }
+  }
+  useEffect(() => {
+    if (gone === 'unshared') filterMemory?.remember(null);
+  }, [filterMemory, gone]);
+  const choose = useCallback(
+    (target: ContextTarget | null) => {
+      const next = target && {
+        connectionId: target.connectionId,
+        contextIri: target.contextIri,
+      };
+      setGone(null);
+      setChoice(next);
+      filterMemory?.remember(next);
+    },
+    [filterMemory],
+  );
+  return {
+    sources,
+    chosen,
+    waiting: choice !== null && chosen === null,
+    gone: gone !== null,
+    choose,
+    shows: (row) =>
+      choice
+        ? (row.connection ?? activeId) === choice.connectionId &&
+          row.context === choice.contextIri
+        : sources.listing(row) !== 'unlisted',
+  };
 }
 
 /**

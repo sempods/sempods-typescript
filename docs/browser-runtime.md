@@ -922,7 +922,8 @@ the fresh catalogue lists it as readable. It is never replaced by another
 context, it is kept for a [remembered Pod](#remembered-pods) and forgotten
 with it, and storage failures only disable it. The same preference storage keeps the
 connection the app last worked with, for the
-[startup choice with several Pods](#several-pods-at-startup).
+[startup choice with several Pods](#several-pods-at-startup), and the Context a
+[view-only filter](react-authoring.md#a-choice-that-only-filters) last showed.
 Connecting a second Pod preserves the first session.
 
 Discovery retains `authorization_response_iss_parameter_supported`. When true,

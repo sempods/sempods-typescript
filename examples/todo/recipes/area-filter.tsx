@@ -4,7 +4,7 @@ import {
   UpdateNotice,
   useApp,
   useAppState,
-  useContextSources,
+  useContextFilter,
   useContextUpdate,
   useCreation,
   useSdkLocale,
@@ -17,6 +17,7 @@ import {
 import {
   ActionButton,
   Checkbox,
+  ContextSwitch,
   Input,
   Select,
   SelectContent,
@@ -38,25 +39,19 @@ import {
 
 /** A row as the app read it: its Context, and its connection unless the active one. */
 export type AreaRow = ContextUpdateItem<Task>;
-/** What the view shows: every area, or one source by its `key`. */
-export type Area = 'all' | string;
 
 /**
  * A view-only area filter over a combined task overview (#443): a header
  * choice of **All areas** or one readable Context of any connected Pod.
  *
- * - **View only**: the filter is the app's own state. It never selects a
- *   Context or a Pod, so the SDK's write target stays as it is until an
- *   operation needs one; `useContextSources` names the areas without taking
- *   `AppAccess`'s chooser.
- * - **Options** come from the catalogues, not from the rows: empty and
- *   read-only Contexts are listed too, grouped by Pod once there are
- *   several. Every option's text is `source.text`, so equal labels on two
- *   Pods read apart. A source is identified by its `key` (connection and
- *   Context), so two connections to one Pod stay apart too.
- * - **One predicate** narrows every list of the view, its counts and its
- *   bulk action to the visible rows. A filtered area that goes away sets the
- *   view back to All, with a status line, never to another area.
+ * - **View only**: `useContextFilter` holds the choice and `ContextSwitch`
+ *   shows it. Neither selects a Context or a Pod, so the SDK's write target
+ *   stays as it is until an operation needs one, and `AppAccess` keeps its
+ *   chooser. The device remembers the choice; a first visit shows all areas.
+ * - **One predicate**, `filter.shows`, narrows every list of the view, its
+ *   counts and its bulk action to the visible rows. An area that goes away
+ *   sets the view back to all areas, with a line below the choice, never to
+ *   another area.
  * - **Links** name a task's source exactly (Pod address, Context, task) and
  *   resolve only to that source (`linkedSource`).
  * - **Creating** asks for a concrete writable destination: the filter's area
@@ -69,59 +64,45 @@ export type Area = 'all' | string;
  * `SempodsProvider` with `contextSelection="on-demand"`.
  */
 export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
-  const sources = useContextSources();
+  const filter = useContextFilter();
+  const { sources, chosen } = filter;
   const overview = useContextUpdate(taskFields);
-  const [area, setArea] = useState<Area>('all');
-  const [gone, setGone] = useState(false);
-  const chosen =
-    area === 'all'
-      ? null
-      : (sources.choices.find((s) => s.key === area) ?? null);
-  // A filtered area that can no longer be read shows every area again, and
-  // stays on All if it comes back.
-  if (area !== 'all' && !chosen) {
-    setArea('all');
-    setGone(true);
-  }
-  // A row leaves the lists, their counts and the bulk action once its area
-  // is known to be unreadable: its connection's last catalogue (also one kept
-  // while it reloads or after a failed reload) does not list it, or the
-  // connection stopped reading. Before a first catalogue read, All areas
-  // keeps the row without a badge.
-  const visible = rows.filter((row) =>
-    chosen
-      ? sources.of(row)?.key === chosen.key
-      : sources.listing(row) !== 'unlisted',
-  );
+  const visible = rows.filter(filter.shows);
   const open = visible.filter((row) => !overview.for(row).data.done);
   const done = visible.filter((row) => overview.for(row).data.done);
   return (
     <section aria-label="Tasks">
-      <AreaChoice
-        sources={sources}
-        value={chosen}
-        onChange={(next) => {
-          setGone(false);
-          setArea(next);
+      <ContextSwitch
+        title="Tasks"
+        label="Area"
+        texts={{
+          allContexts: 'All areas',
+          contextGone: 'That area is not available right now. Showing all.',
+          contextsLoading: 'Loading areas …',
         }}
+        filter={filter}
       />
-      {gone && (
-        <p role="status">That area is no longer available; showing all.</p>
+      {filter.waiting ? (
+        // The remembered area's Pod still restores: neither none nor all.
+        <p role="status">Loading tasks …</p>
+      ) : (
+        <>
+          <h2>Open ({open.length})</h2>
+          <TaskRows
+            rows={open}
+            overview={overview}
+            sources={sources}
+            withSource={!chosen}
+          />
+          <h2>Done ({done.length})</h2>
+          <TaskRows
+            rows={done}
+            overview={overview}
+            sources={sources}
+            withSource={!chosen}
+          />
+        </>
       )}
-      <h2>Open ({open.length})</h2>
-      <TaskRows
-        rows={open}
-        overview={overview}
-        sources={sources}
-        withSource={!chosen}
-      />
-      <h2>Done ({done.length})</h2>
-      <TaskRows
-        rows={done}
-        overview={overview}
-        sources={sources}
-        withSource={!chosen}
-      />
       {/* Notices of rows the filter hides stay reachable. */}
       <UnresolvedNotices of={overview} shown={visible} />
       <ClearDone rows={done} overview={overview} sources={sources} />
@@ -130,71 +111,37 @@ export function AreaOverview({ rows }: { readonly rows: readonly AreaRow[] }) {
   );
 }
 
-/** The header choice; it only filters. */
-function AreaChoice({
-  sources,
-  value,
-  onChange,
-}: {
-  readonly sources: ContextSourceList;
-  readonly value: ContextSource | null;
-  readonly onChange: (area: Area) => void;
-}) {
-  const { messages: m } = useSdkLocale();
-  return (
-    <SourceSelect
-      label="Area"
-      sources={sources.choices}
-      groups={sources.pods.length > 1}
-      all="All areas"
-      value={value?.key ?? 'all'}
-      onChange={onChange}
-      note={(source) => (source.writable ? null : (m.controls.canRead ?? null))}
-    />
-  );
-}
-
 /**
- * A choice among sources whose value shows the chosen source's badge, as
- * app-ui's destination control (its README's `source-select.tsx`): the
- * control and its options wrap a long name instead of widening the page, so
- * the Pod that tells equal labels apart stays in view.
+ * Where to save, its value the chosen source's badge, as app-ui's
+ * destination control (its README's `source-select.tsx`): the control and its
+ * options wrap a long name instead of widening the page, so the Pod that
+ * tells equal labels apart stays in view.
  */
 function SourceSelect({
   label,
   sources,
   groups,
-  all,
   placeholder,
   value,
   onChange,
-  note = () => null,
 }: {
   readonly label: string;
   readonly sources: readonly ContextSource[];
   /** Group the options by Pod, as `ContextSwitch` does. */
   readonly groups: boolean;
-  /** A first option, with the key `'all'`, that is no source. */
-  readonly all?: string;
-  readonly placeholder?: string;
+  readonly placeholder: string;
   readonly value: string | null;
   readonly onChange: (key: string) => void;
-  /** A mark after a source's name, in its option and as the value. */
-  readonly note?: (source: ContextSource) => string | null;
 }) {
   const id = useId();
-  const text = (source: ContextSource) => {
-    const mark = note(source);
-    return mark ? `${source.text} · ${mark}` : source.text;
-  };
   const item = (source: ContextSource) => (
     <SelectItem
       key={source.key}
       id={source.key}
-      textValue={text(source)}
+      textValue={source.text}
       className="*:first:min-w-0 *:first:shrink *:first:whitespace-normal *:first:wrap-anywhere"
     >
-      {text(source)}
+      {source.text}
     </SelectItem>
   );
   const pods = [...new Set(sources.map((source) => source.connectionId))];
@@ -214,23 +161,11 @@ function SourceSelect({
         <SelectTrigger className="min-h-11 whitespace-normal data-[size=default]:h-auto *:data-[slot=select-value]:line-clamp-none">
           <SelectValue>
             {({ defaultChildren }) =>
-              chosen ? (
-                <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <SourceBadge source={chosen} />
-                  {note(chosen) && (
-                    <span className="text-muted-foreground">
-                      {note(chosen)}
-                    </span>
-                  )}
-                </span>
-              ) : (
-                defaultChildren
-              )
+              chosen ? <SourceBadge source={chosen} /> : defaultChildren
             }
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          {all !== undefined && <SelectItem id="all">{all}</SelectItem>}
           {groups
             ? pods.map((pod) => {
                 const own = sources.filter((s) => s.connectionId === pod);
