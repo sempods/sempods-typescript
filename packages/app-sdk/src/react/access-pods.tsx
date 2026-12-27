@@ -892,12 +892,20 @@ function PodDetails({
     c.catalogue.kind === 'failed' ||
     !knownContexts(c.catalogue) ||
     fixedMissing;
+  // The notice's "this context" is the selected one. Where an app-owned switch
+  // selects, nothing here names it, and the list says which are read-only.
+  const listedReadOnly =
+    switching &&
+    !fixedContext &&
+    readable.some(
+      (entry) => entry.iri === c.selectedContext && !entry.writable,
+    );
   return (
     <>
       {address}
-      {notice && (c.missingRequiredScopes.length > 0 || !ownStatus) && (
-        <AccessNotice />
-      )}
+      {notice &&
+        (c.missingRequiredScopes.length > 0 ||
+          (!ownStatus && !listedReadOnly)) && <AccessNotice />}
       {fixedContext && (
         <p className="sp-access-context">
           {m.dataContext}: {contextLabel(fixedContext)}

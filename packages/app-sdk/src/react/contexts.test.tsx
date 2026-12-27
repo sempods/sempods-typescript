@@ -306,6 +306,7 @@ const listed = () =>
     .getAllByRole('listitem')
     .map((item) => item.textContent);
 
+const readOnly = 'You can read this context, but cannot change it.';
 it('lists every readable Context in management, without a chooser, when the app switches (#521)', async () => {
   const f = await returnedSession(keep);
   render(<App runtime={f.runtime} open />);
@@ -316,6 +317,9 @@ it('lists every readable Context in management, without a chooser, when the app 
   fireEvent.click(screen.getByRole('button', { name: 'personal' }));
   await waitFor(() => expect(selected()).toBe('personal'));
   expect(listed()).toEqual(['workCan edit', 'personalRead only']);
+  // The list says what is read-only: a sentence about "this context" would
+  // stand above another one that the app can change.
+  expect(screen.queryByText(readOnly)).toBeNull();
   expect(screen.queryByRole('combobox', { name: 'Data context' })).toBeNull();
   expect(f.count('/_system/contexts')).toBe(1);
 });
@@ -334,7 +338,12 @@ it.each([false, true])(
     const chooser = await screen.findByRole('combobox', {
       name: 'Data context',
     });
-    if (open) expect(listed()).toEqual(['personalCan edit']);
+    if (open) {
+      expect(listed()).toEqual(['personalCan edit']);
+      expect(
+        screen.getByText('Access is unavailable. Your draft is kept.'),
+      ).toBeTruthy();
+    }
     fireEvent.change(chooser, { target: { value: personal } });
     await waitFor(() => expect(selected()).toBe('personal'));
     await screen.findByText('Content');

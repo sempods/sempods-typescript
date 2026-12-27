@@ -28,6 +28,8 @@ as another Pod's row already did. Before, it showed only the selected Context
 while the app had its own switch (`useContexts`, `ContextSwitch`) or the Pod had
 a single one, and only the chosen Context's access beside the **Data context**
 chooser. The chooser stays where a Context flow needs it, above the list.
+With the app's own switch, the row no longer adds the sentence that the selected
+Context is read-only; its entry says so.
 `AppAccess` shown inline beside the content is unchanged.
 
 No app code changes. Tests that expect a single Context, or a single **Can
