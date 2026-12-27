@@ -772,9 +772,9 @@ const lists = useContexts();
   `ContextSwitch`, which calls it too: the initial selection and the label
   reads still happen once.
 - While mounted, `AppAccess` shows no chooser (only its loading status until
-  the hook selects) and management names only the selected Context. Sign-in,
-  recovery, **Change sharing …** and **Remove from this device** stay in
-  `AppAccess`.
+  the hook selects), unless a kept selection loses access. Management still
+  lists every readable Context with its access. Sign-in, recovery, **Change
+  sharing …** and **Remove from this device** stay in `AppAccess`.
 
 The [TODO example](../examples/todo/src/app.tsx) puts `ContextSwitch` (below)
 in its header and keeps sharing in **Pods & sharing**.
@@ -1763,12 +1763,14 @@ function AppContent() {
   row. After a sign-out that could not be saved, **Try again** repeats it,
   also from its notice. A Pod action that fails, such as **Change sharing**
   while that Pod cannot be reached, shows its error in that Pod's row.
-- Open, a row shows the Pod's address beside a display name, then its
+- Open, a row shows the Pod's address beside a display name, then all its
   readable Contexts with **Read only** or **Can edit**, or that they are
-  loading, unavailable (with **Check access**) or none. For the selected Pod
-  a Context flow's selection is here: the **Data context** chooser (only in
-  `'required'` mode or while a Context flow needs one), or the one Context.
-  Another Pod's access is read when its row opens.
+  loading, unavailable (with **Check access**) or none. The list is the same
+  whether or not the Pod is selected; a preset Context is named alone. Where a
+  Context flow needs a choice (`'required'` mode, or while such a flow is
+  open), the selected Pod's **Data context** chooser stands above the list. It
+  is left out for a single Context once selected, and while the app has its own
+  switch (`useContexts`). Another Pod's access is read when its row opens.
 - An app that shows several Pods at once sets `podView="combined"`: no
   marker and no **Use this Pod**, and `podViewDescription` may say which Pods
   the view shows. A connection alone does not tell the SDK how the app uses

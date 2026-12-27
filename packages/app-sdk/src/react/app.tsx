@@ -405,8 +405,9 @@ export interface ContextChoice {
  * the labels of up to 20 Contexts once, and keeps known Contexts during a
  * reload. Without a remembered or preset Context it selects one itself, the
  * first writable, else the first readable, so `AppAccess` offers no chooser of
- * its own; management then names only the selected Context. `select` runs
- * under the leave policy and resolves `false` when refused or not selectable.
+ * its own unless a kept selection loses access; management lists every readable
+ * Context with its access. `select` runs under the leave policy and resolves
+ * `false` when refused or not selectable.
  */
 export function useContexts() {
   const value = useContext(Context);

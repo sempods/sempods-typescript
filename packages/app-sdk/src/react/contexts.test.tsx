@@ -300,28 +300,44 @@ it('reports a failed catalogue and recovers with retry', async () => {
   expect(selected()).toBe('work');
 });
 
-it('names only the selected Context in management when the app switches', async () => {
+/** What management lists for the Pod: each Context with its access. */
+const listed = () =>
+  within(screen.getByRole('list', { name: 'Available to this app' }))
+    .getAllByRole('listitem')
+    .map((item) => item.textContent);
+
+it('lists every readable Context in management, without a chooser, when the app switches (#521)', async () => {
   const f = await returnedSession(keep);
   render(<App runtime={f.runtime} open />);
-  const region = await screen.findByRole('region', { name: 'Pods & sharing' });
-  await within(region).findByText('Can edit');
-  expect(within(region).getByText('work', { exact: false })).toBeTruthy();
-  expect(
-    within(region).queryByRole('combobox', { name: 'Data context' }),
-  ).toBeNull();
+  await screen.findByRole('list', { name: 'Available to this app' });
+  await waitFor(() => expect(selected()).toBe('work'));
+  expect(listed()).toEqual(['workCan edit', 'personalRead only']);
+  // Choosing stays with the app's switch and changes nothing listed here.
+  fireEvent.click(screen.getByRole('button', { name: 'personal' }));
+  await waitFor(() => expect(selected()).toBe('personal'));
+  expect(listed()).toEqual(['workCan edit', 'personalRead only']);
+  expect(screen.queryByRole('combobox', { name: 'Data context' })).toBeNull();
+  expect(f.count('/_system/contexts')).toBe(1);
 });
 
-it('offers the chooser again when the selected Context loses access', async () => {
-  const f = await returnedSession(keep);
-  render(<App runtime={f.runtime} />);
-  await screen.findByText('Content');
-  expect(selected()).toBe('work');
-  // The selection is kept (for drafts); the app's switch cannot show it.
-  f.setCatalogue(async () => catalogue([personal], [personal]));
-  await act(() => f.runtime.loadContexts(f.id));
-  expect(selected()).toBe('');
-  const chooser = await screen.findByRole('combobox', { name: 'Data context' });
-  fireEvent.change(chooser, { target: { value: personal } });
-  await waitFor(() => expect(selected()).toBe('personal'));
-  await screen.findByText('Content');
-});
+it.each([false, true])(
+  'offers the chooser again when the selected Context loses access (management %s)',
+  async (open) => {
+    const f = await returnedSession(keep);
+    render(<App runtime={f.runtime} open={open} />);
+    await screen.findByText('Content');
+    expect(selected()).toBe('work');
+    // The selection is kept (for drafts); the app's switch cannot show it.
+    f.setCatalogue(async () => catalogue([personal], [personal]));
+    await act(() => f.runtime.loadContexts(f.id));
+    expect(selected()).toBe('');
+    const chooser = await screen.findByRole('combobox', {
+      name: 'Data context',
+    });
+    if (open) expect(listed()).toEqual(['personalCan edit']);
+    fireEvent.change(chooser, { target: { value: personal } });
+    await waitFor(() => expect(selected()).toBe('personal'));
+    await screen.findByText('Content');
+    expect(screen.queryByRole('combobox', { name: 'Data context' })).toBeNull();
+  },
+);

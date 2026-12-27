@@ -1865,7 +1865,7 @@ it.each(['missing scopes', 'ended session'] as const)(
 );
 
 it.each(['en', 'de'] as const)(
-  'manages the connected Pod in its row, with the chosen Context access, and connects another Pod in a step (%s)',
+  'manages the connected Pod in its row, with a choice and every Context’s access, and connects another Pod in a step (%s)',
   async (language) => {
     const de = language === 'de';
     const f = fixture();
@@ -1879,8 +1879,8 @@ it.each(['en', 'de'] as const)(
     const region = await screen.findByRole('region', {
       name: de ? 'Pods & Freigaben' : 'Pods & sharing',
     });
-    // A choice of the readable Contexts; what the app may do in the chosen one
-    // shows beside it. No list repeats them, and no technical addresses.
+    // The Context flow's choice, and below it what the app may do in each
+    // readable Context, chosen or not. No technical addresses.
     const select = (await within(region).findByRole('combobox', {
       name: de ? 'Datenkontext' : 'Data context',
     })) as HTMLSelectElement;
@@ -1890,11 +1890,18 @@ it.each(['en', 'de'] as const)(
         .slice(1)
         .map((option) => option.textContent),
     ).toEqual(['work', 'personal']);
-    expect(
-      within(region).queryByRole('region', {
-        name: de ? 'Für diese App verfügbar' : 'Available to this app',
-      }),
-    ).toBeNull();
+    const listed = () =>
+      within(
+        within(region).getByRole('list', {
+          name: de ? 'Für diese App verfügbar' : 'Available to this app',
+        }),
+      )
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    const access = de
+      ? ['workKann bearbeiten', 'personalNur lesen']
+      : ['workCan edit', 'personalRead only'];
+    expect(listed()).toEqual(access);
     expect(
       within(region).queryByText(
         de ? 'Vollständige Adressen' : 'Full addresses',
@@ -1947,9 +1954,8 @@ it.each(['en', 'de'] as const)(
     await act(async () => {
       fireEvent.change(again, { target: { value: work } });
     });
-    expect(
-      await within(region).findByText(de ? 'Kann bearbeiten' : 'Can edit'),
-    ).toBeTruthy();
+    await waitFor(() => expect(again.value).toBe(work));
+    expect(listed()).toEqual(access);
     // Only the first catalogue, and no request for any Context but the
     // selected one's label.
     expect(f.count('/_system/contexts')).toBe(1);
@@ -2219,7 +2225,7 @@ it('shows management as a modal dialog that closes and checks access on opening'
   expect(onClose).toHaveBeenCalledTimes(2);
 });
 
-it('names one readable, selected Context with its access instead of a choice', async () => {
+it('lists one readable, selected Context with its access instead of a choice', async () => {
   const f = fixture();
   f.setCatalogue(async () => catalogue([work], []));
   const logged = await f.login();
@@ -2230,9 +2236,12 @@ it('names one readable, selected Context with its access instead of a choice', a
     </SempodsProvider>,
   );
   await act(async () => logged.runtime.selectContext(logged.id, work));
-  expect(await screen.findByText('Read only')).toBeTruthy();
-  expect(screen.getByText('work', { exact: false })).toBeTruthy();
-  expect(screen.queryByRole('combobox', { name: 'Data context' })).toBeNull();
+  await waitFor(() =>
+    expect(screen.queryByRole('combobox', { name: 'Data context' })).toBeNull(),
+  );
+  expect(
+    screen.getAllByRole('listitem').map((item) => item.textContent),
+  ).toEqual(['workRead only']);
 });
 
 it('keeps the Pod address under a display name in management', async () => {

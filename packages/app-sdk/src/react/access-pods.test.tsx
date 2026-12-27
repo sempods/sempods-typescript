@@ -15,6 +15,7 @@ import { fields, text } from '@sempods/client-sdk/edit';
 import {
   AppAccess,
   SempodsProvider,
+  TargetScreen,
   useContexts,
   useCreation,
   useDraftGuard,
@@ -147,6 +148,47 @@ it('marks the selected Pod, loads another Pod’s access when its row opens and 
   await waitFor(() =>
     expect(within(row('pod.example/alice')).getByText('Selected')).toBeTruthy(),
   );
+});
+
+it('lists the same Contexts for a Pod whether or not it is the selected one (#521)', async () => {
+  const pods = await alicesAndBobs();
+  const choir = bob + '/_system/contexts/choir';
+  pods.f.setCatalogue(async (url) =>
+    url.startsWith(bob) ? catalogue([club, choir], [club], bob) : catalogue(),
+  );
+  // A header switch beside a screen that needs a Context, as in a list app.
+  function Switch() {
+    useContexts();
+    return null;
+  }
+  render(
+    <SempodsProvider runtime={pods.runtime}>
+      <Switch />
+      <AppAccess appName="Tasks" open onClose={() => {}} />
+      <TargetScreen>
+        <p>Content</p>
+      </TargetScreen>
+    </SempodsProvider>,
+  );
+  await screen.findByRole('dialog', { name: 'Pods & sharing' });
+  const listed = (name: string) =>
+    within(row(name))
+      .queryAllByRole('listitem')
+      .map((item) => item.textContent);
+  const alices = ['workCan edit', 'personalRead only'];
+  const bobs = ['clubCan edit', 'choirRead only'];
+  await waitFor(() => expect(listed('pod.example/bob')).toEqual(bobs));
+  fireEvent.click(podToggle(row('pod.example/alice')));
+  await waitFor(() => expect(listed('pod.example/alice')).toEqual(alices));
+  fireEvent.click(await podAction('Use this Pod', 'pod.example/alice'));
+  await waitFor(() =>
+    expect(within(row('pod.example/alice')).getByText('Selected')).toBeTruthy(),
+  );
+  expect(listed('pod.example/alice')).toEqual(alices);
+  // Bob's row was open only as the selected one.
+  fireEvent.click(podToggle(row('pod.example/bob')));
+  await waitFor(() => expect(listed('pod.example/bob')).toEqual(bobs));
+  expect(screen.queryByRole('combobox', { name: 'Data context' })).toBeNull();
 });
 
 it('shows a combined view without a selected Pod or a switch, with the app’s line', async () => {
