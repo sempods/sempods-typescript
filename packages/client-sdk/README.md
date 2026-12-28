@@ -6,12 +6,13 @@ Portable browser/Node protocol primitives. Current supported exports:
   `decodeCatalogue`, `isContextIri`, `isTransientFailure`, result/failure and transport types. Membership never implies
   context access.
 - `./oauth`: `discoverPod`, `createClientRegistry`, `prepareAuthorization`,
-  `exchangeAuthorization`, `refreshAuthorization` and `OAuthError`. Supports
-  dynamic and did:web app identities, requested/granted scopes and token-claim
+  `exchangeAuthorization`, `refreshAuthorization`, `grantsCover` and
+  `OAuthError`. Supports dynamic and did:web app identities, requested/granted
+  scopes, [named Context access](#named-context-access) and token-claim
   continuity. Discovery sends no credentials; exchanges use the bound token endpoint.
 - `./oauth/host`: helpers for session coordinators that persist and resume OAuth
   state (stored-credential parsing, refresh continuity, callback and binding
-  validation, scope lists, callback-URL and did:web checks). app-sdk uses them;
+  validation, scope and access lists, callback-URL and did:web checks). app-sdk uses them;
   ordinary apps and scripts do not need them.
 - `./edit`: conservative editing on top of a context view (see below).
 
@@ -60,6 +61,70 @@ consent page anyway, so the person can change what the app may access.
 the person is signed in there and the app's grant stands, otherwise with
 `login_required`, `consent_required` or `interaction_required`. The host must
 not send it again on that answer without the person's action, or it loops.
+
+### Named Context access
+
+An ordinary sign-in lets the person choose what the app may use, and each new
+choice replaces the one before. An app that knows what it needs can name it
+instead. The Pod then asks about exactly that and keeps every other grant:
+
+```ts
+import {
+  exchangeAuthorization,
+  grantsCover,
+  prepareAuthorization,
+  type ContextAccess,
+  type OAuthBinding,
+} from '@sempods/client-sdk/oauth';
+
+export async function askToReadNotes(
+  { pod, client }: OAuthBinding,
+  signIn: (url: string) => Promise<URL>, // opens url, returns the callback
+) {
+  if (!pod.supportsNamedAccess) return undefined; // offer an ordinary sign-in
+  const access: readonly ContextAccess[] = [
+    { identifier: `${pod.podUrl}/_system/contexts/notes`, actions: ['read'] },
+  ];
+  const { attempt, url } = await prepareAuthorization(
+    { pod, client },
+    { access },
+  );
+  const result = await exchangeAuthorization(attempt, await signIn(url));
+  return { result, granted: grantsCover(result.reportedGrants, access) };
+}
+```
+
+- **What to name.** A Context's IRI with `read`, `write`, their `**` forms or
+  `manage**`, or the Pod's `{pod}/_system/contexts` with `read**` or `manage**`
+  for all its Contexts. `**` includes everything below, also later Contexts.
+  Each right stands on its own: `write` includes no reading, `manage**` neither
+  reading nor writing. Ask for `read` when the app only reads; that takes away
+  no `write` the app was granted earlier.
+- **Older Pods.** Without `supportsNamedAccess`, `prepareAuthorization` refuses
+  `access` as `configuration` with `field: 'authorization_details_types_supported'`.
+  It never falls back by itself, because an ordinary consent replaces all grants
+  of the app. Facts stored by 0.11.0 lack the field; discover the Pod again.
+- **What was granted.** The person may approve less, so compare the answer.
+  `reportedGrants` lists all grants of the app when the Pod answered; every
+  exchange and refresh replaces it. `[]` means none. Absent means unknown: the
+  Pod sent no report or a malformed one, and the tokens are valid all the same.
+  The two cases are not told apart, nor are an older Pod and one with a
+  malformed type list in its metadata.
+- **`grantsCover` compares lists.** It says whether that report covers `access`,
+  not whether the Pod still allows it: grants change at any time, also on
+  another device, and the Pod decides on every request. Which Contexts exist
+  and what the app may do there now is in the catalogue. Only `manage**` on
+  `{pod}/_system/contexts` covers administering the whole Pod.
+- **Refresh.** Pass the scopes granted last as `binding.scopes`, not those of
+  the attempt, or a refresh may widen them again. The SDK adds no access to a
+  token request.
+- **Private names.** The Context IRIs stand in the authorization URL, which the
+  browser, its history and server logs may keep. `state` and PKCE do not protect
+  them from being changed on the way either
+  ([RFC 9396 §12](https://www.rfc-editor.org/rfc/rfc9396.html#section-12)).
+- **Storage.** `attempt.access` keeps what was asked over the redirect; validate
+  a stored one with `accessList(value, podUrl)` from `./oauth/host`.
+  `parseStoredCredentials` leaves the report out, since it would be outdated.
 
 `OAuthBinding` contains only Pod, client and scope facts. Preparation returns
 state and PKCE verifier; code/refresh exchanges capture a detached binding before

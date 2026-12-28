@@ -15,5 +15,7 @@ export {
   refreshAuthorization,
 } from './authorization.js';
 export type { AuthorizationAttempt, ExchangeResult } from './authorization.js';
+export { grantsCover } from './access.js';
+export type { ContextAccess, ContextPermission } from './access.js';
 export type { OAuthBinding } from './binding.js';
 // Persistence/resume helpers for session coordinators live in `./oauth/host`.

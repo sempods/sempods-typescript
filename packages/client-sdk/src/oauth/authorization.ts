@@ -4,11 +4,25 @@ import type { DiscoveryOptions } from './discovery.js';
 import { validateOAuthBinding, type OAuthBinding } from './binding.js';
 import { scopeList } from './scopes.js';
 import { OAuthError, type OAuthProblem } from './errors.js';
+import {
+  accessList,
+  authorizationDetails,
+  grantReport,
+  type ContextAccess,
+} from './access.js';
+import { record } from './record.js';
 import { ABSOLUTE_IRI } from '../iri.js';
 
 export interface AuthorizationAttempt extends OAuthBinding {
   readonly state: string;
   readonly verifier: string;
+  /**
+   * The named access asked for, one entry per identifier; absent for an
+   * ordinary sign-in. It is what was asked, not what was approved: compare it
+   * with the answer's `reportedGrants` (`grantsCover`). As the binding of a
+   * later request it asks for nothing again.
+   */
+  readonly access?: readonly ContextAccess[];
 }
 
 export interface ExchangeResult {
@@ -20,6 +34,18 @@ export interface ExchangeResult {
   readonly subject: string;
   readonly expiresAt: number;
   readonly scopes: readonly string[];
+  /**
+   * All grants of this app for the person when the Pod sent this answer
+   * (SPS-AUTH-083), one entry per identifier. It replaces every earlier
+   * report: an answer may hold more, fewer or other grants. `[]` says that the
+   * app has none. Absent means unknown: the answer has no report, or one that
+   * breaks its shape; the tokens are valid all the same. Only a Pod whose
+   * discovery lists the type (`supportsNamedAccess`) promises a complete report.
+   *
+   * A snapshot: grants can change at any time after it, also on another
+   * device. `parseStoredCredentials` therefore never returns it.
+   */
+  readonly reportedGrants?: readonly ContextAccess[];
 }
 
 type ProtocolOptions = {
@@ -38,11 +64,27 @@ type ProtocolOptions = {
  * it again on its own error answer without a person's action: that is a
  * redirect loop. The attempt does not record the prompt: the exchange is the
  * same either way.
+ *
+ * `access` names what the app needs (SPS-AUTH-075, -078). The person decides
+ * about exactly that, and every grant the app already has stays. An ordinary
+ * request without it lets the person choose anew, and that choice replaces all
+ * grants of the app (SPS-AUTH-077). A Pod that does not list the type
+ * (`supportsNamedAccess`) is therefore a `configuration` failure with the field
+ * `authorization_details_types_supported`, never a silent ordinary request;
+ * access that no Pod accepts has the field `access`. Scopes stay separate: a
+ * named request asks for none unless `scopes` says so.
+ *
+ * The identifiers stand in the URL, which the browser, its history and the
+ * Pod's logs may keep, and neither `state` nor PKCE protects them from being
+ * changed on the way (RFC 9396 §12, §13). Compare the answer's
+ * `reportedGrants` rather than assume that the request arrived as sent.
  */
 export async function prepareAuthorization(
   input: Omit<OAuthBinding, 'scopes'> & { readonly scopes?: readonly string[] },
   options: Pick<ProtocolOptions, 'development'> & {
     readonly prompt?: 'consent' | 'none';
+    /** At least one entry; entries for the same identifier are merged. */
+    readonly access?: readonly ContextAccess[];
   } = {},
 ): Promise<{ readonly attempt: AuthorizationAttempt; readonly url: string }> {
   if (
@@ -56,6 +98,15 @@ export async function prepareAuthorization(
     options.development,
   );
   const scopes = binding.scopes;
+  const access =
+    options.access === undefined
+      ? undefined
+      : accessList(options.access, binding.pod.podUrl);
+  if (access && !binding.pod.supportsNamedAccess)
+    throw new OAuthError(
+      'configuration',
+      'authorization_details_types_supported',
+    );
   const verifier = oauth.generateRandomCodeVerifier();
   const state = oauth.generateRandomState();
   const url = new URL(binding.pod.endpoints.authorization);
@@ -72,14 +123,18 @@ export async function prepareAuthorization(
   else url.searchParams.delete('scope');
   if (options.prompt) url.searchParams.set('prompt', options.prompt);
   else url.searchParams.delete('prompt');
+  if (access)
+    url.searchParams.set('authorization_details', authorizationDetails(access));
+  else url.searchParams.delete('authorization_details');
   return {
-    attempt: Object.freeze({ ...binding, state, verifier }),
+    attempt: Object.freeze({
+      ...binding,
+      state,
+      verifier,
+      ...(access ? { access } : {}),
+    }),
     url: url.href,
   };
-}
-
-export function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -140,7 +195,10 @@ export function validateAuthorizationCallback(
       const link = providerLink(callback, attempt.pod.issuer);
       throw new OAuthError(
         authorizationProblem(error.error),
-        undefined,
+        // The Pod refused the named access itself (SPS-AUTH-075).
+        error.error === 'invalid_authorization_details'
+          ? 'authorization_details'
+          : undefined,
         undefined,
         'authorization',
         link,
@@ -238,7 +296,13 @@ export async function exchangeAuthorization(
   }
 }
 
-/** A single exchange only. The coordinator owns sharing, consumption and publication. */
+/**
+ * A single exchange only. The coordinator owns sharing, consumption and
+ * publication. Pass the scopes granted last as `binding.scopes`: a refresh may
+ * return fewer but never others, and the scopes of the attempt can be wider
+ * than what was granted. Named access is never repeated here (SPS-AUTH-084);
+ * the answer reports all current grants.
+ */
 export async function refreshAuthorization(
   binding: OAuthBinding,
   refreshToken: string,
@@ -379,12 +443,18 @@ function checkedTokens(
     )
       throw new OAuthError('claims');
   }
+  // A broken report never costs the tokens: the refresh token is spent already.
+  const reportedGrants = grantReport(
+    tokens.authorization_details,
+    binding.pod.podUrl,
+  );
   return {
     accessToken: tokens.access_token,
     ...(tokens.refresh_token === undefined
       ? {}
       : { refreshToken: tokens.refresh_token }),
     ...claims,
+    ...(reportedGrants ? { reportedGrants } : {}),
   };
 }
 

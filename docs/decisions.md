@@ -448,20 +448,37 @@ keeping session authority and pending work in one place. See [widgets](widgets.m
 
 ## Read-only is the app's choice, not a grant
 
-An app cannot ask a Pod for read access only. The standard delegation flow
-defines no way for an app to request per-context grants or a permission level;
-the person selects contexts at consent time
-([SPS-AUTH-024](https://github.com/sempods/sempods-spec/blob/5e2baab8a224e06a6759e39788b3e876e44293f5/spec/core/auth.md#SPS-AUTH-024)),
-and the Pod enforces what was granted. app-sdk has no read-only mode. An app that
-only reads leaves out the write APIs; a Pod overview through `BoundPod` has none
-to call. That restricts the app's code, not its authority, and the person
-consenting cannot see the difference.
+An ordinary sign-in, the only one app-sdk offers, cannot ask a Pod for read
+access only: the person selects contexts at consent time
+([SPS-AUTH-024](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-024)),
+and the Pod enforces what was granted. A host that runs client-sdk's OAuth steps
+itself can name Contexts and ask for `read` on them, where the Pod supports it
+([named Context access](../packages/client-sdk/README.md#named-context-access));
+app-sdk follows with [#517](https://github.com/sempods/sempods-typescript/issues/517).
+Such a request only adds, so it takes away no `write` grant from an earlier
+consent ([SPS-AUTH-078](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-078)).
+
+app-sdk has no read-only mode. An app that only reads leaves out the write APIs;
+a Pod overview through `BoundPod` has none to call. That restricts the app's
+code, not its authority, and the person consenting cannot see the difference.
 
 _Why:_ an SDK switch that disables write hooks would look like a permission while
-the granted access still allows writes. A read-only request that the consent
-screen can show needs a protocol decision first. Until then,
-[local testing](local-testing.md#test-an-app-that-only-reads) explains how to
+the granted access still allows writes.
+[Local testing](local-testing.md#test-an-app-that-only-reads) explains how to
 keep an app read-only and check it.
+
+## A named request never becomes an ordinary one
+
+`prepareAuthorization` refuses `access` for a Pod that does not list the
+authorization details type, instead of signing in without it. It accepts the
+tokens of an answer whose grant report is missing or malformed, and says that
+the grants are unknown.
+
+_Why:_ an ordinary consent replaces all grants of the app
+([SPS-AUTH-077](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-077)),
+so a silent fallback could cost the app access it already has. A refused token
+answer would cost the session: the refresh token is spent by then. The report is
+a snapshot, so it is not part of the stored credentials.
 
 ## Captured work outlives access, not authorization
 

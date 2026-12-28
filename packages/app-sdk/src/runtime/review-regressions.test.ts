@@ -267,7 +267,7 @@ it('stores a claim without access token at the moment the refresh is dispatched'
     resend: { refreshToken: 'refresh-private' },
   });
   expect(JSON.stringify(atDispatch).match(/refresh-private/g)).toHaveLength(1);
-  expect(JSON.stringify(atDispatch)).not.toMatch(/eyJ|access/i);
+  expect(JSON.stringify(atDispatch)).not.toMatch(/eyJ|access_?token/i);
   expect((await store.read(f.id))?.value).toMatchObject({ kind: 'ready' });
   store.close();
 });

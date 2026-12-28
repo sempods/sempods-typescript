@@ -11,8 +11,13 @@ globalThis.fetch = (...args) => {
 };
 const { bearer, createPod, decodeCatalogue } =
   await import('@sempods/client-sdk');
-const { discoverPod, prepareAuthorization } =
-  await import('@sempods/client-sdk/oauth');
+const {
+  discoverPod,
+  exchangeAuthorization,
+  grantsCover,
+  prepareAuthorization,
+} = await import('@sempods/client-sdk/oauth');
+const { accessList } = await import('@sempods/client-sdk/oauth/host');
 const {
   classifyDate,
   createResourceEditor,
@@ -169,6 +174,9 @@ const server = createServer((req, res) => {
     grant_types_supported: ['authorization_code'],
     token_endpoint_auth_methods_supported: ['none'],
     code_challenge_methods_supported: ['S256'],
+    authorization_details_types_supported: [
+      'https://schema.sempods.org/authorization/context-access',
+    ],
   };
   const body =
     req.url === '/alice/.well-known/oauth-protected-resource'
@@ -191,24 +199,86 @@ try {
   assert.equal(discovery.scopes.resource, null);
   assert.equal(discovery.supportsRefreshToken, false);
   assert.equal(requests, 2);
-  const authorization = await prepareAuthorization(
-    {
-      pod: discovery,
-      client: {
-        kind: 'did-web',
-        clientId: 'did:web:app.example',
-        podUrl: pod,
-        issuer: pod,
-        redirectUri: 'https://app.example/callback',
-      },
-      scopes: ['tasks'],
+  const binding = {
+    pod: discovery,
+    client: {
+      kind: 'did-web',
+      clientId: 'did:web:app.example',
+      podUrl: pod,
+      issuer: pod,
+      redirectUri: 'https://app.example/callback',
     },
-    { development: 'loopback-http' },
-  );
+    scopes: ['tasks'],
+  } as const;
+  const authorization = await prepareAuthorization(binding, {
+    development: 'loopback-http',
+  });
   assert.equal(new URL(authorization.url).searchParams.get('scope'), 'tasks');
   assert.equal('connectionId' in authorization.attempt, false);
   assert.equal('expiresAt' in authorization.attempt, false);
+  assert.equal('access' in authorization.attempt, false);
+  // Named access through the packed entries.
+  const access = [
+    { identifier: `${pod}/_system/contexts/tasks`, actions: ['read'] },
+  ] as const;
+  const named = await prepareAuthorization(
+    { ...binding, scopes: [] },
+    { access, development: 'loopback-http' },
+  );
+  assert.equal(new URL(named.url).searchParams.has('scope'), false);
+  assert.deepEqual(named.attempt.access, access);
+  assert.deepEqual(accessList(named.attempt.access, pod), access);
   assert.equal(requests, 2); // Preparation is portable computation, without browser/storage/I/O.
+  for (const [attempt, details, reported] of [
+    [authorization.attempt, undefined, undefined],
+    [
+      named.attempt,
+      [
+        {
+          type: 'https://schema.sempods.org/authorization/context-access',
+          identifier: `${pod}/_system/contexts`,
+          actions: ['read**'],
+        },
+      ],
+      [{ identifier: `${pod}/_system/contexts`, actions: ['read**'] }],
+    ],
+  ] as const) {
+    const part = (value: unknown) =>
+      Buffer.from(JSON.stringify(value)).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    const token = [
+      part({ alg: 'RS256' }),
+      part({
+        iss: pod,
+        client_id: binding.client.clientId,
+        sub: 'urn:person:me',
+        iat: now,
+        exp: now + 60,
+        scope: '',
+      }),
+      'c2ln',
+    ].join('.');
+    const result = await exchangeAuthorization(
+      attempt,
+      new URL(
+        `${binding.client.redirectUri}?code=fixture&state=${attempt.state}`,
+      ),
+      {
+        development: 'loopback-http',
+        fetch: async () =>
+          Response.json({
+            access_token: token,
+            token_type: 'Bearer',
+            ...(details ? { authorization_details: details } : {}),
+          }),
+      },
+    );
+    assert.deepEqual(result.reportedGrants, reported);
+    assert.equal(
+      grantsCover(result.reportedGrants, access),
+      reported !== undefined,
+    );
+  }
 
   const tasksPod = createPod(pod, {
     auth: bearer('node-token'),

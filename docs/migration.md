@@ -91,6 +91,28 @@ Typed test doubles of `PodActions` add the member.
 conditions. Before, it still opened its step, whose own controls were disabled
 during startup, without durable storage and during a guarded change.
 
+## Pending release: named Context access
+
+The source lets client-sdk's OAuth steps ask for access to named Contexts and
+read the Pod's grant report (#516). This is not part of published 0.11.0.
+app-sdk does not use it yet, and an app that only uses app-sdk changes nothing.
+
+A host that calls `prepareAuthorization` itself can pass `access` and compare
+the answer with `grantsCover`
+([named Context access](../packages/client-sdk/README.md#named-context-access)).
+Ordinary sign-ins, stored credentials and signatures stay as they are, except
+that an `authorization_details` parameter in the Pod's authorization endpoint
+is now dropped, as `scope` and `prompt` already are.
+
+- **Types.** `PodDiscovery` gains `supportsNamedAccess`, `AuthorizationAttempt`
+  gains `access` and `ExchangeResult` gains `reportedGrants`, all optional. Code
+  that lists every key of one of them, extends one with a field of that name, or
+  passes an options object with its own `access` no longer compiles.
+- **Stored data.** Discover the Pod again before a named request: facts stored
+  by 0.11.0 lack `supportsNamedAccess`. An open tab with 0.11.0 drops `access`
+  when it rewrites an attempt. The sign-in still completes, but the attempt no
+  longer says what was asked.
+
 ## From 0.10.0 to 0.11.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to

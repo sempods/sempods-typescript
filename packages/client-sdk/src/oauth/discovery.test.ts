@@ -106,6 +106,7 @@ describe('pod-local OAuth discovery', () => {
       },
       supportsRefreshToken: true,
       authorizationResponseIssSupported: false,
+      supportsNamedAccess: false,
     });
     expect(Object.isFrozen(result)).toBe(true);
     expect(Object.isFrozen(result.endpoints)).toBe(true);
@@ -381,6 +382,32 @@ describe('pod-local OAuth discovery', () => {
     expect(result.scopes).toEqual({ resource: null, authorizationServer: [] });
     expect(result.supportsRefreshToken).toBe(false);
   });
+
+  const contextAccess =
+    'https://schema.sempods.org/authorization/context-access';
+  it.each<[unknown, boolean]>([
+    [[contextAccess], true],
+    [['https://example.com/other', contextAccess], true],
+    [[`${contextAccess}/`], false],
+    [[], false],
+    [undefined, false],
+    // A malformed list never keeps a Pod from an ordinary sign-in.
+    [contextAccess, false],
+    [[contextAccess, null], false],
+    [null, false],
+  ])(
+    'reads support for named access from %j (SPS-AUTH-074)',
+    async (types, supported) => {
+      const result = await discoverPod(alice, {
+        fetch: fixture(
+          alice,
+          {},
+          { authorization_details_types_supported: types },
+        ),
+      });
+      expect(result.supportsNamedAccess).toBe(supported);
+    },
+  );
 
   it.each([
     null,
