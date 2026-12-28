@@ -39,6 +39,14 @@ const PERMISSIONS: Readonly<Record<ContextPermission, true>> = {
   'manage**': true,
 };
 
+/**
+ * The characters of an IRI path, unescaped (RFC 3987 §2.2, `ipchar` and `/`).
+ * `isContextIri` parses with `URL`, which escapes others such as `<` instead
+ * of refusing them; a Pod refuses such an identifier.
+ */
+const IRI_PATH =
+  /^(?:(?!\p{NChar})[\w\-.~!$&'()*+,;=:@/\u{A0}-\u{D7FF}\u{F900}-\u{FFEF}\u{10000}-\u{DFFFF}\u{E1000}-\u{EFFFF}])+$/u;
+
 function isPermission(value: unknown): value is ContextPermission {
   return typeof value === 'string' && Object.hasOwn(PERMISSIONS, value);
 }
@@ -54,7 +62,11 @@ function checked(
   const permissions: unknown[] = [...(actions as readonly unknown[])];
   const namespace = identifier === podUrl + NAMESPACE;
   if (
-    !(namespace || isContextIri(identifier, podUrl)) ||
+    !(
+      namespace ||
+      (isContextIri(identifier, podUrl) &&
+        IRI_PATH.test(identifier.slice(podUrl.length)))
+    ) ||
     permissions.length === 0 ||
     new Set(permissions).size !== permissions.length ||
     !permissions.every(isPermission) ||
@@ -143,7 +155,8 @@ export function grantReport(
  *
  * It compares the two lists and nothing else. A report describes the moment
  * the Pod sent it, and the Pod decides on every request. Without a report, for
- * an empty `access` and for an entry no Pod accepts, the answer is `false`.
+ * an empty `access` and for a missing entry or one no Pod accepts, the answer
+ * is `false`.
  */
 export function grantsCover(
   reportedGrants: readonly ContextAccess[] | undefined,
@@ -152,7 +165,8 @@ export function grantsCover(
   const grants = (reportedGrants ?? []).flatMap((entry) => located(entry));
   return (
     access.length > 0 &&
-    access.every((entry) => {
+    // `every` skips the holes of a sparse array; they are no covered access.
+    Array.from(access).every((entry) => {
       const [wanted] = located(entry);
       return (
         wanted !== undefined &&
@@ -174,7 +188,9 @@ interface Located extends ContextAccess {
  * in an identifier is its Pod's, also for a Pod whose own address looks like a
  * Context of another one.
  */
-function located({ identifier, actions }: ContextAccess): readonly Located[] {
+function located(entry: unknown): readonly Located[] {
+  if (!record(entry) || typeof entry.identifier !== 'string') return [];
+  const { identifier, actions } = entry;
   const podUrl = identifier.slice(0, identifier.lastIndexOf(NAMESPACE));
   try {
     canonicalPodUrl(podUrl, 'loopback-http');

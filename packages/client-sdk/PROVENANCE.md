@@ -154,8 +154,10 @@ SPS-AUTH-073–085, SPS-GRANT-005–007, -028 and -033, and SPS-CTX-010 and -013
 both token exchanges, the callback check and `grantsCover`. Its consents test
 how the client reads the outcome, not the Pod's decision. In
 `sempods/sempods-kotlin` at `184bd98a` the server does not read
-`authorization_details` yet, so there is nothing to cross-read. Source reading
-and deterministic fixtures only, no live Pod.
+`authorization_details` yet, so there is nothing to cross-read. Its rule for
+Context names (`ContextPathRules`, `IriSyntax`) is: only RFC 3987 characters, as
+the client requires for named access. Source reading and deterministic fixtures
+only, no live Pod.
 
 No source licence file was found at the source revisions above; they and this
 port are by the same author. Since 0.1.0 this package, including the ported code,

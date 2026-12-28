@@ -262,6 +262,32 @@ describe('asking for named access', () => {
     expect(next.attempt).not.toHaveProperty('access');
   });
 
+  it('takes exactly the characters an IRI path may have (RFC 3987 §2.2)', () => {
+    const named = (name: string) => [
+      { identifier: at(name), actions: ['read'] },
+    ];
+    for (const name of [
+      "a-b.c_~!$&'()*+,;=:@9",
+      'grüße',
+      '日本語',
+      '\u{1F33B}',
+    ])
+      expect(accessList(named(name), POD), name).toEqual(named(name));
+    for (const name of [
+      ...'<>"{}|^`[]\\',
+      '\u0085', // a control character
+      '\uE000', // private use
+      '\uFDD0', // a noncharacter
+      '\uFFFD', // a replacement character
+      '\u{E0041}', // a tag
+      '\uD800', // a lone surrogate
+    ])
+      expect(
+        () => accessList(named(`notes/${name}draft`), POD),
+        `U+${name.codePointAt(0)?.toString(16)}`,
+      ).toThrow(expect.objectContaining({ problem: 'configuration' }));
+  });
+
   it('validates stored access again for its Pod', () => {
     const stored: unknown = JSON.parse(
       JSON.stringify(grants('notes#read', 'notes#write', '/#manage**')),
@@ -351,6 +377,14 @@ describe('reported grants', () => {
     [
       'one broken entry beside a valid one',
       [...notes, { ...notes[0], identifier: at('family'), actions: [] }],
+      undefined,
+    ],
+    [
+      'a name no IRI can have beside a valid grant',
+      wire([
+        ...grants('/#manage**'),
+        { identifier: at('notes/<draft>'), actions: ['read'] },
+      ]),
       undefined,
     ],
   ])('reads %s as a whole or not at all', async (_name, details, expected) => {
@@ -461,6 +495,20 @@ describe('grantsCover', () => {
         ),
         identifier,
       ).toBe(false);
+  });
+
+  it('is false when an entry is missing from the request', () => {
+    const [notes] = grants('notes#read');
+    const partly = new Array<ContextAccess>(2);
+    partly[0] = notes!;
+    for (const access of [
+      new Array<ContextAccess>(1),
+      partly,
+      [notes, undefined] as ContextAccess[],
+      [{}] as ContextAccess[],
+    ])
+      for (const report of [undefined, [], grants('/#read**')])
+        expect(grantsCover(report, access)).toBe(false);
   });
 
   it('keeps Pods apart, also one whose address looks like a Context', () => {
