@@ -184,7 +184,7 @@ The one API map of these guides. Entries: **app** = `@sempods/app-sdk`,
 | [Name a row's source](#naming-a-rows-source)                                      | `useContextSources` (React), `SourceBadge` (app-ui)                        | Optional `podNames`; `of({ connection, context })` per row                   |
 | [Share more Contexts with the app](#changing-what-the-app-may-access)             | `AppAccess`, `useContexts().share()` (React), `ContextSwitch` (app-ui)     | Own control: `authorize(id, { intent: 'change-sharing' })`                   |
 | [Add another Pod while signed in](#adding-another-pod-while-signed-in)            | `PodChooser` (React)                                                       | Optional `podNames`, `podAddressPrefix`; place it in the app's own panel     |
-| [Pod actions in an own panel](#pod-actions-in-an-own-panel)                       | `usePodActions` (React)                                                    | Optional `podView`, `signOut`; `of(id)` per row, `run(id, key)`              |
+| [Pod actions in an own panel](#pod-actions-in-an-own-panel)                       | `usePodActions` (React)                                                    | Optional `podView`, `signOut`; `of(id)` per row, `run(id, key)`, `held`      |
 | [Create in another Context](#creating-in-an-explicit-context)                     | `useCreation` with `context` (React), `bindCreation` (app)                 | The Context IRI; one hook per Context                                        |
 | [Read across the Pod](#pod-overviews-with-contexts-on-demand)                     | `usePodLoad` (React)                                                       | `pod.sparql.select`/`construct`; provider `contextSelection="on-demand"`     |
 | [Search across Pods](#search-across-pods)                                         | `usePodLoad` with `runtime.bindPod(id)` (React)                            | `pod.find(text)`; one source per connection                                  |
@@ -1855,7 +1855,8 @@ function AppContent() {
 - **Connect another Pod** follows the list (`mode="multiple"`, while sign-in
   and `allowedPods` permit another Pod). It opens a step in the same dialog
   with the sign-in's Pod chooser and **Back** (Escape too), which returns the
-  focus to it. Without a connected Pod, management is that chooser.
+  focus to it. It is disabled while the Pods' actions are held, except by one
+  Pod's **Try again**. Without a connected Pod, management is that chooser.
 - These are the catalogue's rights for this session, not whether a Context is
   shared or public; changing them is the Pod's consent behind **Change
   access** ([changing sharing](#changing-what-the-app-may-access)). Opening
@@ -1871,26 +1872,33 @@ renders from the same list, so labels, guards and session states match
 `AppAccess`:
 
 ```tsx
-function PodRows() {
+function PodRows({ onAdd }: { onAdd: () => void }) {
   const { connections } = useAppState();
   const pods = usePodActions({ podView: 'combined' });
-  return connections.map((connection) => {
-    const { actions, held, failure } = pods.of(connection.id);
-    return (
-      <div key={connection.id} role="group" aria-label={connection.podUrl}>
-        {actions.map((action) => (
-          <button
-            key={action.key}
-            disabled={held}
-            onClick={() => void pods.run(connection.id, action.key)}
-          >
-            {action.label}
-          </button>
-        ))}
-        {failure && <p role="alert">{failure}</p>}
-      </div>
-    );
-  });
+  return (
+    <>
+      {connections.map((connection) => {
+        const { actions, held, failure } = pods.of(connection.id);
+        return (
+          <div key={connection.id} role="group" aria-label={connection.podUrl}>
+            {actions.map((action) => (
+              <button
+                key={action.key}
+                disabled={held}
+                onClick={() => void pods.run(connection.id, action.key)}
+              >
+                {action.label}
+              </button>
+            ))}
+            {failure && <p role="alert">{failure}</p>}
+          </div>
+        );
+      })}
+      <button disabled={pods.held} onClick={onAdd}>
+        Add a Pod
+      </button>
+    </>
+  );
 }
 ```
 
@@ -1908,6 +1916,10 @@ function PodRows() {
 - Disable a row's actions while `held`, and show `failure` in its row. A
   held Pod's `run` does nothing either, and `run` always checks the Pod's
   current actions, also when an app's menu kept it from an earlier render.
+- Disable the panel's own controls for the whole list, such as one that opens
+  `PodChooser`, while `pods.held`: during startup, without durable storage and
+  during a guarded change, also one the panel started. Management's **Connect
+  another Pod** follows the same rule. One Pod's **Try again** does not set it.
 - `failure` also says when a sign-out or removal could not be saved on this
   device; it stays until **Try again** saves it, also in a panel mounted later.
 - Check what the app may use in a Pod when its row opens
