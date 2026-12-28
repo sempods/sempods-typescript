@@ -146,6 +146,19 @@ dynamically registered and a standing grant, and answer `login_required` or
 answer. The SDK still never sends `login` or another value. This is source
 reading and deterministic fixtures, not live wire evidence.
 
+Named Context access (#516) was checked on 2026-12-28 against
+`sempods/sempods-spec` at `4a33f5d74e6100aad0fa1a2fc56b4843ab993685`:
+SPS-AUTH-073–085, SPS-GRANT-005–007, -028 and -033, and SPS-CTX-010 and -013.
+`examples/grants/requests.yaml` of that revision is converted to
+`src/fixtures/grant-requests.json` and runs through `prepareAuthorization`,
+both token exchanges, the callback check and `grantsCover`. Its consents test
+how the client reads the outcome, not the Pod's decision. In
+`sempods/sempods-kotlin` at `184bd98a` the server does not read
+`authorization_details` yet, so there is nothing to cross-read. Its rule for
+Context names (`ContextPathRules`, `IriSyntax`) is: only RFC 3987 characters, as
+the client requires for named access. Source reading and deterministic fixtures
+only, no live Pod.
+
 No source licence file was found at the source revisions above; they and this
 port are by the same author. Since 0.1.0 this package, including the ported code,
 is licensed under the Apache License, Version 2.0 (see LICENSE and NOTICE).

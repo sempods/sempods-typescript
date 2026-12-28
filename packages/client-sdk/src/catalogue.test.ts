@@ -54,6 +54,9 @@ it('reports each caller right on its own (SPS-CTX-033/034)', () => {
   expect(rights([], [tasks], [])).toEqual([
     { ...none, iri: tasks, writable: true },
   ]);
+  expect(rights([], [tasks], [tasks])).toEqual([
+    { ...none, iri: tasks, writable: true, manageable: true },
+  ]);
 });
 
 it('distinguishes a valid empty catalogue from malformed or legacy responses', () => {

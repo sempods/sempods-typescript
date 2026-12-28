@@ -10,4 +10,5 @@ export {
 } from './authorization.js';
 export { validateOAuthBinding } from './binding.js';
 export { scopeList } from './scopes.js';
+export { accessList } from './access.js';
 export { callbackUrl, checkDidWeb } from './client-identity.js';

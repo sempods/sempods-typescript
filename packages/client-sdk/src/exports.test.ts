@@ -29,6 +29,7 @@ it.each([
       'createClientRegistry',
       'discoverPod',
       'exchangeAuthorization',
+      'grantsCover',
       'prepareAuthorization',
       'refreshAuthorization',
     ],
@@ -37,6 +38,7 @@ it.each([
     '@sempods/client-sdk/oauth/host',
     () => import('./oauth/host.js'),
     [
+      'accessList',
       'assertRefreshContinuity',
       'callbackUrl',
       'checkDidWeb',

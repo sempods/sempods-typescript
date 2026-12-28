@@ -21,7 +21,10 @@ export type OAuthProblem =
   | 'consent-required'
   /** `temporarily_unavailable` or `server_error`. */
   | 'provider-unavailable'
-  /** Any other error code. */
+  /**
+   * Any other error code. `field` is `authorization_details` when the Pod
+   * refused the named access itself (`invalid_authorization_details`).
+   */
   | 'rejected'
   | 'exchange'
   | 'invalid-client'

@@ -1,6 +1,7 @@
 import * as oauth from 'oauth4webapi';
 import { canonicalPodUrl } from '../pod-url.js';
 import { SdkError, type PodFetch, type SdkFailure } from '../index.js';
+import { CONTEXT_ACCESS } from './access.js';
 
 type Failure = Extract<SdkFailure, { code: 'discovery' }>;
 type Stage = Exclude<Failure['stage'], 'challenge'>;
@@ -35,6 +36,14 @@ export interface PodDiscovery {
   readonly supportsRefreshToken: boolean;
   /** RFC 9207: require an issuer parameter on authorization responses when announced. */
   readonly authorizationResponseIssSupported: boolean;
+  /**
+   * The Pod lists the authorization details type for named access
+   * (SPS-AUTH-074): it takes `access` in a sign-in request and reports all
+   * grants with every token answer. `false` also for a malformed list, which
+   * does not keep a Pod from an ordinary sign-in. Absent in facts stored by
+   * 0.11.0 and earlier; discover the Pod again before a named request.
+   */
+  readonly supportsNamedAccess?: boolean;
 }
 
 /**
@@ -102,6 +111,7 @@ export async function discoverPod(
       'invalid-metadata',
       'authorization_response_iss_parameter_supported',
     );
+  const detailTypes: unknown = server.authorization_details_types_supported;
   const endpoints = Object.freeze({
     authorization: endpoint(server, 'authorization_endpoint', pod),
     token: endpoint(server, 'token_endpoint', pod),
@@ -121,6 +131,10 @@ export async function discoverPod(
     }),
     supportsRefreshToken: grants.includes('refresh_token'),
     authorizationResponseIssSupported: responseIssuer === true,
+    supportsNamedAccess:
+      Array.isArray(detailTypes) &&
+      detailTypes.every((type: unknown) => typeof type === 'string') &&
+      detailTypes.includes(CONTEXT_ACCESS),
   });
 }
 

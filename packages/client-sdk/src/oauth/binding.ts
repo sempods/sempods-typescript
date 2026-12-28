@@ -7,6 +7,7 @@ import {
 } from './discovery.js';
 import type { OAuthClient } from './client-registry.js';
 import { OAuthError } from './errors.js';
+import { record } from './record.js';
 import { scopeList } from './scopes.js';
 
 /** Portable protocol facts bound to one client and Pod, without session storage policy. */
@@ -14,9 +15,6 @@ export interface OAuthBinding {
   readonly scopes: readonly string[];
   readonly pod: PodDiscovery;
   readonly client: OAuthClient;
-}
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 function freezeBinding(binding: OAuthBinding): OAuthBinding {
   Object.freeze(binding.client);
@@ -80,7 +78,10 @@ export function validateOAuthBinding(
     }
     if (
       typeof pod.supportsRefreshToken !== 'boolean' ||
-      typeof pod.authorizationResponseIssSupported !== 'boolean'
+      typeof pod.authorizationResponseIssSupported !== 'boolean' ||
+      // Absent in facts stored by 0.11.0 and earlier.
+      (pod.supportsNamedAccess !== undefined &&
+        typeof pod.supportsNamedAccess !== 'boolean')
     )
       throw new Error();
     return freezeBinding({
@@ -106,6 +107,9 @@ export function validateOAuthBinding(
         supportsRefreshToken: pod.supportsRefreshToken,
         authorizationResponseIssSupported:
           pod.authorizationResponseIssSupported,
+        ...(pod.supportsNamedAccess === undefined
+          ? {}
+          : { supportsNamedAccess: pod.supportsNamedAccess }),
       },
       scopes: requested,
       client: {
