@@ -1838,10 +1838,20 @@ try {
           },
         });
       });
-      await page
-        .getByRole('region', { name: 'Own Pod panel', exact: true })
-        .getByRole('button', { name: signOut, exact: true })
-        .click();
+      const panel = page.getByRole('region', {
+        name: 'Own Pod panel',
+        exact: true,
+      });
+      // The panel's add control is held while the sign-out runs (#509).
+      const add = panel.getByRole('button', { name: 'Add a Pod', exact: true });
+      assert.equal(await add.isEnabled(), true);
+      await add.evaluate((button) => {
+        window.addHolds = [];
+        new window.MutationObserver(() =>
+          window.addHolds.push(button.disabled),
+        ).observe(button, { attributeFilter: ['disabled'] });
+      });
+      await panel.getByRole('button', { name: signOut, exact: true }).click();
       // The gate offers the retry of the sign-out, never a sign-in (#238).
       const gate = page.locator('[data-sempods-ui="gate"]');
       const notice = gate.getByRole('alert');
@@ -1849,6 +1859,11 @@ try {
       const retry = gate.getByRole('button', { name: tryAgain, exact: true });
       assert.equal(await notice.textContent(), message);
       assert.equal(await page.getByText(message, { exact: true }).count(), 1);
+      await page.waitForFunction(() => window.addHolds.length >= 2);
+      assert.deepEqual(await page.evaluate(() => window.addHolds), [
+        true,
+        false,
+      ]);
       assert.equal(
         await page
           .getByLabel('Sign-out failure', { exact: true })

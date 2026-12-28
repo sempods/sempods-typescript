@@ -140,7 +140,8 @@ function ModalEvidence() {
 }
 /**
  * An app's own Pod panel with the SDK's per-Pod actions (#499). It places
- * only the sign-out; the gate and management keep the others.
+ * only the sign-out; the gate and management keep the others. Its control for
+ * the whole list follows the same guard (#509).
  */
 function OwnPodPanel() {
   const pods = usePodActions({ signOut: true });
@@ -160,6 +161,7 @@ function OwnPodPanel() {
           </button>
         ));
       })}
+      <button disabled={pods.held}>Add a Pod</button>
     </section>
   );
 }

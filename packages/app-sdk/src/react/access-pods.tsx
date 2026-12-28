@@ -174,6 +174,15 @@ export interface PodActionsOptions {
 
 /** The per-Pod actions of `AppAccess`, for an app's own Pod panel. */
 export interface PodActions {
+  /**
+   * Whether the panel as a whole is held now: during startup, without durable
+   * storage, or during a guarded change of any Pod, also one `run` started.
+   * Disable the panel's controls that belong to no single Pod with it, such as
+   * one that adds a Pod, as `AppAccess` does with **Connect another Pod**. An
+   * action that holds only its own Pod (a retry) leaves it `false`; a Pod's
+   * actions follow `of(connectionId).held` instead.
+   */
+  readonly held: boolean;
   /** The actions of one connection (`Connection.id`); none for an unknown one. */
   of(connectionId: string): PodActionRow;
   /**
@@ -213,8 +222,8 @@ interface RunnablePodAction extends PodAction {
  * ));
  */
 export function usePodActions(options: PodActionsOptions = {}): PodActions {
-  const { of, run } = usePodActionsWith(useAccessAction(), options);
-  return { of, run };
+  const { held, of, run } = usePodActionsWith(useAccessAction(), options);
+  return { held, of, run };
 }
 
 /** `usePodActions` on a guard the caller shares with its other controls. */
@@ -376,6 +385,7 @@ function usePodActionsWith(
     },
   });
   return {
+    held: unavailable,
     of(connectionId: string): PodActionRow {
       const entry = entryOf(connectionId);
       const failure = failureOf(connectionId);
@@ -466,7 +476,10 @@ export function PodManagement({
     const toggles =
       list.current?.querySelectorAll<HTMLElement>('.sp-pod-toggle');
     const active = connections.findIndex((entry) => entry.id === activeId);
-    (addButton.current ?? toggles?.[Math.max(active, 0)])?.focus();
+    // Going back while a change still runs finds the button held, which
+    // cannot take the focus either.
+    const add = addButton.current?.disabled ? null : addButton.current;
+    (add ?? toggles?.[Math.max(active, 0)])?.focus();
     // Only on mounting, coming back from connecting another Pod.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -751,6 +764,7 @@ export function PodManagement({
           ref={addButton}
           type="button"
           className="sp-pods-add"
+          disabled={pods.held}
           onClick={onAdd}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">

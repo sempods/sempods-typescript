@@ -417,6 +417,42 @@ it('focuses the Pod just opened once no other permitted Pod is left to connect',
   expect(document.activeElement).toBe(podToggle(bobs));
 });
 
+it('focuses the selected Pod when going back while the new one still opens (#509)', async () => {
+  const carol = 'https://pod.example/carol';
+  const f = fixture({ signIn: 'optional', allowedPods: [pod, bob, carol] });
+  const { runtime } = await f.login();
+  cleanups.push(() => runtime.dispose());
+  render(
+    <SempodsProvider runtime={runtime}>
+      <AppAccess appName="Tasks" open onClose={() => {}} />
+    </SempodsProvider>,
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Pods & access' });
+  const add = () =>
+    within(dialog).getByRole<HTMLButtonElement>('button', {
+      name: 'Connect another Pod',
+    });
+  fireEvent.click(add());
+  const reached = deferred<void>();
+  const connect = runtime.connect.bind(runtime);
+  vi.spyOn(runtime, 'connect').mockImplementation(async (...args) => {
+    await reached.promise;
+    return connect(...args);
+  });
+  await act(async () =>
+    within(dialog).getByRole('button', { name: 'Open' }).click(),
+  );
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  // Its trigger is held meanwhile and cannot take the focus.
+  expect(add().disabled).toBe(true);
+  const alices = within(dialog).getByRole('group', {
+    name: 'pod.example/alice',
+  });
+  expect(document.activeElement).toBe(podToggle(alices));
+  await act(async () => reached.resolve());
+  await waitFor(() => expect(add().disabled).toBe(false));
+});
+
 it('removes another Pod keeping the selected Pod’s drafts, also in an explicit Context', async () => {
   const { f, runtime } = await alicesAndBobs();
   f.setCatalogue(async (url) =>

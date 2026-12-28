@@ -52,7 +52,10 @@ afterEach(() => {
 const bob = 'https://pod.example/bob';
 let pods: PodActions | undefined;
 
-/** An app's own panel: one group per Pod, named by its address. */
+/**
+ * An app's own panel: one group per Pod, named by its address, and a control
+ * of its own for the whole list.
+ */
 function Panel(options: PodActionsOptions) {
   const actions = usePodActions(options);
   pods = actions;
@@ -77,6 +80,7 @@ function Panel(options: PodActionsOptions) {
           </div>
         );
       })}
+      <button disabled={actions.held}>Add a Pod</button>
     </section>
   );
 }
@@ -92,6 +96,11 @@ const keys = (podUrl: string) =>
   within(panelRow(podUrl))
     .queryAllByRole('button')
     .map((button) => button.getAttribute('data-key') as PodActionKey);
+/** Whether the panel's own add control and management's are disabled. */
+const addsDisabled = () =>
+  ['Add a Pod', 'Connect another Pod'].map(
+    (name) => screen.getByRole<HTMLButtonElement>('button', { name }).disabled,
+  );
 const idOf = (runtime: BrowserRuntime, podUrl: string) =>
   runtime.getSnapshot().find((entry) => entry.podUrl === podUrl)!.id;
 
@@ -311,6 +320,55 @@ it.each([
   },
 );
 
+it.each([
+  ['sign-out', 'disconnect'],
+  ['remove', 'forget'],
+] as const)(
+  'holds the panel’s add control as management’s own while a %s runs (#509)',
+  async (key, method) => {
+    const { runtime } = await alicesAndBobs();
+    show(runtime, { signOut: true });
+    await waitFor(() => expect(keys(pod)).toContain(key));
+    expect(addsDisabled()).toEqual([false, false]);
+    const saved = deferred<void>();
+    const original = runtime[method].bind(runtime);
+    vi.spyOn(runtime, method).mockImplementation(async (id: string) => {
+      await saved.promise;
+      return original(id);
+    });
+    let ran = Promise.resolve();
+    await act(async () => {
+      ran = pods!.run(idOf(runtime, pod), key);
+    });
+    expect(addsDisabled()).toEqual([true, true]);
+    await act(async () => {
+      saved.resolve();
+      await ran;
+    });
+    expect(addsDisabled()).toEqual([false, false]);
+  },
+);
+
+it('holds the panel’s add control without durable storage (#509)', async () => {
+  const f = fixture();
+  const { runtime } = await f.login();
+  cleanups.push(() => runtime.dispose());
+  vi.spyOn(runtime, 'initialize').mockResolvedValue({
+    storage: 'unavailable',
+    interaction: 'none',
+    unreadable: [],
+  });
+  // `AppAccess` shows its gate then, without management to compare with.
+  render(
+    <SempodsProvider runtime={runtime}>
+      <Panel />
+    </SempodsProvider>,
+  );
+  await act(async () => {});
+  expect(keys(pod)).toEqual(['share', 'remove']);
+  expect(pods!.held).toBe(true);
+});
+
 it('checks the Pod’s current actions when a kept `run` is called', async () => {
   const f = fixture();
   const { runtime, id } = await f.login();
@@ -381,6 +439,8 @@ it('offers an unreachable Pod its retry, holding only that Pod meanwhile', async
   const retried = pods!.run(idOf(next, bob), 'retry');
   await waitFor(() => expect(pods!.of(idOf(next, bob)).held).toBe(true));
   expect(pods!.of(idOf(next, pod)).held).toBe(false);
+  // Another Pod can still be added meanwhile (#509).
+  expect(addsDisabled()).toEqual([false, false]);
   // The hold also binds a panel that calls `run` without its disabled state.
   const forget = vi.spyOn(next, 'forget');
   await act(async () => pods!.run(idOf(next, bob), 'remove'));

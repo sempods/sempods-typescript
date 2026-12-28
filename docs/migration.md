@@ -76,6 +76,21 @@ An app with a `ContextSwitch` can pass `onManage` and drop the entry from its
 `AppAccess` ([one chooser across Pods](react-authoring.md#one-chooser-across-pods)).
 Without `onManage` the switch's menu is unchanged.
 
+## Pending release: an own panel's add control
+
+The source adds `held` to what `usePodActions` returns (#509). This is not
+part of published 0.11.0.
+
+An app whose own Pod panel has a control for the whole list, such as one that
+adds a Pod, disables it with `held` instead of deriving the state from
+`useAppState()`
+([Pod actions in an own panel](react-authoring.md#pod-actions-in-an-own-panel)).
+Typed test doubles of `PodActions` add the member.
+
+`AppAccess`'s **Connect another Pod** is now disabled under the same
+conditions. Before, it still opened its step, whose own controls were disabled
+during startup, without durable storage and during a guarded change.
+
 ## From 0.10.0 to 0.11.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to
