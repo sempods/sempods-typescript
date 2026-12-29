@@ -292,7 +292,13 @@ export function createAccessTracker() {
             causes[owner] = { ...existing, failure: startup.failure };
         } else if (leaving) {
           // Nothing to add while that connection signs out.
-        } else if (startup.interaction === 'failed')
+        } else if (startup.interaction === 'failed') {
+          // Named access was asked for beside a session that still works:
+          // the ordinary sign-in this prompt starts would replace the grants
+          // it has with a new choice. The app's own control asks again.
+          const stays =
+            startup.requestedAccess !== undefined &&
+            (session?.kind === 'active' || session?.kind === 'renewing');
           causes.push({
             key: 'callback\nsign-in-failed',
             reason: 'sign-in-failed',
@@ -300,10 +306,10 @@ export function createAccessTracker() {
             connectionId: attempt,
             // Without a known target, a new sign-in goes through the gate or
             // management, never by authorizing another connection.
-            actions: attempt ? ['sign-in', 'dismiss'] : ['dismiss'],
+            actions: attempt && !stays ? ['sign-in', 'dismiss'] : ['dismiss'],
             failure: startup.failure,
           });
-        else {
+        } else {
           const reason = startup.resumed
             ? 'sharing-unchanged'
             : 'sign-in-cancelled';

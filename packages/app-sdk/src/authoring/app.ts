@@ -1,5 +1,7 @@
+import { accessList } from '@sempods/client-sdk/oauth/host';
+import type { ContextAccess } from '@sempods/client-sdk/oauth';
 import type {
-  AuthorizationIntent,
+  AuthorizationRequest,
   BrowserRuntime,
   Connection,
   StartupReport,
@@ -747,9 +749,24 @@ export function createAppController(
    * of every connection.
    */
   const signingIn: Change = { on: 'all' };
-  /** `connect` signs in under `signIn: 'required'`; otherwise it only switches. */
-  const connectChange = (): Change =>
-    runtime.signIn === 'required' ? signingIn : switching;
+  /**
+   * `connect` signs in under `signIn: 'required'` or for named access;
+   * otherwise it only switches.
+   */
+  const connectChange = (access?: readonly ContextAccess[]): Change =>
+    runtime.signIn === 'required' || access ? signingIn : switching;
+  /**
+   * Named access as a Pod takes it. Checked before the person is asked about
+   * drafts or a Pod is added: a request that cannot be sent discards nothing.
+   */
+  function askable(
+    access: readonly ContextAccess[],
+    podUrl: string | undefined,
+  ) {
+    if (runtime.signIn === 'none' || podUrl === undefined)
+      throw new RuntimeError('configuration');
+    return accessList(access, podUrl);
+  }
   async function guard(
     action: () => void | Promise<void>,
     change: Change,
@@ -1030,19 +1047,40 @@ export function createAppController(
      * `authorize(id)` signs in. Guarded like `selectConnection`. A failed
      * retirement (`ended.saved === false`) rejects with `RuntimeError('storage')`;
      * retry `disconnect`/`forget` before connecting again.
+     *
+     * With `access` it signs in under `'optional'` too and asks for exactly
+     * that named access, as `authorize(id, { access })` does: a first sign-in
+     * for an app that knows what it needs. It leaves the page, so it asks
+     * about the drafts of every connection first.
      */
-    connect(url = defaultPodUrl) {
-      return guard(connecting(url), connectChange());
+    async connect(
+      url = defaultPodUrl,
+      options?: { readonly access?: readonly ContextAccess[] },
+    ) {
+      const access =
+        options?.access === undefined
+          ? undefined
+          : askable(options.access, url);
+      return guard(connecting(url, access), connectChange(access));
     },
     /**
      * Signs in to an existing connection, or, with
      * `{ intent: 'change-sharing' }`, asks its Pod to show the consent page so
-     * the person can change what this app may access (see
+     * the person can change what this app may access. `{ access }` asks the
+     * Pod for named access instead, beside the grants the app has (see
      * `BrowserRuntime.beginAuthorization`). Guarded like `selectConnection`;
      * failed retirement rejects with `RuntimeError('storage')` until retried.
      */
-    authorize(id: string, options?: { readonly intent?: AuthorizationIntent }) {
-      return guard(authorizing(id, options?.intent), signingIn);
+    async authorize(id: string, options?: AuthorizationRequest) {
+      const podUrl = runtime
+        .getSnapshot()
+        .find((connection) => connection.id === id)?.podUrl;
+      // An unknown connection is the runtime's to refuse.
+      const request =
+        options?.access !== undefined && podUrl !== undefined
+          ? { ...options, access: askable(options.access, podUrl) }
+          : options;
+      return guard(authorizing(id, request), signingIn);
     },
     /**
      * Guarded like `selectConnection`. `true` means the action ran, not that
@@ -1073,7 +1111,10 @@ export function createAppController(
       return true;
     },
   };
-  function connecting(url: string | undefined) {
+  function connecting(
+    url: string | undefined,
+    access?: readonly ContextAccess[],
+  ) {
     return async () => {
       callbackNotice = false;
       const connection =
@@ -1085,7 +1126,8 @@ export function createAppController(
       checkRetirement(connection);
       if (connection.session.kind === 'restoring')
         throw new RuntimeError('configuration');
-      if (runtime.signIn === 'required')
+      if (access) await runtime.beginAuthorization(connection.id, { access });
+      else if (runtime.signIn === 'required')
         await runtime.beginAuthorization(connection.id);
       activeId = connection.id;
       chosenBy = 'person';
@@ -1099,15 +1141,15 @@ export function createAppController(
     )
       throw new RuntimeError('storage');
   }
-  function authorizing(id: string, intent?: AuthorizationIntent) {
+  function authorizing(id: string, request?: AuthorizationRequest) {
     return async () => {
       callbackNotice = false;
       checkRetirement(
         runtime.getSnapshot().find((connection) => connection.id === id),
       );
-      return intent === undefined
+      return request === undefined
         ? runtime.beginAuthorization(id)
-        : runtime.beginAuthorization(id, { intent });
+        : runtime.beginAuthorization(id, request);
     };
   }
   /**
@@ -1174,7 +1216,9 @@ export function createAppController(
           return guarded(
             authorizing(
               id,
-              prompt.reason === 'missing-scopes' ? 'change-sharing' : undefined,
+              prompt.reason === 'missing-scopes'
+                ? { intent: 'change-sharing' }
+                : undefined,
             ),
             signingIn,
           );

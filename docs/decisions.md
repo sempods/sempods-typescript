@@ -233,6 +233,8 @@ Controller/provider `contextSelection: 'required' | 'on-demand'` defaults to
 `required`, preserving automatic catalogues and Context-based access UI.
 With `on-demand`, startup, restore and Pod read/recovery need no catalogue or
 description request, even with preset/remembered Contexts and several saved Pods.
+Only a callback whose code could not be exchanged reads the catalogue once, to
+find out whether the Pod still accepts the earlier session.
 `usePodLoad` and `useLoad` share the cancellable, bounded loader while keeping
 their handle/callback types correlated. Context failures never fall back to Pod reads.
 
@@ -448,13 +450,11 @@ keeping session authority and pending work in one place. See [widgets](widgets.m
 
 ## Read-only is the app's choice, not a grant
 
-An ordinary sign-in, the only one app-sdk offers, cannot ask a Pod for read
-access only: the person selects contexts at consent time
+An ordinary sign-in cannot ask a Pod for read access only: the person selects contexts at consent time
 ([SPS-AUTH-024](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-024)),
-and the Pod enforces what was granted. A host that runs client-sdk's OAuth steps
-itself can name Contexts and ask for `read` on them, where the Pod supports it
-([named Context access](../packages/client-sdk/README.md#named-context-access));
-app-sdk follows with [#517](https://github.com/sempods/sempods-typescript/issues/517).
+and the Pod enforces what was granted. An app can name Contexts and ask for
+`read` on them, where the Pod supports it
+([ask for named Contexts](browser-runtime.md#ask-for-named-contexts)).
 Such a request only adds, so it takes away no `write` grant from an earlier
 consent ([SPS-AUTH-078](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-078)).
 
@@ -479,6 +479,30 @@ _Why:_ an ordinary consent replaces all grants of the app
 so a silent fallback could cost the app access it already has. A refused token
 answer would cost the session: the refresh token is spent by then. The report is
 a snapshot, so it is not part of the stored credentials.
+
+app-sdk keeps the same line. `access` and `intent` are one or the other, a Pod
+without support is refused before the page leaves, and a prompt after a failed
+named request offers no **Sign in** while the session still works. It asks with
+the session's own client ID, since grants belong to that. The app compares
+`requestedAccess` with `reportedGrants` itself: the runtime calls a partial
+approval `completed` and sends no second request.
+
+_Why:_ each of these would otherwise turn an addition into a replacement, or ask
+the person again for what they just declined.
+
+## A kept session is proven after an approved request
+
+After a callback whose code could not be exchanged, app-sdk reads the catalogue
+once before it reports `resumed`. This also holds for an ordinary **Change
+access**.
+
+_Why:_ the person had approved, and an approval that widens `manage**` ends the
+app's earlier sessions at the Pod
+([SPS-AUTH-082](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-082)).
+Without the read, the app would say that it goes on with a session the Pod no
+longer accepts. A request to the Pod is the only evidence. The catalogue was
+chosen because every Pod has it and because the narrower grants of an ordinary
+choice show there as well.
 
 ## Captured work outlives access, not authorization
 

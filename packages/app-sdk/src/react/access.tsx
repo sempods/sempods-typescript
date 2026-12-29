@@ -55,6 +55,7 @@ import {
 } from './access-pods.js';
 import { useFocusHold } from './focus.js';
 import { AppStartup } from './startup.js';
+import { accessUnconfirmed } from './requested-access.js';
 
 /** What a replacement for the connection view (`components.Connections`) receives. */
 export interface ConnectionsProps {
@@ -1421,7 +1422,14 @@ function AccessConnections({
             // Inline beside the content, the access prompt already offers
             // signing in to a connection that reads without a token.
             !anonymous && (
-              <p role="status">{endedMessage(c.session, m, true)}</p>
+              <p role="status">
+                {endedMessage(
+                  c.session,
+                  m,
+                  true,
+                  accessUnconfirmed(state, c.id, c.session.failure),
+                )}
+              </p>
             )}
           {/* After a failed sign-out, the sign-out button repeats it. */}
           {disconnectFailed || anonymous ? null : c.session.kind === 'ended' &&

@@ -65,8 +65,10 @@ export interface Entry {
   preparation?: object;
   /** The catalogue read a Context access recheck started (`recheckAccess`). */
   rechecking?: Promise<unknown>;
-  /** Another consent outcome arrived during that read: it runs once more. */
-  recheckAgain?: true;
+  /** Another reason to recheck arrived during that read: it runs once more. */
+  recheckAgain?: 'renewing' | 'checking';
+  /** The catalogue read, if it is one that does not renew (`load`). */
+  checking?: Promise<CatalogueResult>;
   /** The record's `attemptEnded` marker as last seen (`noteAttempt`). */
   attemptEnded?: string | undefined;
   /** The session generation a page that left to re-authorize left from. */

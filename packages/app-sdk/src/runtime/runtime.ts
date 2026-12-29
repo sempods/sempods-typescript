@@ -9,6 +9,7 @@ import {
   createPod,
   isContextIri,
   type AuthCredential,
+  type CatalogueResult,
 } from '@sempods/client-sdk';
 import {
   createClientRegistry,
@@ -17,11 +18,16 @@ import {
   refreshAuthorization,
   OAuthError,
   type ClientIdentity,
+  type ContextAccess,
   type ExchangeResult,
   type OAuthClient,
   type PodDiscovery,
 } from '@sempods/client-sdk/oauth';
-import { callbackUrl, scopeList } from '@sempods/client-sdk/oauth/host';
+import {
+  accessList,
+  callbackUrl,
+  scopeList,
+} from '@sempods/client-sdk/oauth/host';
 import {
   acquireSessionLease,
   type SessionLease,
@@ -74,6 +80,7 @@ import {
 } from './binding.js';
 import { bindPod } from './pod-binding.js';
 import { createAdmission } from './admission.js';
+import { sameAccess, showGrants, showSupport } from './grants.js';
 import {
   loadCatalogue,
   loadContextLabels,
@@ -100,6 +107,14 @@ const REFRESH_GRACE_PERIOD = 60_000;
 const TOKEN_TIMEOUT = 20_000;
 /** How long a Pod's discovery (two metadata reads) may take before it counts as unreachable. */
 const DISCOVERY_TIMEOUT = 15_000;
+/** How long the read that proves a kept session after a failed code exchange may take. */
+const RESUME_TIMEOUT = 15_000;
+
+/** What an authorization asks for: the person's choice, or named access. */
+interface Asked {
+  readonly intent: AuthorizationIntent | 'silent';
+  readonly access?: readonly ContextAccess[];
+}
 
 /** The token endpoint answered (`renewed`) or its answer was lost (`lost`). */
 type Sent =
@@ -659,8 +674,11 @@ export function createBrowserRuntime(
         delete e.lost;
         delete e.restorable;
         install(e, value.credentials);
-        // A renewal elsewhere that dropped an attempt this tab saw.
-        noteAttempt(e, value);
+        // A renewal elsewhere that dropped an attempt this tab saw. What the
+        // Pod reported with that renewal stays in the other tab: where it
+        // reports grants, they may have changed.
+        if (!noteAttempt(e, value) && e.view.supportsNamedAccess)
+          recheckAccess(e, { checking: true });
         return true;
       }
     }
@@ -947,6 +965,7 @@ export function createBrowserRuntime(
         required.filter((s) => !result.scopes.includes(s)),
       ),
     };
+    showGrants(e, result.reportedGrants);
     if (
       previousSubject !== result.subject ||
       previous.length !== result.scopes.length ||
@@ -1019,6 +1038,7 @@ export function createBrowserRuntime(
       grantedScopes: Object.freeze([]),
       missingRequiredScopes: required,
     };
+    showGrants(e, undefined);
     settle(e);
   }
   /**
@@ -1295,7 +1315,9 @@ export function createBrowserRuntime(
   /**
    * Stores a renewal's checked result and uses it here. A renewal that
    * dropped a re-authorization (expired, or claimed by a tab that closed
-   * during its exchange) also reads Context access again (`noteAttempt`).
+   * during its exchange) also reads Context access again (`noteAttempt`), and
+   * so does one that reports other grants than known here, or the first report
+   * after a reload.
    */
   async function finishRenewal(
     e: Entry,
@@ -1312,8 +1334,14 @@ export function createBrowserRuntime(
     });
     current(e, generation);
     e.pod = pod;
+    showSupport(e, pod);
+    const { reportedGrants: before } = e.view;
     install(e, result);
-    if (change.kind === 'committed') noteAttempt(e, change.record.value);
+    const { reportedGrants: now } = result;
+    const noted =
+      change.kind === 'committed' && noteAttempt(e, change.record.value);
+    if (!noted && now && !(before && sameAccess(before, now)))
+      recheckAccess(e, { checking: true });
   }
   /**
    * A renewal that failed in this generation: `keep` when nothing was spent
@@ -1763,17 +1791,45 @@ export function createBrowserRuntime(
     if (!eligible(e) || (!e.credentials && !e.anonymous))
       throw new RuntimeError('disconnected');
   }
-  function load(e: Entry) {
-    return loadCatalogue(e, {
-      eligible,
-      invalidate,
-      invalidateContext: invalidateContexts,
-      publish,
-      remembered: (entry) =>
-        (entry.view.podUrl === preset?.podUrl
-          ? preset.contextIri
-          : undefined) ?? contexts.recall(entry.view.id),
-    });
+  /**
+   * Reads the catalogue, or joins the read under way. A `checking` one, which
+   * a renewal here or in another tab started, does not renew when the Pod
+   * refuses the new credential: that renewal would start the next check in
+   * the other tabs, and so on. The catalogue counts as failed then, and the
+   * next request of the app renews.
+   */
+  function load(e: Entry, checking = false): Promise<CatalogueResult> {
+    if (e.catalogue && e.catalogue === e.checking && !checking)
+      // This read may renew, so that refusal is not its answer.
+      return e.catalogue.then((result) =>
+        result.kind === 'refused' && result.status === 401 ? load(e) : result,
+      );
+    const joined = e.catalogue !== undefined;
+    const read = loadCatalogue(
+      e,
+      {
+        eligible,
+        invalidate,
+        invalidateContext: invalidateContexts,
+        publish,
+        remembered: (entry) =>
+          (entry.view.podUrl === preset?.podUrl
+            ? preset.contextIri
+            : undefined) ?? contexts.recall(entry.view.id),
+      },
+      checking
+        ? (options.podFactory ?? createPod)(e.view.podUrl, {
+            ...protocol,
+            beforeDispatch: () => eligible(e) && sends(e),
+            auth: {
+              credential: (request) => e.auth.credential(request),
+              renew: async () => false,
+            },
+          })
+        : undefined,
+    );
+    if (checking && !joined) e.checking = read;
+    return read;
   }
   function forbidden(e: Entry) {
     if (!e.revalidation) {
@@ -1797,33 +1853,40 @@ export function createBrowserRuntime(
    */
   function recheckAccess(
     e: Entry,
-    /**
-     * A catch-up without an outcome of its own (a page back from the
-     * back/forward cache): a recheck read under way answers it.
-     */
-    join = false,
+    {
+      join = false,
+      checking = false,
+    }: {
+      /**
+       * A catch-up without an outcome of its own (a page back from the
+       * back/forward cache): a recheck read under way answers it.
+       */
+      readonly join?: boolean;
+      /** After a renewal: a refusal does not start the next one (`load`). */
+      readonly checking?: boolean;
+    } = {},
   ) {
     if (e.view.catalogue.kind === 'unknown') return;
     if (e.catalogue && e.catalogue === e.rechecking) {
-      // A new consent outcome during a recheck read: once more after it.
-      if (!join) e.recheckAgain = true;
+      // A new reason during a recheck read: once more after it. The latest
+      // one knows the credential that read will use.
+      if (!join) e.recheckAgain = checking ? 'checking' : 'renewing';
       return;
     }
     // The read itself invalidates exactly the Contexts whose access changed.
     const generation = e.generation;
     const again = () => {
       if (!eligible(e, generation)) return;
-      const read = load(e);
+      const read = load(e, checking);
       e.rechecking = read;
       void read
         .catch(() => {})
         .finally(() => {
           if (e.rechecking !== read) return;
           delete e.rechecking;
-          if (e.recheckAgain) {
-            delete e.recheckAgain;
-            recheckAccess(e);
-          }
+          const next = e.recheckAgain;
+          delete e.recheckAgain;
+          if (next) recheckAccess(e, { checking: next === 'checking' });
         });
     };
     if (e.catalogue) void e.catalogue.then(again, again);
@@ -1834,13 +1897,41 @@ export function createBrowserRuntime(
    * ended without a new grant (denied, failed, dropped by a renewal), also
    * one this tab never saw, may still have changed what the Pod grants (a
    * removed access, a narrower choice whose answer was lost), so Context
-   * access is read again.
+   * access is read again. Returns whether the marker changed.
    */
-  function noteAttempt(e: Entry, value: SessionRecord) {
-    if (value.kind !== 'ready' && value.kind !== 'claimed') return;
-    if (value.attemptEnded === e.attemptEnded) return;
+  function noteAttempt(e: Entry, value: SessionRecord): boolean {
+    if (value.kind !== 'ready' && value.kind !== 'claimed') return false;
+    if (value.attemptEnded === e.attemptEnded) return false;
     e.attemptEnded = value.attemptEnded;
     recheckAccess(e);
+    return true;
+  }
+  /**
+   * Whether the Pod still accepts the session after a consent whose code could
+   * not be exchanged: approving wider administration ends the app's earlier
+   * connections at once (SPS-AUTH-082), which only a request shows. Reads the
+   * catalogue once; as for any read, a refusal renews or ends the session. No
+   * answer in time proves nothing. A read the app has under way serves;
+   * otherwise it is one of its own, which leaves the connection's catalogue as
+   * it is and, however long the Pod takes, holds back no later read.
+   */
+  async function stillAccepted(e: Entry): Promise<boolean> {
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), RESUME_TIMEOUT);
+    const signal = combineSignals(e.lifetime.signal, deadline.signal);
+    try {
+      const result = await waitFor(
+        e.catalogue ?? e.clientPod.catalogue({ signal: signal.signal }),
+        signal.signal,
+        runtimeLifetime.signal,
+      );
+      return result.kind === 'ok';
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+      signal.dispose();
+    }
   }
   /** Counts the browser's `online` events, so a restoration knows it missed one. */
   let onlineEvents = 0;
@@ -1861,6 +1952,7 @@ export function createBrowserRuntime(
       if (newer()) return;
       assertSessionBinding(saved.binding, binding(e, pod));
       e.pod = pod;
+      showSupport(e, pod);
       const credentials = saved.credentials;
       if (due(credentials) && credentials.refreshToken) {
         // Renewed as part of restoration (#305): the connection stays
@@ -2033,7 +2125,7 @@ export function createBrowserRuntime(
           e.view.session.kind === 'active' ||
           e.view.session.kind === 'renewing'
         )
-          recheckAccess(e, true);
+          recheckAccess(e, { join: true });
     });
     if (lease?.store.watch)
       void synced
@@ -2260,6 +2352,11 @@ export function createBrowserRuntime(
     | {
         readonly kind: 'kept';
         readonly error: unknown;
+        /**
+         * The Pod approved the request, but its code gave no new session. The
+         * approval stands, and may have ended the kept session there.
+         */
+        readonly approved?: true;
         /** The Pod as discovered for the callback, for the restoration. */
         readonly pod: PodDiscovery;
       }
@@ -2289,7 +2386,11 @@ export function createBrowserRuntime(
           readonly record: SessionSnapshot;
           readonly result: ExchangeResult;
         }
-      | { readonly kind: 'kept'; readonly error: unknown };
+      | {
+          readonly kind: 'kept';
+          readonly error: unknown;
+          readonly approved?: true;
+        };
     let outcome: Outcome;
     try {
       outcome = await locked<Outcome>(
@@ -2325,12 +2426,13 @@ export function createBrowserRuntime(
             const left = await shared
               .discardPending(id, attempt.generation, runtimeProblem(error))
               .catch(() => 'none' as const);
-            if (left === 'kept') return { kind: 'kept', error };
+            if (left === 'kept') return { kind: 'kept', error, approved: true };
             // Not dropped here (storage, a newer attempt): the session stays
             // all the same while the record holds one.
             if (left === 'none') {
               const now = await shared.read(id).catch(() => undefined);
-              if (beside(now?.value)) return { kind: 'kept', error };
+              if (beside(now?.value))
+                return { kind: 'kept', error, approved: true };
             }
             throw error;
           }
@@ -2376,6 +2478,7 @@ export function createBrowserRuntime(
     // The new grant: nothing of the earlier session's connection continues.
     const next = fromRecord(outcome.record);
     next.pod = pod;
+    showSupport(next, pod);
     swap(e, next);
     install(next, outcome.result);
     return { kind: 'completed' };
@@ -2442,6 +2545,7 @@ export function createBrowserRuntime(
       ? await locked(`sempods:refresh:${namespace}:${id}`, e, exchange)
       : await exchange();
     current(e, generation);
+    showSupport(e, pod);
     install(e, result);
     return e.view.id;
   }
@@ -2488,7 +2592,7 @@ export function createBrowserRuntime(
       const c = await runtime.connect(defaultPodUrl);
       // Another tab signed in meanwhile.
       if (c.session.kind === 'active') return;
-      await authorize(c.id, 'silent');
+      await authorize(c.id, { intent: 'silent' });
     } catch {
       // Signed out as before: the person signs in with a click.
     }
@@ -2498,14 +2602,11 @@ export function createBrowserRuntime(
    * and notes the attempt's state for this tab before it is stored, so its
    * callback is known as the silent one.
    */
-  async function authorize(
-    id: string,
-    intent: AuthorizationIntent | 'silent',
-  ): Promise<void> {
+  async function authorize(id: string, asked: Asked): Promise<void> {
     // Kept while preparing, so another tab's record does not replace it.
     preparing.add(id);
     try {
-      await prepareAuthorization(id, intent);
+      await prepareAuthorization(id, asked);
     } catch (error) {
       preparing.delete(id);
       // A record another tab saved for this Pod meanwhile was left to this
@@ -2556,11 +2657,22 @@ export function createBrowserRuntime(
     await sessions.remember(written.id, written.podUrl, written.revision);
     if (e.wroteOn === written) delete e.wroteOn;
   }
+  /**
+   * The client of the session saved for `id`, also one still to be restored:
+   * grants belong to its client ID, so a request that adds to them keeps it.
+   * A dynamic client registers anew after a reload, and what the Pod granted
+   * the new one would not add to what the session has.
+   */
+  async function sessionClient(id: string): Promise<OAuthClient | undefined> {
+    const value = (await sessions!.read(id))?.value;
+    return beside(value) ? sessionBinding(value).client : undefined;
+  }
   async function prepareAuthorization(
     id: string,
-    intent: AuthorizationIntent | 'silent',
+    asked: Asked,
     replaced = false,
   ): Promise<void> {
+    const { intent, access } = asked;
     let e = get(id);
     // A first sign-in: the Pod was never discovered here, or another tab's
     // record replaced this connection while it was (`replaced`).
@@ -2621,7 +2733,7 @@ export function createBrowserRuntime(
         (s.kind === 'ended' && s.problem === 'interrupted')
       )
         return Promise.resolve();
-      return prepareAuthorization(id, intent, true);
+      return prepareAuthorization(id, asked, true);
     };
     const signal = e.lifetime.signal;
     let pod: PodDiscovery;
@@ -2629,7 +2741,18 @@ export function createBrowserRuntime(
     try {
       pod = await discover(e.view.podUrl, signal);
       current(e, before);
-      client = await registry.resolve(pod, identity!, { signal });
+      if (access && !pod.supportsNamedAccess) {
+        // Known from now on, and refused before a client registers: an
+        // ordinary sign-in in its place would replace the app's grants.
+        if (showSupport(e, pod)) publish();
+        throw new OAuthError(
+          'configuration',
+          'authorization_details_types_supported',
+        );
+      }
+      client =
+        (access && (await sessionClient(id))) ??
+        (await registry.resolve(pod, identity!, { signal }));
       current(e, before);
     } catch (error) {
       return reconcile(error);
@@ -2662,6 +2785,7 @@ export function createBrowserRuntime(
             : intent === 'silent'
               ? { prompt: 'none' as const }
               : {}),
+          ...(access ? { access } : {}),
         },
         Date.now(),
         options.development,
@@ -2744,6 +2868,7 @@ export function createBrowserRuntime(
           // Committed durably: switch to the new lifetime in the same step,
           // so nothing of the old one dispatches from this page while it
           // leaves. The facts stay for display until the page leaves.
+          showSupport(t, pod);
           const shown = t.view;
           const subject =
             shown.session.kind === 'active' ||
@@ -2907,7 +3032,7 @@ export function createBrowserRuntime(
         // A remembered address, or a sign-in under way or interrupted in
         // another tab: this sign-in continues on that connection, replacing
         // the attempt.
-        return authorize(outcome.joined.view.id, intent);
+        return authorize(outcome.joined.view.id, asked);
       }
       prepared = outcome.prepared;
       const target = outcome.target;
@@ -2972,6 +3097,8 @@ export function createBrowserRuntime(
     }
     let callback = false;
     let attempted: string | undefined;
+    /** What the answered attempt asked for, if it named access. */
+    let asked: Pick<StartupReport, 'requestedAccess'> = {};
     // A callback without a matching attempt never calls a function form: on
     // the callback route it would name the callback itself.
     let destination = fixedReturnTo ?? '/';
@@ -3159,6 +3286,7 @@ export function createBrowserRuntime(
       if (!allows(recordPodUrl(pending.value)))
         throw new RuntimeError('configuration');
       attempted = pending.id;
+      if (attempt.access) asked = { requestedAccess: attempt.access };
       // A tab that returned from a sign-in never signs in silently.
       if (silentNote === null) noteSilent('tried');
       if (pending.value.kind !== 'authorizing') {
@@ -3188,18 +3316,25 @@ export function createBrowserRuntime(
             ...report,
             interaction: 'completed',
             connectionId: pending.id,
+            ...asked,
           };
         const problem = runtimeProblem(outcome.error);
         // Only a session in use again: not one that expired while the
         // person was at the Pod, nor one only a retry may restore.
-        const kept = entries.get(pending.id)?.view.session;
+        const inUse = () => {
+          const kept = entries.get(pending.id)?.view.session.kind;
+          return kept === 'active' || kept === 'renewing';
+        };
+        const resumed =
+          inUse() &&
+          (!outcome.approved ||
+            ((await stillAccepted(get(pending.id))) && inUse()));
         return {
           ...report,
           interaction: problem === 'denied' ? 'cancelled' : 'failed',
           attemptConnectionId: pending.id,
-          ...(kept?.kind === 'active' || kept?.kind === 'renewing'
-            ? { resumed: true as const }
-            : {}),
+          ...asked,
+          ...(resumed ? { resumed: true as const } : {}),
           problem,
           ...runtimeFailure(outcome.error),
         };
@@ -3217,7 +3352,7 @@ export function createBrowserRuntime(
           destination,
           silent,
         );
-        return { ...report, interaction: 'completed', connectionId };
+        return { ...report, interaction: 'completed', connectionId, ...asked };
       } catch (error) {
         const problem = silent ? declined(error) : undefined;
         if (!problem || !entries.has(pending.id)) throw error;
@@ -3251,7 +3386,7 @@ export function createBrowserRuntime(
             : 'failed',
         storage: problem === 'busy' ? 'busy' : report.storage,
         ...(attempted && entries.has(attempted)
-          ? { attemptConnectionId: attempted }
+          ? { attemptConnectionId: attempted, ...asked }
           : {}),
         problem,
         ...runtimeFailure(error),
@@ -3377,6 +3512,7 @@ export function createBrowserRuntime(
       grantedScopes: Object.freeze([]),
       missingRequiredScopes: required,
     };
+    showGrants(e, undefined);
     publish();
     return operation;
   }
@@ -3472,6 +3608,7 @@ export function createBrowserRuntime(
         const meanwhile = listed();
         if (meanwhile) return meanwhile;
         const e = createEntry(url, pod, client);
+        showSupport(e, pod);
         entries.set(e.view.id, e);
         publish();
         return e.view;
@@ -3483,15 +3620,25 @@ export function createBrowserRuntime(
         if (connecting.get(url) === operation) connecting.delete(url);
       }
     },
-    async beginAuthorization(id, { intent = 'sign-in' } = {}) {
+    async beginAuthorization(id, { intent, access } = {}) {
       if (
         !initialized ||
         disposed ||
         signIn === 'none' ||
-        (intent !== 'sign-in' && intent !== 'change-sharing')
+        // One request cannot be both: named access keeps the app's grants,
+        // the person's own choice replaces them.
+        (intent !== undefined && access !== undefined) ||
+        (intent !== undefined &&
+          intent !== 'sign-in' &&
+          intent !== 'change-sharing')
       )
         throw new RuntimeError('configuration');
-      return authorize(id, intent);
+      return authorize(id, {
+        intent: intent ?? 'sign-in',
+        ...(access === undefined
+          ? {}
+          : { access: accessList(access, get(id).view.podUrl) }),
+      });
     },
     cancelAuthorization(id) {
       const attempt = abandons.get(id);

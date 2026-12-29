@@ -94,8 +94,34 @@ during startup, without durable storage and during a guarded change.
 ## Pending release: named Context access
 
 The source lets client-sdk's OAuth steps ask for access to named Contexts and
-read the Pod's grant report (#516). This is not part of published 0.11.0.
-app-sdk does not use it yet, and an app that only uses app-sdk changes nothing.
+read the Pod's grant report (#516), and app-sdk's runtime send such requests
+and show the report (#517). This is not part of published 0.11.0; upgrade
+client-sdk and app-sdk together after the containing release exists.
+
+Nothing asks for named access by itself, and saved sessions stay valid. An app
+that wants it follows
+[ask for named Contexts](browser-runtime.md#ask-for-named-contexts). Three
+things change for every app on app-sdk:
+
+- **A failed Change access is checked.** When the person approved but the code
+  could not be exchanged, startup reads the Context catalogue once before it
+  reports `resumed: true`, for at most 15 seconds, also with
+  `contextSelection: 'on-demand'`. `resumed` is absent when that read fails.
+  Before, the report could name a session that the Pod had just ended
+  ([SPS-AUTH-082](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-082)).
+- **More catalogue reads on Pods that report grants.** An app that has read the
+  catalogue reads it again after a renewal that reports other grants, after the
+  first renewal following a reload, and when another tab renewed the session.
+  Such a read does not renew the credential when the Pod refuses it with a
+  `401`; the catalogue is `failed` then. Tests that count catalogue requests
+  change with it.
+- **Types.** `Connection` gains `supportsNamedAccess` and `reportedGrants`,
+  `StartupReport` gains `requestedAccess` and the messages gain
+  `controls.accessUnconfirmed`, all optional. `authorize` and
+  `beginAuthorization` take the new type `AuthorizationRequest`, and `connect`
+  a second parameter. A test that compares a whole connection or report expects
+  the new members. A test double of `AppActions` or `BrowserRuntime` that
+  spells out the old options type takes the new one.
 
 A host that calls `prepareAuthorization` itself can pass `access` and compare
 the answer with `grantsCover`
@@ -111,7 +137,7 @@ is now dropped, as `scope` and `prompt` already are.
 - **Stored data.** Discover the Pod again before a named request: facts stored
   by 0.11.0 lack `supportsNamedAccess`. An open tab with 0.11.0 drops `access`
   when it rewrites an attempt. The sign-in still completes, but the attempt no
-  longer says what was asked.
+  longer says what was asked, and app-sdk reports no `requestedAccess`.
 
 ## From 0.10.0 to 0.11.0
 

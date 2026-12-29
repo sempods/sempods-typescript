@@ -12,6 +12,7 @@ import { useSdkLocale } from './locale.js';
 import { AccessNotice, endedMessage } from './components.js';
 import { contextName, distinctName, podName } from './names.js';
 import { defaultPod, knownContexts, reads } from './access-presentation.js';
+import { accessUnconfirmed } from './requested-access.js';
 import type { Connection } from '../runtime/types.js';
 
 /**
@@ -849,7 +850,7 @@ function PodDetails({
   const app = useApp();
   const state = useAppState();
   const { messages: m } = useSdkLocale();
-  const s = c.session;
+  const { id, session: s } = c;
   // A display name never replaces the address its actions target.
   const address = podNames?.[c.podUrl]?.trim() && (
     <p className="sp-access-address">{c.podUrl}</p>
@@ -866,7 +867,9 @@ function PodDetails({
       <>
         {address}
         {s.kind === 'ended' && s.saved !== false && !s.forget && (
-          <p className="sp-access-hint">{endedMessage(s, m, true)}</p>
+          <p className="sp-access-hint">
+            {endedMessage(s, m, true, accessUnconfirmed(state, id, s.failure))}
+          </p>
         )}
         {s.kind === 'signed-out' &&
           s.problem !== undefined &&

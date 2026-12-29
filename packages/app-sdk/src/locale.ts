@@ -353,6 +353,14 @@ export interface UiMessages {
    * language defaults.
    */
   readonly sharingUnchanged?: string;
+  /**
+   * A request for named access that failed while the person stays signed in,
+   * or that the Pod could offer nothing for. Neutral: the Pod does not say
+   * why, so it does not suggest that the Context exists or is missing, nor
+   * that nothing was granted. Optional in the type (added after 0.11.0);
+   * `createLocale` fills it from the language defaults.
+   */
+  readonly accessUnconfirmed?: string;
   /** An unfinished sign-in or an expired session; implies neither access nor a kept draft. */
   readonly signInRequired: string;
   /*
@@ -541,6 +549,8 @@ export const englishMessages: SdkMessages = {
       'No access was granted: the sign-in was cancelled or declined at the Pod. Sign in again to choose what to share.',
     sharingUnchanged:
       'The change was not confirmed: the consent was cancelled or declined at the Pod. This app goes on with its current session.',
+    accessUnconfirmed:
+      'The Pod did not confirm the access this app asked for. Try again later, or continue without it.',
     signInRequired: 'Sign in to use this pod.',
     dismiss: 'OK',
     reload: 'Reload',
@@ -745,6 +755,8 @@ export const germanMessages: SdkMessages = {
       'Es wurde kein Zugriff erteilt: Die Anmeldung wurde beim Pod abgebrochen oder abgelehnt. Melde dich erneut an, um eine Freigabe zu wählen.',
     sharingUnchanged:
       'Die Änderung wurde nicht bestätigt: Die Zustimmung wurde beim Pod abgebrochen oder abgelehnt. Diese App arbeitet mit ihrer bisherigen Sitzung weiter.',
+    accessUnconfirmed:
+      'Der Pod hat den angefragten Zugriff nicht bestätigt. Versuche es später erneut oder arbeite ohne ihn weiter.',
     signInRequired: 'Melde dich an, um diesen Pod zu nutzen.',
     dismiss: 'OK',
     reload: 'Neu laden',

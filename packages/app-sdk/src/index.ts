@@ -28,6 +28,7 @@ export { RuntimeError } from './runtime/errors.js';
 export type { RuntimeProblem } from './runtime/errors.js';
 export type {
   AuthorizationIntent,
+  AuthorizationRequest,
   BrowserRuntime,
   BrowserRuntimeOptions,
   Connection,

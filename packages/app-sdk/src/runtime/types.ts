@@ -5,7 +5,7 @@ import type {
   Pod,
   PodOptions,
 } from '@sempods/client-sdk';
-import type { ClientIdentity } from '@sempods/client-sdk/oauth';
+import type { ClientIdentity, ContextAccess } from '@sempods/client-sdk/oauth';
 import type { SessionLocks, SessionStore } from '../sessions/types.js';
 import type { RuntimeProblem } from './errors.js';
 import type { BoundPod, BoundRead, BoundView } from './view.js';
@@ -15,6 +15,15 @@ import type { BoundPod, BoundRead, BoundView } from './view.js';
  * existing grant; `'change-sharing'` asks the Pod to show its consent page.
  */
 export type AuthorizationIntent = 'sign-in' | 'change-sharing';
+/**
+ * What an authorization asks the Pod for: the person's own choice (`intent`),
+ * or `access` to Contexts the app names, never both. The Pod asks the person
+ * about exactly that access and keeps every grant the app already has; the
+ * person's own choice replaces them all.
+ */
+export type AuthorizationRequest =
+  | { readonly intent?: AuthorizationIntent; readonly access?: never }
+  | { readonly access: readonly ContextAccess[]; readonly intent?: never };
 export type FeatureScopes = {
   readonly required?: readonly string[];
   readonly optional?: readonly string[];
@@ -139,6 +148,23 @@ export interface Connection {
   readonly grantedScopes: readonly string[];
   readonly missingRequiredScopes: readonly string[];
   readonly selectedContext: string | null;
+  /**
+   * Whether the Pod takes requests for named access
+   * (`beginAuthorization(id, { access })`), from its latest discovery in this
+   * page. Absent while this page has not discovered it: unknown, so a request
+   * may still be offered and finds out.
+   */
+  readonly supportsNamedAccess?: boolean;
+  /**
+   * All grants of this app for the person, as the Pod reported them with the
+   * latest token answer in this page; `[]` says there are none. Absent means
+   * unknown: the Pod reports none, a reload or another tab's renewal brought
+   * the session here, or it ended. Every token answer replaces or clears it,
+   * and it is never stored. It describes that moment only; the catalogue says
+   * what the app can use now. Compare it with `grantsCover` of
+   * `@sempods/client-sdk/oauth`.
+   */
+  readonly reportedGrants?: readonly ContextAccess[];
 }
 /** Startup interaction and storage outcomes are independent of restored connections. */
 export interface StartupReport {
@@ -155,6 +181,15 @@ export interface StartupReport {
    */
   readonly attemptConnectionId?: string;
   /**
+   * The access that the answered authorization asked for
+   * (`beginAuthorization(id, { access })`), one entry per identifier; also
+   * after a cancelled or failed one. Absent for an ordinary sign-in and for a
+   * callback that matched no attempt. It is what was asked, not what was
+   * granted: `completed` also follows when the person approved only a part.
+   * Compare it with the connection's `reportedGrants`.
+   */
+  readonly requestedAccess?: readonly ContextAccess[];
+  /**
    * The cancelled or failed re-authorization of `attemptConnectionId`
    * left that connection's earlier session in use again
    * (`active` or `renewing`): not one that expired meanwhile, nor one only
@@ -162,7 +197,11 @@ export interface StartupReport {
    * nothing about that session's permissions: the Pod may have removed or
    * narrowed them meanwhile, which the next renewal or Context check shows.
    * Absent when no session was kept, also for a callback that did not
-   * consume its attempt (forged, unmatched or waited for too long).
+   * consume its attempt (forged, unmatched or waited for too long). When the
+   * Pod had approved the request but its code could not be exchanged, the
+   * approval may have ended the session there (SPS-AUTH-082): the Context
+   * catalogue is then read once first, and `resumed` is absent unless that
+   * succeeds within 15 seconds.
    * Since 0.9.0 also for `failed`; before, only a denial kept the session.
    */
   readonly resumed?: true;
@@ -456,11 +495,21 @@ export interface BrowserRuntime {
    * Pod to show its consent page (`prompt=consent`) even then, so the person
    * can share more or fewer Contexts. Only that one request carries it:
    * restoring, renewing and later sign-ins do not.
+   *
+   * `access` asks for named access instead, never together with `intent`: the
+   * person decides about exactly those Contexts and permissions, and every
+   * grant the app already has stays. A saved session keeps its client ID for
+   * it, as grants belong to that ID. The request is stored with the attempt
+   * only, so the callback can report it (`StartupReport.requestedAccess`).
+   * Access no Pod accepts (none, an unknown permission, another Pod's
+   * Context) rejects with OAuthError (configuration, field `access`) before
+   * any request. A Pod that takes no such requests rejects with OAuthError
+   * (configuration, field `authorization_details_types_supported`) before the
+   * page leaves, never as an ordinary sign-in, whose choice would replace all
+   * grants. Resolves without leaving when another tab signed in to this Pod
+   * for the first time meanwhile; nothing was asked for then.
    */
-  beginAuthorization(
-    id: string,
-    options?: { readonly intent?: AuthorizationIntent },
-  ): Promise<void>;
+  beginAuthorization(id: string, options?: AuthorizationRequest): Promise<void>;
   /**
    * Stays on this page instead of the sign-in that `beginAuthorization`
    * started here: for a navigation the browser stopped, or one the person

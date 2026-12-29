@@ -1022,7 +1022,8 @@ const visible = rows.filter(filter.shows);
 ### Changing what the app may access
 
 The Pod's consent page is where the person shares more Contexts with this app,
-or fewer. Signing in and changing sharing are separate requests:
+or fewer. Signing in, changing sharing and asking for named Contexts are
+separate requests:
 
 - **Sign in** (`connect()`, `authorize(id)`) lets the Pod reuse the grant this
   app already has, so it may return at once without asking. Startup never
@@ -1031,7 +1032,12 @@ or fewer. Signing in and changing sharing are separate requests:
 - **Change access** (`authorize(id, { intent: 'change-sharing' })`) asks the
   Pod to show its consent page even when it could reuse the grant
   (`prompt=consent`). Only that one request carries it; later sign-ins and
-  startups do not.
+  startups do not. The new choice replaces the one before.
+- **Named Contexts** (`authorize(id, { access })`, or `connect(url, { access })`
+  for a first sign-in) ask about exactly the Contexts and permissions the app
+  lists and keep every other grant, on Pods that take such requests
+  ([ask for named Contexts](browser-runtime.md#ask-for-named-contexts)). No
+  standard control sends this request; it is for the app's own.
 
 The standard controls already change sharing: **Change access** in
 [`AppAccess` management](#pods--access-management), in the gate when
@@ -1091,7 +1097,10 @@ export function ShareAnotherList({ connectionId }: { connectionId: string }) {
   the session stays in use (`startup.resumed`). After a cancel or decline a
   notice says neutrally that the change was not confirmed: the Pod may still
   have removed access, which its next renewal shows. A failure names its
-  cause.
+  cause; after a request for named Contexts it says neutrally that the Pod did
+  not confirm the access, unless the provider needs a step first or is
+  unavailable. If the person had already approved, startup first checks that
+  the Pod still accepts the session, for at most 15 seconds.
 - Leaving for the Pod is real navigation. Drafts and other in-memory state do
   not survive it, which is why the leave policy asks. Going back may restore
   the page from the browser's back/forward cache; do not rely on it.
@@ -2754,6 +2763,10 @@ from the guarded `useApp()` actions.
   re-authorization that the change was not confirmed
   (`controls.sharingUnchanged`), an
   information that needs no action.
+- A request for named Contexts that failed beside a working session shows
+  `controls.accessUnconfirmed` and only **OK**: the prompt's **Sign in** would
+  replace the grants the app has. Your own control asks again. Do not tell the
+  person whether the Context exists; the Pod does not say.
 - Select a readable Context explicitly; reloads reselect the last one while
   readable. Catalogue refresh and authorization never retry a write. A busy
   startup offers reload guidance, not a fake restart. Saved-record warnings do

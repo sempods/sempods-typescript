@@ -22,7 +22,8 @@ import {
 } from '../index.js';
 import { demandSelection, targetProblem } from '../authoring/app.js';
 import type { CatalogueContext } from '@sempods/client-sdk';
-import type { AuthorizationIntent, CatalogueFact } from '../runtime/types.js';
+import type { ContextAccess } from '@sempods/client-sdk/oauth';
+import type { AuthorizationRequest, CatalogueFact } from '../runtime/types.js';
 import {
   filterMemories,
   type FilterMemory,
@@ -72,19 +73,29 @@ export interface AppActions {
   selectConnection(id: string): Promise<boolean>;
   /** Select one readable context of the active connection; guarded the same way. */
   selectContext(iri: string): Promise<boolean>;
-  /** Sign in to a Pod; omit the URL to reuse/connect the preset or sole allowed Pod. */
-  connect(url?: string): Promise<boolean>;
+  /**
+   * Sign in to a Pod; omit the URL to reuse/connect the preset or sole allowed
+   * Pod. With `access` it asks the Pod for exactly that named access, and signs
+   * in under `signIn: 'optional'` too (see `authorize`).
+   */
+  connect(
+    url?: string,
+    options?: { readonly access?: readonly ContextAccess[] },
+  ): Promise<boolean>;
   /**
    * Sign in again for an existing connection, also a remembered `signed-out`
    * one; the Pod may reuse this app's grant and return at once. For a control
    * that changes what the app may access ("Share more lists", "Change
    * access"), pass `{ intent: 'change-sharing' }`: the Pod then shows its
    * consent page even when a grant exists.
+   *
+   * `{ access }` asks for named access instead: the person decides about
+   * exactly those Contexts and permissions, and the app keeps every grant it
+   * has (see `BrowserRuntime.beginAuthorization`). `true` means that the
+   * guarded action ran, not that the person approved: the returning page's
+   * `startup.requestedAccess` and the connection's `reportedGrants` say more.
    */
-  authorize(
-    id: string,
-    options?: { readonly intent?: AuthorizationIntent },
-  ): Promise<boolean>;
+  authorize(id: string, options?: AuthorizationRequest): Promise<boolean>;
   /**
    * Sign out on this device; does not revoke grants or delete Pod data. The
    * Pod stays listed as `signed-out` with its address unless the runtime has
@@ -235,11 +246,12 @@ export function SempodsProvider({
     const actions: AppActions = Object.freeze({
       selectConnection: (id: string) => controller.selectConnection(id),
       selectContext: (iri: string) => controller.selectContext(iri),
-      connect: (url?: string) => controller.connect(url),
-      authorize: (
-        id: string,
-        options?: { readonly intent?: AuthorizationIntent },
-      ) => controller.authorize(id, options),
+      connect: (
+        url?: string,
+        options?: { readonly access?: readonly ContextAccess[] },
+      ) => controller.connect(url, options),
+      authorize: (id: string, options?: AuthorizationRequest) =>
+        controller.authorize(id, options),
       disconnect: (id: string) => controller.disconnect(id),
       forget: (id: string) => controller.forget(id),
       refreshContexts: (id: string) => runtime.loadContexts(id),

@@ -21,6 +21,7 @@ import { layered, SdkStyles } from './styles.js';
 import { useFirst } from './first.js';
 import { useNoticeHost, useNoticeStore } from './notice-store.js';
 import { useCommitted } from './hooks.js';
+import { accessUnconfirmed } from './requested-access.js';
 import { returnFocusAfterCommit, useFocusHold } from './focus.js';
 
 const selectAccess = (s: AppSnapshot) => s.access;
@@ -46,6 +47,13 @@ export function usePromptText(prompt: AccessPromptFact): string | null {
   const state = useAppState();
   const { messages: m, format, error } = useSdkLocale();
   const c = state.connections.find((entry) => entry.id === prompt.connectionId);
+  const { connectionId, failure } = prompt;
+  if (
+    (prompt.reason === 'signed-out' || prompt.reason === 'sign-in-failed') &&
+    m.controls.accessUnconfirmed &&
+    accessUnconfirmed(state, connectionId, failure)
+  )
+    return m.controls.accessUnconfirmed;
   switch (prompt.reason) {
     case 'startup-failed':
       // Without a startup error, the app is set up for another address.

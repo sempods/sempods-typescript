@@ -121,10 +121,12 @@ An app that only reads, such as a data explorer or a Pod overview, skips the
 create, edit and conflict checks above. It needs two other things: consent that
 grants no more than it reads, and evidence that it never writes.
 
-**Consent.** app-sdk's sign-in cannot ask a Pod for read access only. The person
+**Consent.** An ordinary sign-in cannot ask a Pod for read access only. The person
 chooses the contexts on the Pod's consent screen; whether they can grant read
 access alone depends on the Pod. Grant only the contexts the app reads,
-read-only where the consent screen offers it. Leaving out write calls restricts the app's code, not
+read-only where the consent screen offers it. An app that knows its contexts can
+[ask for `read` on them](browser-runtime.md#ask-for-named-contexts) where the
+Pod supports it. Leaving out write calls restricts the app's code, not
 the access it holds, and the consent screen cannot show the difference. The
 [architecture decisions](decisions.md#read-only-is-the-apps-choice-not-a-grant)
 explain why the SDK has no read-only mode.
