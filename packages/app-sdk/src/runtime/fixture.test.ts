@@ -14,6 +14,9 @@ export const pod = 'https://pod.example/alice';
 export const callback = 'https://app.example/oauth/callback';
 export const work = pod + '/_system/contexts/work';
 export const personal = pod + '/_system/contexts/personal';
+/** The authorization details type for named access (SPS-AUTH-074). */
+export const contextAccessType =
+  'https://schema.sempods.org/authorization/context-access';
 /** The session-store namespace of the fixture's dynamic identity. */
 export const fixtureNamespace = JSON.stringify(['dynamic', callback]);
 /** The saved session records on `factory`, as the next start lists them. */
@@ -109,7 +112,7 @@ export function catalogue(
       'http://www.w3.org/ns/sparql-service-description#GraphCollection',
     ],
     ['http://www.w3.org/ns/sparql-service-description#namedGraph']: [
-      ...new Set([...readable, ...manageable]),
+      ...new Set([...readable, ...writable, ...manageable]),
     ].map((iri) => ({ '@id': iri })),
     ['https://schema.sempods.org/readableContext']: readable.map((iri) => ({
       '@id': iri,
@@ -272,6 +275,10 @@ export function fixture(overrides: Partial<BrowserRuntimeOptions> = {}) {
   let contexts: PodFetch = async () => catalogue();
   // Context descriptions (SPS-CTX-032): none by default, so no labels appear.
   let descriptions: PodFetch = async () => new Response(null, { status: 404 });
+  // As a Pod before named requests; `setNamedAccess` makes it take them.
+  let namedAccess = false;
+  // The ID the next registration returns.
+  let clientId = 'dyn:test';
   const fetch = vi.fn<PodFetch>(async (url, init) => {
     const base = url.split('/.well-known')[0]!.split('/_system')[0]!;
     if (url.endsWith('/.well-known/oauth-protected-resource'))
@@ -291,11 +298,14 @@ export function fixture(overrides: Partial<BrowserRuntimeOptions> = {}) {
         grant_types_supported: ['authorization_code', 'refresh_token'],
         token_endpoint_auth_methods_supported: ['none'],
         code_challenge_methods_supported: ['S256'],
+        ...(namedAccess
+          ? { authorization_details_types_supported: [contextAccessType] }
+          : {}),
       });
     if (url.endsWith('/register'))
       return Response.json(
         {
-          client_id: 'dyn:test',
+          client_id: clientId,
           redirect_uris: [callback],
           response_types: ['code'],
           grant_types: ['authorization_code', 'refresh_token'],
@@ -386,6 +396,12 @@ export function fixture(overrides: Partial<BrowserRuntimeOptions> = {}) {
     },
     setDescriptions: (fn: PodFetch) => {
       descriptions = fn;
+    },
+    setNamedAccess: (supported: boolean) => {
+      namedAccess = supported;
+    },
+    setClientId: (id: string) => {
+      clientId = id;
     },
     count: (suffix: string) =>
       fetch.mock.calls.filter(([url]) => new URL(url).pathname.endsWith(suffix))

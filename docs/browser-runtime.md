@@ -112,7 +112,8 @@ session as it is:
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A code, exchanged and stored                                                                             | The new grant replaces the session in every tab, also when narrower or for another account; never a merge                                             |
 | `access_denied`                                                                                          | Attempt dropped (cleanup is best effort if storage fails); report `cancelled` with `resumed: true`                                                    |
-| Any other provider error, a refused code, a code answer lost or not received within 20 seconds           | Attempt dropped (cleanup is best effort if storage fails); report `failed` with the cause and `resumed: true`                                         |
+| Any other provider error                                                                                 | Attempt dropped (cleanup is best effort if storage fails); report `failed` with the cause and `resumed: true`                                         |
+| A refused code, a code answer lost or not received within 20 seconds                                     | Attempt dropped likewise; report `failed` with the cause, and `resumed: true` only if the Pod still accepts the session (below)                       |
 | No callback: back navigation, a reload, a tab opened from the one at the Pod, or that tab closed         | The session restores at once; the attempt stays for its callback until a newer attempt, a sign-out or forget, or its expiry after 10 minutes          |
 | A sign-out or forget before or during the code exchange                                                  | It stays in effect; the callback fails with `attempt` (before) or `disconnected` (during) and no grant is stored                                      |
 | The session ends meanwhile, not by a sign-out (a refused renewal, an expired credential without renewal) | The attempt becomes the record, as a sign-in under way (`interrupted` elsewhere); its callback signs in as a first sign-in would, its failure ends it |
@@ -127,6 +128,15 @@ shows at the next renewal, which the Pod refuses; the session then ends like
 any refused renewal. After `access_denied` the SDK components therefore say
 neutrally that the change was not confirmed; after a failure they name its
 cause.
+
+A code that could not be exchanged means that the person had approved. The Pod
+keeps that approval, and one that widens `manage**` ends the app's earlier
+sessions there at once
+([SPS-AUTH-082](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-082)).
+Only a request shows that, so the runtime then reads the Context catalogue
+once before it reports, also with `contextSelection: 'on-demand'`. The start
+waits for it at most 15 seconds. `resumed` is absent when the read fails or
+takes longer; the session itself ends only if the Pod refuses it.
 
 The callback claims and exchanges the code under the connection's refresh
 lock, so no renewal of the session overlaps it. It waits for a renewal under
@@ -554,6 +564,85 @@ it reads nothing more, needs a redirect and a client identity, and expires
 without a refresh token. In React, see
 [apps without sign-in](react-authoring.md#apps-without-sign-in).
 
+## Ask for named Contexts
+
+An ordinary sign-in lets the person choose what the app may use, and each new
+choice replaces the one before. An app that knows which Context it needs can
+name it. The Pod then asks about exactly that and keeps every grant the app
+has:
+
+```ts
+import type { BrowserRuntime } from '@sempods/app-sdk';
+import type { ContextAccess } from '@sempods/client-sdk/oauth';
+
+export async function askForTasks(runtime: BrowserRuntime, id: string) {
+  const connection = runtime.getSnapshot().find((c) => c.id === id);
+  // `undefined` is unknown: ask, and the Pod's metadata decides.
+  if (!connection || connection.supportsNamedAccess === false) return false;
+  const access: readonly ContextAccess[] = [
+    {
+      identifier: `${connection.podUrl}/_system/contexts/tasks`,
+      actions: ['read', 'write'],
+    },
+  ];
+  await runtime.beginAuthorization(id, { access }); // leaves the page
+  return true;
+}
+```
+
+The start that handles the callback says what was asked, and the connection
+what the Pod granted:
+
+```ts
+import { grantsCover } from '@sempods/client-sdk/oauth';
+
+const report = await runtime.initialize();
+const asked = report.requestedAccess;
+const connection = runtime
+  .getSnapshot()
+  .find((c) => c.id === (report.connectionId ?? report.attemptConnectionId));
+if (asked && connection?.reportedGrants) {
+  const complete = grantsCover(connection.reportedGrants, asked);
+  console.log(complete ? 'All granted.' : 'Granted in part, or not at all.');
+}
+```
+
+[Named Context access](../packages/client-sdk/README.md#named-context-access)
+in client-sdk explains the permissions and what `grantsCover` compares. In the
+runtime:
+
+- **`access` and `intent` exclude each other.** The person's own choice
+  replaces all grants, named access adds to them. In an app with the
+  controller or `SempodsProvider`, use `authorize(id, { access })`, or
+  `connect(url, { access })` for a first sign-in, which leaves the page under
+  `signIn: 'optional'` too. Both ask about drafts first. Access that no Pod
+  accepts is refused before that question.
+- **Older Pods.** A Pod that takes no named requests rejects with an
+  `OAuthError` (`configuration`, `field: 'authorization_details_types_supported'`)
+  before the page leaves. `supportsNamedAccess` is `false` from then on. The
+  runtime never signs in the ordinary way instead; offer
+  `{ intent: 'change-sharing' }` yourself, and say that it is a new choice.
+- **A partial approval is `completed`.** The person may approve less than asked, and the
+  runtime sends no second request. Work with what the catalogue lists.
+- **The session stays when nothing comes of it.** Cancelled or failed, the
+  [outcomes above](#configure-initialize-connect) apply. `failed` with
+  `consent-required` means that the Pod could offer nothing of what was asked.
+  It does not say whether the Context exists, so neither should the app.
+- **Same client.** A request beside a session uses that session's client ID,
+  also where a page would otherwise register a new client, because grants
+  belong to the client ID.
+- **`reportedGrants` is a snapshot.** It lists all grants of the app from the
+  latest token answer in this page, and `[]` means none. It is absent while
+  unknown: on a Pod that reports none, after a reload, and after another tab
+  renewed the session. What the app can use now is in the catalogue. The
+  runtime reads the catalogue again, if the app has read it, when a renewal
+  reports other grants or the first ones after a reload.
+- **Nothing but the request is stored**, with the attempt and until its
+  callback. The Context IRIs also stand in the authorization URL.
+- **Reading is separate.** `write` includes no `read`. A Context the app may
+  only write is in the catalogue with `readable: false`; it cannot be selected,
+  and the SDK's choosers leave it out.
+
 ## Subscribe and bind
 
 ```ts
@@ -737,7 +826,9 @@ lifetime.
 Controller startup defaults to automatic catalogues (`contextSelection: 'required'`).
 Use `createAppController(runtime, { contextSelection: 'on-demand' })` for a
 catalogue-free Pod overview. Neither startup/restore, preset/remembered Contexts
-nor Pod read/recovery initiates catalogue or description requests in this mode.
+nor Pod read/recovery initiates catalogue or description requests in this mode,
+with one exception: a callback whose code could not be exchanged
+[reads the catalogue once](#configure-initialize-connect).
 The controller still restores all eligible sessions independently. A headless UI
 explicitly calls `runtime.loadContexts(id)` before selecting/binding a Context;
 fresh readable catalogue evidence validates the configured/remembered selection.
@@ -860,13 +951,18 @@ reload would:
 
 | In one tab                             | The other tabs                                                               |
 | -------------------------------------- | ---------------------------------------------------------------------------- |
-| Renews the credential                  | Send with the new credential; nothing of theirs is reset                     |
+| Renews the credential                  | Send with the new credential; nothing of theirs is reset (see below)         |
 | Signs out, or a session ends there     | `signed-out` (with `problem`), as a reload would list it                     |
 | Forgets the connection                 | The connection leaves their snapshot                                         |
 | Leaves for a first sign-in             | `ended { problem: 'interrupted' }` until stored; a silent one `signed-out`   |
 | Leaves for a re-authorization          | Keep using the session; read Context access again if it ends without a grant |
 | Completes that sign-in                 | `restoring`, then `active` with the new session; its catalogue loads again   |
 | Closes while its refresh answer is out | The next tab that needs the session resends it once within the grace period  |
+
+A Pod that takes [requests for named Contexts](#ask-for-named-contexts) reports
+the app's grants with each renewal, to the renewing tab only. The other tabs
+drop their `reportedGrants` then and read Context access again if they had read
+it, so they notice a change without the report.
 
 Context selection, bound views and drafts stay per tab: another tab's renewal
 keeps them, and a new sign-in in another tab resets them as in the signing-in

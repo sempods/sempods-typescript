@@ -37,6 +37,7 @@ import {
   AccessPrompt,
   AccessPrompts,
   AppAccess,
+  CallbackNotice,
   ContextAccess,
   SempodsProvider,
   TargetScreen,
@@ -419,6 +420,80 @@ async function sharingUnchanged() {
   cleanups.push(() => next.dispose());
   return { runtime: next };
 }
+
+const unconfirmed =
+  'The Pod did not confirm the access this app asked for. Try again later, or continue without it.';
+/**
+ * Back from a request for named access the Pod answered with `error`, beside
+ * the session it was asked from or as a first sign-in (#517).
+ */
+async function namedAccess(error: string, session: boolean) {
+  const f = fixture();
+  f.setNamedAccess(true);
+  let id: string;
+  let runtime: BrowserRuntime = f.runtime;
+  if (session) ({ runtime, id } = await f.login());
+  else {
+    await runtime.initialize();
+    ({ id } = await runtime.connect(pod));
+  }
+  await runtime.beginAuthorization(id, {
+    access: [
+      { identifier: `${pod}/_system/contexts/tasks`, actions: ['read'] },
+    ],
+  });
+  runtime.dispose();
+  await settleLease();
+  const next = f.returned(undefined, `error=${error}`);
+  cleanups.push(() => next.dispose());
+  return next;
+}
+
+it.each([
+  ['a Pod that can offer none of it', 'consent_required', unconfirmed],
+  ['a refusal of the request itself', 'invalid_scope', unconfirmed],
+  // What the provider asks for first stays said.
+  [
+    'a Pod that needs a sign-in there first',
+    'login_required',
+    'The pod asked you to sign in at its provider first. Sign in there, then try again.',
+  ],
+])(
+  'says after %s that the access was not confirmed, and offers no sign-in',
+  async (_, error, text) => {
+    const runtime = await namedAccess(error, true);
+    render(
+      <SempodsProvider runtime={runtime}>
+        <AccessPrompts />
+        <CallbackNotice />
+      </SempodsProvider>,
+    );
+    await waitFor(() =>
+      expect(prompts().map((p) => p.dataset.reason)).toEqual([
+        'sign-in-failed',
+      ]),
+    );
+    // The prompt and the app's own placement of the outcome agree.
+    expect(screen.getAllByText(text)).toHaveLength(2);
+    expect(
+      within(prompts()[0]!)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['OK']);
+  },
+);
+
+it('says at the gate that a first sign-in got no access, not to consent elsewhere', async () => {
+  const runtime = await namedAccess('consent_required', false);
+  render(
+    <SempodsProvider runtime={runtime}>
+      <AppAccess appName="Tasks" />
+    </SempodsProvider>,
+  );
+  const shown = await findGate('signed-out');
+  expect(shown.textContent).toContain(unconfirmed);
+  expect(document.body.textContent).not.toContain('needs your consent first');
+});
 
 it('hides an info prompt after about 6 seconds by dismissing it, pauses while hovered, and does not replay it', async () => {
   const { runtime } = await sharingUnchanged();

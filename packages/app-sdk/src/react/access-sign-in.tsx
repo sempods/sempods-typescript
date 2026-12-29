@@ -7,6 +7,7 @@ import { PodAddressField } from './pod-address-field.js';
 import type { ConnectionsProps } from './access.js';
 import type { Connection } from '../runtime/types.js';
 import { defaultPod } from './access-presentation.js';
+import { accessUnconfirmed } from './requested-access.js';
 
 /**
  * Presentation convenience only; canonical/security validation stays in the
@@ -381,7 +382,14 @@ export function SignInConnections({
           c?.session.kind === 'ended' &&
           !failedRetirement &&
           !callbackExplains && (
-            <p role="status">{endedMessage(c.session, m, true)}</p>
+            <p role="status">
+              {endedMessage(
+                c.session,
+                m,
+                true,
+                accessUnconfirmed(state, c.id, c.session.failure),
+              )}
+            </p>
           )}
         {failedRetirement && (
           <p role="alert">

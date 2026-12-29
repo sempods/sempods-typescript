@@ -23,6 +23,7 @@ import { describeFailure, type SdkMessages } from '../locale.js';
 import type { SessionFact } from '../runtime/types.js';
 import { shownData, type LoadState } from '../authoring/load.js';
 import { knownContexts } from './access-presentation.js';
+import { accessUnconfirmed } from './requested-access.js';
 import { SdkStyles } from './styles.js';
 import { ConfirmDialog } from './confirm.js';
 import { hasFocus } from './focus.js';
@@ -366,8 +367,12 @@ export function endedMessage(
   session: Extract<SessionFact, { readonly kind: 'ended' }>,
   m: SdkMessages,
   signingIn = false,
+  /** Its failure answers a request for named access (`accessUnconfirmed`). */
+  unconfirmed = false,
 ) {
   if (session.restorable) return m.controls.unreachable ?? m.controls.readLost;
+  if (unconfirmed && m.controls.accessUnconfirmed)
+    return m.controls.accessUnconfirmed;
   if (signingIn && session.failure)
     return describeFailure(m.errors, session.failure);
   return session.problem === 'interrupted' ||
@@ -449,13 +454,17 @@ export function CallbackNotice() {
           messages.controls.signInCancelled}
       </Notice>
     );
+  const { failure, attemptConnectionId } = state.startup ?? {};
   return (
     <Notice role="alert">
       {interaction === 'cancelled'
         ? messages.controls.signInCancelled
-        : state.startup?.failure
-          ? describeFailure(messages.errors, state.startup.failure)
-          : messages.controls.failure}
+        : messages.controls.accessUnconfirmed &&
+            accessUnconfirmed(state, attemptConnectionId, failure)
+          ? messages.controls.accessUnconfirmed
+          : failure
+            ? describeFailure(messages.errors, failure)
+            : messages.controls.failure}
     </Notice>
   );
 }

@@ -3,9 +3,11 @@ import {
   OAuthError,
   type OAuthBinding,
   type AuthorizationAttempt,
+  type ContextAccess,
   type DiscoveryOptions,
 } from '@sempods/client-sdk/oauth';
 import {
+  accessList,
   validateOAuthBinding,
   scopeList,
 } from '@sempods/client-sdk/oauth/host';
@@ -71,6 +73,8 @@ export async function prepareSessionAuthorization(
     readonly returnTo: string;
     /** Not stored in the attempt: a later sign-in or restore never inherits it. */
     readonly prompt?: 'consent' | 'none';
+    /** Named access to ask for; stored in the attempt, for its callback. */
+    readonly access?: readonly ContextAccess[];
   },
   now = Date.now(),
   development?: DiscoveryOptions['development'],
@@ -85,6 +89,7 @@ export async function prepareSessionAuthorization(
   const { attempt, url } = await prepareAuthorization(binding, {
     ...(development ? { development } : {}),
     ...(input.prompt ? { prompt: input.prompt } : {}),
+    ...(input.access ? { access: input.access } : {}),
   });
   return {
     url,
@@ -160,6 +165,12 @@ export function parseStoredAttempt(
       createdAt: value.createdAt,
       expiresAt: value.expiresAt,
       returnTo: value.returnTo,
+      // Absent for an ordinary sign-in and in attempts of 0.11.0 and earlier.
+      // A damaged one fails the attempt: its callback could not say what was
+      // asked for.
+      ...(value.access === undefined
+        ? {}
+        : { access: accessList(value.access, binding.pod.podUrl) }),
     };
   } catch {
     throw new OAuthError('attempt');

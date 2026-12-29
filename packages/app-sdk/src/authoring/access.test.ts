@@ -405,6 +405,51 @@ describe('callbacks', () => {
       },
     ]);
   });
+  it.each<[string, SessionFact, boolean, AccessPrompt['actions']]>([
+    // An ordinary sign-in would replace the grants the session works with.
+    ['named access beside a working session', active, true, ['dismiss']],
+    [
+      'named access beside a renewing session',
+      { kind: 'renewing', subject: 'urn:person' },
+      true,
+      ['dismiss'],
+    ],
+    ['changed sharing', active, false, ['sign-in', 'dismiss']],
+  ])(
+    'offers after failed %s only what keeps the grants',
+    (_, session, named, actions) => {
+      const state = derive(
+        facts({
+          callbackNotice: true,
+          startup: {
+            ...started,
+            interaction: 'failed',
+            attemptConnectionId: 'a',
+            ...(named
+              ? {
+                  requestedAccess: [
+                    {
+                      identifier: 'https://pod.example/a/_system/contexts/x',
+                      actions: ['read'],
+                    },
+                  ],
+                }
+              : {}),
+          },
+          connections: [connection('a', session)],
+          activeId: 'a',
+        }),
+      );
+      expect(state.prompts.map(shape)).toEqual([
+        {
+          severity: 'action',
+          reason: 'sign-in-failed',
+          connectionId: 'a',
+          actions,
+        },
+      ]);
+    },
+  );
   it.each([
     [undefined, 'sign-in-cancelled'],
     [true, 'sharing-unchanged'],
