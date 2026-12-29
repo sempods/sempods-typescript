@@ -9,6 +9,7 @@ import {
   createPod,
   isContextIri,
   type AuthCredential,
+  type CatalogueResult,
 } from '@sempods/client-sdk';
 import {
   createClientRegistry,
@@ -677,7 +678,7 @@ export function createBrowserRuntime(
         // Pod reported with that renewal stays in the other tab: where it
         // reports grants, they may have changed.
         if (!noteAttempt(e, value) && e.view.supportsNamedAccess)
-          recheckAccess(e);
+          recheckAccess(e, { checking: true });
         return true;
       }
     }
@@ -1339,7 +1340,8 @@ export function createBrowserRuntime(
     const { reportedGrants: now } = result;
     const noted =
       change.kind === 'committed' && noteAttempt(e, change.record.value);
-    if (!noted && now && !(before && sameAccess(before, now))) recheckAccess(e);
+    if (!noted && now && !(before && sameAccess(before, now)))
+      recheckAccess(e, { checking: true });
   }
   /**
    * A renewal that failed in this generation: `keep` when nothing was spent
@@ -1789,17 +1791,45 @@ export function createBrowserRuntime(
     if (!eligible(e) || (!e.credentials && !e.anonymous))
       throw new RuntimeError('disconnected');
   }
-  function load(e: Entry) {
-    return loadCatalogue(e, {
-      eligible,
-      invalidate,
-      invalidateContext: invalidateContexts,
-      publish,
-      remembered: (entry) =>
-        (entry.view.podUrl === preset?.podUrl
-          ? preset.contextIri
-          : undefined) ?? contexts.recall(entry.view.id),
-    });
+  /**
+   * Reads the catalogue, or joins the read under way. A `checking` one, which
+   * a renewal here or in another tab started, does not renew when the Pod
+   * refuses the new credential: that renewal would start the next check in
+   * the other tabs, and so on. The catalogue counts as failed then, and the
+   * next request of the app renews.
+   */
+  function load(e: Entry, checking = false): Promise<CatalogueResult> {
+    if (e.catalogue && e.catalogue === e.checking && !checking)
+      // This read may renew, so that refusal is not its answer.
+      return e.catalogue.then((result) =>
+        result.kind === 'refused' && result.status === 401 ? load(e) : result,
+      );
+    const joined = e.catalogue !== undefined;
+    const read = loadCatalogue(
+      e,
+      {
+        eligible,
+        invalidate,
+        invalidateContext: invalidateContexts,
+        publish,
+        remembered: (entry) =>
+          (entry.view.podUrl === preset?.podUrl
+            ? preset.contextIri
+            : undefined) ?? contexts.recall(entry.view.id),
+      },
+      checking
+        ? (options.podFactory ?? createPod)(e.view.podUrl, {
+            ...protocol,
+            beforeDispatch: () => eligible(e) && sends(e),
+            auth: {
+              credential: (request) => e.auth.credential(request),
+              renew: async () => false,
+            },
+          })
+        : undefined,
+    );
+    if (checking && !joined) e.checking = read;
+    return read;
   }
   function forbidden(e: Entry) {
     if (!e.revalidation) {
@@ -1823,33 +1853,40 @@ export function createBrowserRuntime(
    */
   function recheckAccess(
     e: Entry,
-    /**
-     * A catch-up without an outcome of its own (a page back from the
-     * back/forward cache): a recheck read under way answers it.
-     */
-    join = false,
+    {
+      join = false,
+      checking = false,
+    }: {
+      /**
+       * A catch-up without an outcome of its own (a page back from the
+       * back/forward cache): a recheck read under way answers it.
+       */
+      readonly join?: boolean;
+      /** After a renewal: a refusal does not start the next one (`load`). */
+      readonly checking?: boolean;
+    } = {},
   ) {
     if (e.view.catalogue.kind === 'unknown') return;
     if (e.catalogue && e.catalogue === e.rechecking) {
-      // A new consent outcome during a recheck read: once more after it.
-      if (!join) e.recheckAgain = true;
+      // A new reason during a recheck read: once more after it. The latest
+      // one knows the credential that read will use.
+      if (!join) e.recheckAgain = checking ? 'checking' : 'renewing';
       return;
     }
     // The read itself invalidates exactly the Contexts whose access changed.
     const generation = e.generation;
     const again = () => {
       if (!eligible(e, generation)) return;
-      const read = load(e);
+      const read = load(e, checking);
       e.rechecking = read;
       void read
         .catch(() => {})
         .finally(() => {
           if (e.rechecking !== read) return;
           delete e.rechecking;
-          if (e.recheckAgain) {
-            delete e.recheckAgain;
-            recheckAccess(e);
-          }
+          const next = e.recheckAgain;
+          delete e.recheckAgain;
+          if (next) recheckAccess(e, { checking: next === 'checking' });
         });
     };
     if (e.catalogue) void e.catalogue.then(again, again);
@@ -1874,23 +1911,26 @@ export function createBrowserRuntime(
    * not be exchanged: approving wider administration ends the app's earlier
    * connections at once (SPS-AUTH-082), which only a request shows. Reads the
    * catalogue once; as for any read, a refusal renews or ends the session. No
-   * answer in time proves nothing.
+   * answer in time proves nothing. A read the app has under way serves;
+   * otherwise it is one of its own, which leaves the connection's catalogue as
+   * it is and, however long the Pod takes, holds back no later read.
    */
   async function stillAccepted(e: Entry): Promise<boolean> {
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(), RESUME_TIMEOUT);
+    const signal = combineSignals(e.lifetime.signal, deadline.signal);
     try {
       const result = await waitFor(
-        load(e),
-        e.lifetime.signal,
+        e.catalogue ?? e.clientPod.catalogue({ signal: signal.signal }),
+        signal.signal,
         runtimeLifetime.signal,
-        deadline.signal,
       );
       return result.kind === 'ok';
     } catch {
       return false;
     } finally {
       clearTimeout(timer);
+      signal.dispose();
     }
   }
   /** Counts the browser's `online` events, so a restoration knows it missed one. */
@@ -2085,7 +2125,7 @@ export function createBrowserRuntime(
           e.view.session.kind === 'active' ||
           e.view.session.kind === 'renewing'
         )
-          recheckAccess(e, true);
+          recheckAccess(e, { join: true });
     });
     if (lease?.store.watch)
       void synced
@@ -3472,6 +3512,7 @@ export function createBrowserRuntime(
       grantedScopes: Object.freeze([]),
       missingRequiredScopes: required,
     };
+    showGrants(e, undefined);
     publish();
     return operation;
   }

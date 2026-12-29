@@ -1,4 +1,8 @@
-import type { CatalogueContext, CatalogueResult } from '@sempods/client-sdk';
+import type {
+  CatalogueContext,
+  CatalogueResult,
+  Pod,
+} from '@sempods/client-sdk';
 import type { Entry } from './connection.js';
 import { RuntimeError } from './errors.js';
 import { combineSignals } from './signals.js';
@@ -16,6 +20,8 @@ export interface CatalogueOwner {
 export function loadCatalogue(
   e: Entry,
   owner: CatalogueOwner,
+  /** Sends the read; another one than the connection's own does not renew. */
+  pod: Pick<Pod, 'catalogue'> = e.clientPod,
 ): Promise<CatalogueResult> {
   const { eligible, invalidate, invalidateContext, publish, remembered } =
     owner;
@@ -36,7 +42,7 @@ export function loadCatalogue(
   publish();
   const operation = (async () => {
     try {
-      const result = await e.clientPod.catalogue({
+      const result = await pod.catalogue({
         signal: e.lifetime.signal,
       });
       if (!eligible(e, generation)) throw new RuntimeError('disconnected');

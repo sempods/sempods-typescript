@@ -136,7 +136,10 @@ sessions there at once
 Only a request shows that, so the runtime then reads the Context catalogue
 once before it reports, also with `contextSelection: 'on-demand'`. The start
 waits for it at most 15 seconds. `resumed` is absent when the read fails or
-takes longer; the session itself ends only if the Pod refuses it.
+takes longer; the session itself ends only if the Pod refuses it. The read
+joins one the app has under way. Otherwise it only answers this question: the
+connection's `catalogue` stays as it is, and a later `loadContexts(id)` does
+not wait for it.
 
 The callback claims and exchanges the code under the connection's refresh
 lock, so no renewal of the session overlaps it. It waits for a renewal under
@@ -962,7 +965,10 @@ reload would:
 A Pod that takes [requests for named Contexts](#ask-for-named-contexts) reports
 the app's grants with each renewal, to the renewing tab only. The other tabs
 drop their `reportedGrants` then and read Context access again if they had read
-it, so they notice a change without the report.
+it, so they notice a change without the report. If the Pod refuses the new
+credential in such a check with a `401`, the check does not renew again, so the
+tabs cannot keep each other renewing. The catalogue is `failed`, with the
+Contexts it had, and the next request of the app renews.
 
 Context selection, bound views and drafts stay per tab: another tab's renewal
 keeps them, and a new sign-in in another tab resets them as in the signing-in

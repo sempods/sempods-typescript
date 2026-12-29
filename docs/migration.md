@@ -111,8 +111,10 @@ things change for every app on app-sdk:
   ([SPS-AUTH-082](https://github.com/sempods/sempods-spec/blob/4a33f5d74e6100aad0fa1a2fc56b4843ab993685/spec/core/auth.md#SPS-AUTH-082)).
 - **More catalogue reads on Pods that report grants.** An app that has read the
   catalogue reads it again after a renewal that reports other grants, after the
-  first renewal following a reload, and when another tab renewed the session. Tests
-  that count catalogue requests change with it.
+  first renewal following a reload, and when another tab renewed the session.
+  Such a read does not renew the credential when the Pod refuses it with a
+  `401`; the catalogue is `failed` then. Tests that count catalogue requests
+  change with it.
 - **Types.** `Connection` gains `supportsNamedAccess` and `reportedGrants`,
   `StartupReport` gains `requestedAccess` and the messages gain
   `controls.accessUnconfirmed`, all optional. `authorize` and

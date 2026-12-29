@@ -519,10 +519,11 @@ describe('a consent whose answer is lost', () => {
     },
   );
 
-  it('waits at most 15 seconds for the check', async () => {
+  it('waits at most 15 seconds for the check, which then holds nothing back', async () => {
+    let late!: (response: Response) => void;
     const t = await back(
       { access: wanted },
-      () => new Promise<Response>(() => {}),
+      () => new Promise<Response>((resolve) => (late = resolve)),
     );
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -538,6 +539,19 @@ describe('a consent whose answer is lost', () => {
     } finally {
       vi.useRealTimers();
     }
+    // The app's own read does not wait for that one, nor does its late answer
+    // replace what the app has read since.
+    expect(only(t.next).catalogue).toEqual({ kind: 'unknown' });
+    t.f.setCatalogue(async () => catalogue([work]));
+    await expect(t.next.loadContexts(only(t.next).id)).resolves.toMatchObject({
+      kind: 'ok',
+    });
+    late(catalogue([personal]));
+    await settleLease();
+    expect(only(t.next).catalogue).toMatchObject({
+      kind: 'ready',
+      contexts: [{ iri: work }],
+    });
   });
 });
 
@@ -631,6 +645,43 @@ describe('the grant report', () => {
     expect(only(t.runtime).session.kind).toBe('ended');
     expect(only(t.runtime)).not.toHaveProperty('reportedGrants');
   });
+
+  it.each(['required', 'optional'] as const)(
+    'goes with a sign-out at once, also one that cannot be saved (%s)',
+    async (signIn) => {
+      const factory = new IDBFactory();
+      let failing = false;
+      const t = await signedIn({
+        signIn,
+        ...(signIn === 'optional' ? { preset: { podUrl: pod } } : {}),
+        openStore: async (namespace) => {
+          const store = await openSessionStore(namespace, factory);
+          return {
+            ...store,
+            commit: (...args) =>
+              failing
+                ? Promise.reject(new Error('quota'))
+                : store.commit(...args),
+          };
+        },
+      });
+      expect(only(t.runtime).reportedGrants).toEqual([notes]);
+      const seen: unknown[] = [];
+      const stop = t.runtime.subscribe(() =>
+        seen.push(only(t.runtime).reportedGrants),
+      );
+      failing = true;
+      expect(await t.runtime.disconnect(t.id)).toEqual({
+        kind: 'blocked-locally',
+      });
+      failing = false;
+      await t.runtime.disconnect(t.id);
+      stop();
+      expect(only(t.runtime).session.kind).toBe('signed-out');
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((report) => report === undefined)).toBe(true);
+    },
+  );
 });
 
 describe('several tabs', () => {
@@ -693,6 +744,92 @@ describe('several tabs', () => {
     );
     expect(only(b)).not.toHaveProperty('reportedGrants');
     expect(only(a).reportedGrants).toEqual([notes]);
+  });
+
+  it('stops asking when the Pod keeps refusing the catalogue', async () => {
+    const { f, a, b, id } = await tabs(true);
+    const count = () => ({
+      reads: f.count('/_system/contexts'),
+      renewals: f.count('/token'),
+    });
+    const before = count();
+    let refusals = 0;
+    // An end, so that a loop fails the test instead of hanging it.
+    f.setCatalogue(async () =>
+      ++refusals > 40 ? catalogue() : unauthorized(),
+    );
+    expect(await a.loadContexts(id)).toMatchObject({
+      kind: 'refused',
+      status: 401,
+    });
+    for (let i = 0; i < 20; i++) await settleLease();
+    const after = count();
+    // Tab a asks, renews once and asks again; tab b checks the new
+    // credential once and leaves a refusal to the next request.
+    expect(after.renewals - before.renewals).toBe(1);
+    expect(after.reads - before.reads).toBe(3);
+    expect(only(b)).toMatchObject({
+      session: { kind: 'active' },
+      catalogue: { kind: 'failed' },
+    });
+    // That next request renews as ever. Then each tab checks once: b got its
+    // first report, and a lost its own.
+    expect(await b.loadContexts(id)).toMatchObject({ kind: 'refused' });
+    for (let i = 0; i < 20; i++) await settleLease();
+    expect(count()).toEqual({
+      reads: after.reads + 4,
+      renewals: after.renewals + 1,
+    });
+  });
+
+  it('checks once more, without renewing, for a renewal that arrives during a check', async () => {
+    const { f, a, b, id } = await tabs(true);
+    const answers: ((response: Response) => void)[] = [];
+    f.setCatalogue(() => new Promise((resolve) => answers.push(resolve)));
+    await renewed(f, a, b, id);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    await renewed(f, a, b, id);
+    const reads = f.count('/_system/contexts');
+    const renewals = f.count('/token');
+    f.setCatalogue(async () => unauthorized());
+    answers[0]!(catalogue());
+    for (let i = 0; i < 20; i++) await settleLease();
+    expect(f.count('/_system/contexts')).toBe(reads + 1);
+    expect(f.count('/token')).toBe(renewals);
+    expect(only(b).catalogue.kind).toBe('failed');
+  });
+
+  it('still finds out that a consent ended the session, also during a check', async () => {
+    const { f, a, b, id } = await tabs(true);
+    const answers: ((response: Response) => void)[] = [];
+    f.setCatalogue(() => new Promise((resolve) => answers.push(resolve)));
+    await renewed(f, a, b, id);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    // Tab a asks for more and comes back without a new grant.
+    await answered(f, a, id, { access: wanted }, 'error=access_denied');
+    await settleLease();
+    f.setToken(async () =>
+      Response.json({ error: 'invalid_grant' }, { status: 400 }),
+    );
+    f.setCatalogue(async () => unauthorized());
+    answers[0]!(catalogue());
+    await vi.waitFor(() => expect(only(b).session.kind).not.toBe('active'));
+  });
+
+  it('renews for a read of the app that joined such a check', async () => {
+    const { f, a, b, id } = await tabs(true);
+    const answers: ((response: Response) => void)[] = [];
+    f.setCatalogue(() => new Promise((resolve) => answers.push(resolve)));
+    await renewed(f, a, b, id);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    const reading = b.loadContexts(id);
+    const renewals = f.count('/token');
+    f.setCatalogue(async () =>
+      f.count('/token') > renewals ? catalogue([personal], []) : unauthorized(),
+    );
+    answers[0]!(unauthorized());
+    expect(await reading).toMatchObject({ kind: 'ok' });
+    expect(f.count('/token')).toBe(renewals + 1);
   });
 
   it('reads nothing again for another tab’s renewal at a Pod that reports no grants', async () => {

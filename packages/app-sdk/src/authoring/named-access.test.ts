@@ -108,6 +108,39 @@ it('asks for no access where nobody can sign in', async () => {
   ).rejects.toMatchObject({ problem: 'configuration' });
 });
 
+it.each([
+  // The app's automatic read serves as the proof. The second one follows every
+  // ended request, with or without a proof.
+  ['required', 2, 'ready'],
+  // Only the proof, which leaves the app without a catalogue as before.
+  ['on-demand', 1, 'unknown'],
+] as const)(
+  'proves a kept session without a read too many (contextSelection: %s)',
+  async (contextSelection, sent, kind) => {
+    const f = fixture({ preferences: null });
+    f.setNamedAccess(true);
+    const { runtime, id } = await f.login();
+    await runtime.beginAuthorization(id, { access: tasksOf(pod) });
+    runtime.dispose();
+    await settleLease();
+    f.setToken(async () => {
+      throw new TypeError('lost response');
+    });
+    const reads = f.count('/_system/contexts');
+    const back = f.returned();
+    cleanups.push(() => back.dispose());
+    const app = createAppController(back, { contextSelection });
+    app.start();
+    cleanups.push(() => app.stop());
+    await vi.waitFor(() =>
+      expect(app.getSnapshot().startup).toMatchObject({ resumed: true }),
+    );
+    await settleLease();
+    expect(f.count('/_system/contexts')).toBe(reads + sent);
+    expect(app.getSnapshot().connections[0]!.catalogue.kind).toBe(kind);
+  },
+);
+
 it('asks for named access on a connection, checked before its drafts are discarded', async () => {
   const f = fixture({ preferences: null });
   f.setNamedAccess(true);
