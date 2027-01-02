@@ -790,9 +790,14 @@ orDateTime: true })` owns one value that is either a day or a zoned
   included) from a `fields()` definition; `prepareCreation(source, iri, body)`
   takes a raw body. Either captures one IRI and body. Only the
   Pod's answer confirms `created`. A lost answer or a taken IRI (`412`, which a
-  browser's own resend of an applied creation also causes) is `unconfirmed`;
-  running it again is safe, and a found resource stays `unconfirmed`
-  (`desiredObserved` is not proof). For several resources from one input, prepare one creation per item
+  browser's own resend of an applied creation also causes) is `unconfirmed`.
+  By default a `412` triggers a comparison GET. Even a matching resource
+  (`desiredObserved`) cannot prove which request created it. Without read
+  access, use `creation.run({ readBack: false })`. A `412` then returns
+  `{ kind: 'unconfirmed', occupied: true }` without a GET. Stop there.
+  Even a same-IRI retry after a lost answer can repeat processing if the
+  recipient already removed the entry.
+  For several resources from one input, prepare one creation per item
   and `await` each `run()` before the next. Stop at the first result that is
   not `created` and leave the rest unsent; an `unconfirmed` item is retried
   only through its own creation, never under a new IRI.

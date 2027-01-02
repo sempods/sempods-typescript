@@ -139,6 +139,20 @@ is now dropped, as `scope` and `prompt` already are.
   when it rewrites an attempt. The sign-in still completes, but the attempt no
   longer says what was asked, and app-sdk reports no `requestedAccess`.
 
+## Pending release: write-only forms
+
+Ordinary forms keep their existing calls, comparison and acknowledgement.
+For submissions without read access, upgrade app-sdk and client-sdk together.
+Pass the entire `notice` from `useCreation` to `UpdateNotice`. Custom controls
+can use its optional [write-only actions](react-authoring.md#submit-without-read-access).
+The new message keys `submissionUnconfirmed`, `submissionOccupied` and
+`sendAgain` are optional.
+
+`useCreation` and `bindCreation` skip the comparison GET when sending without
+read access. For portable `prepareCreation`, use `run({ readBack: false })`
+to do the same. In this mode a `412` adds `occupied: true` to `unconfirmed`.
+The default portable comparison and its result shape are unchanged.
+
 ## From 0.10.0 to 0.11.0
 
 Upgrade client-sdk and app-sdk together, and the UI kit `@sempods/app-ui` to

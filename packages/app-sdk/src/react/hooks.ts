@@ -73,7 +73,11 @@ import {
   sameTarget as sameViewTarget,
   sessionsOf,
 } from '../authoring/retention.js';
-import { CreationLane, type Captured } from '../authoring/creation-lane.js';
+import {
+  CreationLane,
+  type Captured,
+  type WriteOnlyRecovery,
+} from '../authoring/creation-lane.js';
 import {
   creationAddress,
   creationIri,
@@ -1407,7 +1411,11 @@ function useExplicitView(context: string | undefined) {
  *
  * `created` stays in `outcome`/`notice` until the next `change` or until another
  * hook or bound-editor write starts on the same target (also while pending). A failure stays until the next `change` or
- * `create`; an unconfirmed creation stays until it is checked and acknowledged.
+ * `create`. An unconfirmed creation stays until it is checked and acknowledged.
+ * For a submission made with write access alone, `notice.writeOnly` instead
+ * offers Close (discard local recovery) and, while writable and without a
+ * 412, Send again. Resending can repeat processing if the entry was removed.
+ * If read access arrives, the usual check becomes available.
  * Comparison evidence follows the read-access lifetime described by
  * `useFieldUpdate`; read loss keeps the locked draft and captured command.
  */
@@ -1480,13 +1488,14 @@ export function useCreation<D extends object>(
   // its write access (none), until that work is resolved.
   const view = fixed ? (group?.view ?? null) : selected;
   const access = useWorkflowAccess();
-  // An explicit Context has its own write access.
-  const explicitWrite = useSyncExternalStore(
+  // An explicit Context has its own write access and may gain the right
+  // to check a submission without any change in write access.
+  const explicitAccess = useSyncExternalStore(
     view?.subscribe ?? noopSubscribe,
-    () => (fixed ? (view?.getSnapshot().write ?? false) : false),
-    () => (fixed ? (view?.getSnapshot().write ?? false) : false),
+    () => (fixed ? view?.getSnapshot() : undefined),
+    () => (fixed ? view?.getSnapshot() : undefined),
   );
-  const writable = fixed ? explicitWrite : access.write;
+  const writable = fixed ? (explicitAccess?.write ?? false) : access.write;
   const lane = group?.lanes.get('form') ?? null;
   // Commands look the lane up live: a create in the same event may have just
   // started it.
@@ -1646,9 +1655,7 @@ export function useCreation<D extends object>(
               ),
             );
       replace(now.draft, captured);
-      const outcome = await of.execute('create', captured.creation.iri, () =>
-        captured.creation.run(),
-      );
+      const outcome = await of.send(captured);
       if (outcome.kind === 'not-sent') return outcome;
       // The captured IRI of every sent creation, for example to link a second
       // creation to it; an unconfirmed one keeps it for its retry as well.
@@ -1658,6 +1665,12 @@ export function useCreation<D extends object>(
       };
     },
   });
+  const writeOnly = lane?.writeOnlyActions(shown);
+  const notice: FieldUpdateNotice<D> & {
+    readonly writeOnly?: WriteOnlyRecovery;
+  } = lane
+    ? { ...lane.notice(starts), ...(writeOnly ? { writeOnly } : {}) }
+    : noNotice;
   return {
     draft,
     canEdit: view !== null && !locked(lane),
@@ -1673,8 +1686,8 @@ export function useCreation<D extends object>(
     outcome: lane?.outcome(starts) ?? null,
     change: commands.change,
     create: commands.create,
-    /** Its acknowledgement settles a present creation or holds an absent one. */
-    notice: lane ? lane.notice(starts) : noNotice,
+    /** Pass to UpdateNotice, including write-only recovery when applicable. */
+    notice,
   };
 }
 

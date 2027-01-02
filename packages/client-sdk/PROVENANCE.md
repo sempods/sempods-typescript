@@ -52,6 +52,11 @@ This is source reading and deterministic fixtures, not live wire evidence;
 pinned live validation remains pending. Re-check these revisions when the
 specification changes.
 
+Write-only creation (#517) was checked against `sempods/sempods-spec` at
+`4a33f5d74e6100aad0fa1a2fc56b4843ab993685` (SPS-GRANT-009, -024 and
+SPS-CRUD-017, -033, -034). A failed create-only condition reports occupancy
+in the target Context even without a read. Evidence comes from fixtures.
+
 Catalogue rights (#514) were checked again on 2026-12-22 against
 `sempods/sempods-spec` at `e7d3e79d557b13211645f2043726aea32add875e`:
 SPS-CTX-033, -034 and SPS-GRANT-009. Since sempods-spec#170 `manage` gives no

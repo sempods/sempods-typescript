@@ -161,6 +161,10 @@ explicit Context instead of the selected one; `bindCreation` does the same
 without React. Its draft stays across Context selection and row navigation.
 For create-only writes at a known subject IRI, replace `collection` with `iri`
 in either API. Supply exactly one address choice.
+For a write-only inbox pass its Context IRI as `context` and mount the form
+outside `TargetScreen`. The usual `<UpdateNotice {...creation.notice} />`
+offers recovery without a resource read. The installed package includes a
+feedback form in `examples/todo/recipes/feedback.tsx`.
 
 Context pickers use immediate derived-name/IRI fallbacks. Only the selected,
 validated Context's label is fetched automatically; `loadContextLabels(id, iris)`

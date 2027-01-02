@@ -79,10 +79,14 @@ export function withoutComparison<D>(
 ): MutationOutcome<D> | null {
   if (outcome?.kind === 'changed-on-pod')
     return { ...outcome, current: undefined };
-  if (outcome?.kind === 'unconfirmed')
-    return 'current' in outcome
-      ? { ...outcome, current: undefined, desiredObserved: false }
+  if (outcome?.kind === 'unconfirmed') {
+    if ('current' in outcome)
+      return { ...outcome, current: undefined, desiredObserved: false };
+    // A 412 is the write's own answer, independent of any read.
+    return outcome.occupied
+      ? { kind: 'unconfirmed', occupied: true }
       : { kind: 'unconfirmed' };
+  }
   return outcome;
 }
 
@@ -189,13 +193,12 @@ export class Lane<D> {
     if (this.pending) return 'busy';
     if (this.unresolved) return 'unresolved';
     if (subject !== undefined && isSpent(subject)) return 'stale';
-    if (
-      !this.view.getSnapshot().write ||
-      this.app.getSnapshot().changing ||
-      this.app.getSnapshot().confirmingLeave
-    )
-      return 'unavailable';
+    if (!this.canWrite(this.view.getSnapshot().write)) return 'unavailable';
     return null;
+  }
+  protected canWrite(writable: boolean) {
+    const app = this.app.getSnapshot();
+    return writable && !app.changing && !app.confirmingLeave;
   }
   async execute(
     operation: 'create' | 'update' | 'remove',
@@ -322,13 +325,11 @@ export class Lane<D> {
   /** Whether this lane may write now, given the target's write access. */
   canMutate(writable: boolean, subject?: object) {
     return Boolean(
-      writable &&
+      this.canWrite(writable) &&
       (subject === undefined || !isSpent(subject)) &&
       this.eligible() &&
       !this.pending &&
-      !this.unresolved &&
-      !this.app.getSnapshot().changing &&
-      !this.app.getSnapshot().confirmingLeave,
+      !this.unresolved,
     );
   }
   /** The props for `UpdateNotice`. */

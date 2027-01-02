@@ -88,6 +88,13 @@ try {
     join(temp, 'preset.tsx'),
   );
   await cp(
+    join(
+      temp,
+      'node_modules/@sempods/app-sdk/examples/todo/recipes/feedback.tsx',
+    ),
+    join(temp, 'feedback.tsx'),
+  );
+  await cp(
     join(root, 'tests/runtime-browser/legacy.ts'),
     join(temp, 'legacy.ts'),
   );
@@ -244,6 +251,7 @@ try {
   const overviewCreated = new Map();
   let settingsBody;
   const settingsWrites = [];
+  const feedbackWrites = [];
   // The one-click recipe's task, ticked in its own Context (#134, #136).
   let toggleTask = {
     status: 'https://schema.org/PotentialActionStatus',
@@ -550,7 +558,9 @@ try {
               : []),
           ],
           ['https://schema.sempods.org/readableContext']: [
-            { '@id': base + '/_system/contexts/work' },
+            ...(name === 'inbox-pod'
+              ? []
+              : [{ '@id': base + '/_system/contexts/work' }]),
             ...(name === 'overview-pod' || name === 'split-pod'
               ? [{ '@id': base + '/_system/contexts/notes' }]
               : []),
@@ -677,6 +687,15 @@ try {
           url.searchParams.get('context'),
           base + '/_system/contexts/work',
         );
+        if (name === 'inbox-pod') {
+          assert.equal(req.method, 'PUT');
+          assert.equal(req.headers['if-none-match'], '*');
+          feedbackWrites.push({ iri: resourceIri(url), body });
+          // The browser loses the 201. Its address is taken on retry.
+          res.writeHead(feedbackWrites.length === 1 ? 201 : 412);
+          res.end();
+          return;
+        }
         if (resourceIri(url) === 'urn:packed-settings') {
           if (req.method === 'GET') {
             json(settingsBody, 200, { etag: '"settings-v1"' });
@@ -980,8 +999,8 @@ try {
   // Apply the real request, then withhold its response from Fetch. A raw socket
   // close can trigger Chromium's own network retry and is not deterministic.
   const loseAnswer = async (route) => {
-    if (route.request().method() !== 'PATCH') return route.continue();
     const request = route.request();
+    if (!['PATCH', 'PUT'].includes(request.method())) return route.continue();
     // Node forwarding retains the original request headers; route.fetch would
     // add the browser context's cookies even to a credentials: 'omit' request.
     const response = await fetch(request.url(), {
@@ -990,7 +1009,7 @@ try {
       body: request.postData(),
       redirect: 'error',
     });
-    assert.equal(response.status, 204);
+    assert.equal(response.status, request.method() === 'PUT' ? 201 : 204);
     await route.abort('failed');
   };
   await page.route('**/_system/resources/**', loseAnswer);
@@ -1795,6 +1814,34 @@ try {
   assert.equal(exchanges, beforePreset + 2);
   console.log(
     'Packed preset React app: one-click PKCE returning to an in-app deep link (returnTo function), exact context, guarded reauthorization, connection reuse and durable reload passed.',
+  );
+  // The packed form has no readable Context and no Context picker (#517).
+  const inboxUrl = origin + '/app?identity=access-inbox';
+  await page.goto(inboxUrl);
+  await Promise.all([page.waitForURL('**/callback?**'), presetSignIn.click()]);
+  await page.waitForURL(inboxUrl);
+  const feedback = page.getByRole('textbox', { name: 'Feedback', exact: true });
+  await feedback.fill('More choices please');
+  await page.route('**/inbox-pod/_system/resources/**', loseAnswer, {
+    times: 1,
+  });
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  const again = page.getByRole('button', { name: 'Send again' });
+  await again.waitFor();
+  assert.equal(feedbackWrites.length, 1);
+  assert.deepEqual(
+    JSON.parse(feedbackWrites[0].body)['https://schema.org/text'],
+    [{ '@value': 'More choices please' }],
+  );
+  await again.click();
+  await page.getByText(/address was already in use/).waitFor();
+  assert.equal(await again.count(), 0);
+  assert.equal(await feedback.inputValue(), 'More choices please');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  assert.equal(await feedback.inputValue(), '');
+  assert.deepEqual(feedbackWrites, [feedbackWrites[0], feedbackWrites[0]]);
+  console.log(
+    'Packed write-only form retained its submission through a lost answer and a 412.',
   );
   for (const surface of ['access']) {
     for (const language of ['en', 'de']) {

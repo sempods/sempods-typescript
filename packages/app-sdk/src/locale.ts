@@ -268,6 +268,10 @@ export interface UiMessages {
   readonly exists: string;
   readonly changed: string;
   readonly unconfirmed: string;
+  /** Recovery for a creation submitted with write access alone. */
+  readonly submissionUnconfirmed?: string;
+  readonly submissionOccupied?: string;
+  readonly sendAgain?: string;
   readonly notSaved: string;
   readonly leaveTitle: string;
   readonly leaveBody: string;
@@ -496,6 +500,11 @@ export const englishMessages: SdkMessages = {
     changed: 'The pod has changed. Compare before continuing.',
     unconfirmed:
       'The result is unconfirmed. Check the pod before deciding; nothing is retried automatically.',
+    submissionUnconfirmed:
+      'We cannot check whether your entry arrived. If it was processed and removed, sending it again could process it twice. Closing discards the draft.',
+    submissionOccupied:
+      'The address was already in use. We cannot tell whether your entry arrived. Closing discards the draft.',
+    sendAgain: 'Send again',
     notSaved: 'The change was not saved. Check access and try again.',
     leaveTitle: 'Discard unsaved changes?',
     leaveBody: 'Leaving will discard the affected draft.',
@@ -700,6 +709,11 @@ export const germanMessages: SdkMessages = {
     changed: 'Der Pod wurde geändert. Vergleiche vor dem Fortfahren.',
     unconfirmed:
       'Das Ergebnis ist unbestätigt. Prüfe den Pod vor deiner Entscheidung; es wird nichts automatisch wiederholt.',
+    submissionUnconfirmed:
+      'Wir können nicht prüfen, ob dein Eintrag angekommen ist. Wurde er schon verarbeitet und entfernt, kann er beim erneuten Senden doppelt verarbeitet werden. Beim Schließen wird der Entwurf verworfen.',
+    submissionOccupied:
+      'Die Adresse war schon belegt. Wir wissen nicht, ob dein Eintrag angekommen ist. Beim Schließen wird der Entwurf verworfen.',
+    sendAgain: 'Erneut senden',
     notSaved:
       'Die Änderung wurde nicht gespeichert. Prüfe den Zugriff und versuche es erneut.',
     leaveTitle: 'Ungespeicherte Änderungen verwerfen?',

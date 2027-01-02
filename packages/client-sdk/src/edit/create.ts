@@ -14,6 +14,11 @@ import {
 } from './fields.js';
 import { frozenCopy, sameNode } from './terms.js';
 
+type CreationOptions = WriteOptions & {
+  /** Skip the comparison GET after a 412 with `readBack: false`. */
+  readonly readBack?: boolean;
+};
+
 export type CreateOutcome =
   /** Confirmed by the Pod's answer to this creation. */
   | { readonly kind: 'created' }
@@ -30,11 +35,14 @@ export type CreateOutcome =
    * resend then finds this creation's own resource, possibly already changed
    * by another writer. `desiredObserved: false` means the IRI holds something
    * else or nothing; it still does not prove that this creation wrote nothing.
-   * Running it again is safe and cannot create a second resource. After a
-   * lost answer, a found resource stays unconfirmed: `desiredObserved` (it
-   * holds this body) is not proof that this creation wrote it.
+   * Even a matching body does not prove which request wrote it.
    */
-  | { readonly kind: 'unconfirmed'; readonly desiredObserved?: boolean }
+  | {
+      readonly kind: 'unconfirmed';
+      readonly desiredObserved?: boolean;
+      /** With readBack disabled, a 412 means the IRI was occupied at that instant. */
+      readonly occupied?: true;
+    }
   /** The Pod refused it before acting, or it was not sent; nothing was written. */
   | {
       readonly kind: 'not-created';
@@ -44,10 +52,13 @@ export type CreateOutcome =
       readonly problem: EditProblem;
     };
 
-/** One captured creation: a fixed IRI and body; running it again is always safe. */
+/**
+ * One captured creation with a fixed IRI and body. A recipient that processes
+ * and removes an entry can process it again if you resend it.
+ */
 export interface Creation {
   readonly iri: string;
-  run(options?: WriteOptions): Promise<CreateOutcome>;
+  run(options?: CreationOptions): Promise<CreateOutcome>;
 }
 
 /**
@@ -95,14 +106,17 @@ export function prepareCreation<D>(
   // An applied answer settles this captured command for good.
   let confirmed = false;
 
-  async function attempt(options: WriteOptions): Promise<CreateOutcome> {
+  async function attempt({
+    readBack,
+    signal,
+  }: CreationOptions): Promise<CreateOutcome> {
     let result: WriteResult;
     try {
       result = await source.subjects.put(
         iri,
         resource,
         { ifNoneMatch: '*' },
-        options,
+        signal ? { signal } : {},
       );
     } catch (error) {
       // A failed retry cannot disprove an earlier dispatched creation.
@@ -121,7 +135,8 @@ export function prepareCreation<D>(
         // A taken IRI and a creation resent below Fetch look alike, also when
         // another writer changed the resent creation's resource since.
         lost = true;
-        const current = await fetchResource(source, iri, options.signal);
+        if (readBack === false) return { kind: 'unconfirmed', occupied: true };
+        const current = await fetchResource(source, iri, signal);
         if (current.kind === 'problem') return { kind: 'unconfirmed' };
         return {
           kind: 'unconfirmed',
@@ -139,7 +154,7 @@ export function prepareCreation<D>(
 
   return Object.freeze({
     iri,
-    run(options: WriteOptions = {}) {
+    run(options: CreationOptions = {}) {
       if (confirmed) return Promise.resolve<CreateOutcome>({ kind: 'created' });
       pending ??= attempt(options).finally(() => {
         pending = undefined;

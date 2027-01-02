@@ -13,6 +13,16 @@ export interface Captured<D> {
 /** Only the lane changes these, on the one object every form refers to. */
 type Recovery = { -readonly [K in 'retry' | 'settled']: boolean };
 
+/** Recovery for a submission made without read access. */
+export interface WriteOnlyRecovery {
+  /** The address of the original submission, also after remounting. */
+  readonly iri: string;
+  /** Discards local recovery. The entry may still have arrived. */
+  readonly onClose: () => void;
+  /** Available only while allowed to write and the address was not taken. */
+  readonly onSendAgain?: () => Promise<void>;
+}
+
 /**
  * Internal: the write lane of one creation form name (see `useCreation`'s
  * `id`), owned by the app controller. Besides the write itself it owns the
@@ -31,11 +41,19 @@ type Recovery = { -readonly [K in 'retry' | 'settled']: boolean };
  */
 export class CreationLane<D> extends Lane<D> {
   captured: Captured<D> | null = null;
+  /** Read loss after dispatch must never enable a blind resend. */
+  private writeOnly = false;
 
   /** Records what a form is about to send; returns the captured creation. */
   capture(draft: D, creation: Creation): Captured<D> {
     this.captured = { draft, creation, retry: false, settled: false };
     return this.captured;
+  }
+  send({ creation }: Captured<D>) {
+    return this.execute('create', creation.iri, (view) => {
+      this.writeOnly = !view.getSnapshot().read;
+      return creation.run({ readBack: !this.writeOnly });
+    });
   }
   /** The open creation every form of this name shows, locked, if any. */
   open(): Captured<D> | null {
@@ -73,6 +91,45 @@ export class CreationLane<D> extends Lane<D> {
   }
   notice(starts: number) {
     return { ...super.notice(starts), onAcknowledge: () => this.resolve() };
+  }
+  /** Only the notice for this attempt may close or resend it, even across forms. */
+  writeOnlyActions(shown: {
+    readonly current: boolean;
+  }): WriteOnlyRecovery | undefined {
+    const captured = this.captured;
+    const outcome = this.state?.outcome;
+    if (
+      !this.writeOnly ||
+      !captured ||
+      outcome?.kind !== 'unconfirmed' ||
+      this.readable()
+    )
+      return;
+    const current = () =>
+      shown.current &&
+      this.unresolved &&
+      this.eligible() &&
+      this.state?.outcome === outcome &&
+      !this.readable();
+    const canSend = () =>
+      !('occupied' in outcome && outcome.occupied) &&
+      this.canWrite(this.view.getSnapshot().write);
+    const onSendAgain = async () => {
+      if (!current() || !canSend()) return;
+      // Only this explicit action releases the lock. execute takes the
+      // pending lock synchronously, before notifying any form.
+      this.unresolved = false;
+      await this.send(captured);
+    };
+    return {
+      iri: captured.creation.iri,
+      ...(canSend() ? { onSendAgain } : {}),
+      onClose: () => {
+        if (!current()) return;
+        this.settle();
+        this.acknowledge();
+      },
+    };
   }
   protected onOutcome(outcome: MutationOutcome<D>) {
     if (outcome.kind === 'created') this.settle();

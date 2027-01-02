@@ -573,6 +573,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   and restoring preserved sessions after widening the policy. Also covers
   editor composition, conditional saves, conflicts and an applied write
   whose answer is withheld at the test network boundary (no SDK resend).
+  The installed [feedback form](../examples/todo/recipes/feedback.tsx) runs
+  with a write-only inbox. An unconfirmed answer, a manual retry and a
+  `412` exercise the retained draft and closing without a resource GET.
   Mixed SDK versions: a page bundled against the published
   `@sempods/app-sdk@0.8.0` (the last release that stores a re-authorization
   with its session as `previous`) shares its records with the packed SDK.

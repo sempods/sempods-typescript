@@ -146,6 +146,160 @@ async function type(value: string) {
 }
 const create = () => screen.getByRole('button', { name: 'Create' });
 
+async function inbox() {
+  const f = await signedIn(() => new Response(null, { status: 202 }));
+  const rights = async (read: boolean, write: boolean) => {
+    f.setCatalogue(async () =>
+      catalogue(read ? [work, personal] : [work], write ? [personal] : []),
+    );
+    await act(() => f.runtime.loadContexts(f.id));
+  };
+  await rights(false, true);
+  return { ...f, rights };
+}
+
+it('offers a deliberate same-command resend without reading, then only Close after 412 (#517)', async () => {
+  const f = await inbox();
+  const requests: { url: string; body: unknown; condition: string | null }[] =
+    [];
+  f.setResource(async (url, init) => {
+    requests.push({
+      url,
+      body: init?.body,
+      condition: new Headers(init?.headers).get('if-none-match'),
+    });
+    return new Response(null, { status: requests.length === 1 ? 202 : 412 });
+  });
+  const ui = (
+    <SempodsProvider runtime={f.runtime}>
+      <Form context={personal} />
+    </SempodsProvider>
+  );
+  const mounted = render(ui);
+  await type('Proposal');
+  fireEvent.click(create());
+  expect((await screen.findByRole('alert')).textContent).toMatch(/twice/);
+  expect(screen.queryByText('Check current version')).toBeNull();
+  expect(title().disabled).toBe(true);
+  expect(requests).toHaveLength(1);
+  expect(new URL(requests[0]!.url).searchParams.get('context')).toBe(personal);
+  expect(requests[0]!.condition).toBe('*');
+  mounted.rerender(
+    <SempodsProvider runtime={f.runtime}>{null}</SempodsProvider>,
+  );
+  mounted.rerender(ui);
+  fireEvent.click(await screen.findByRole('button', { name: 'Send again' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(
+    /already in use/,
+  );
+  expect(requests).toEqual([requests[0], requests[0]]);
+  expect(screen.queryByText('Send again')).toBeNull();
+  expect(title().value).toBe('Proposal');
+  expect((create() as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(title().value).toBe('');
+  expect(title().disabled).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Created.')).toBeNull();
+  expect(requests).toHaveLength(2);
+  expect(f.runtime.getSnapshot()[0]?.selectedContext).toBe(work);
+});
+
+it('resets the write-only draft after a confirmed retry and allows another entry', async () => {
+  const f = await inbox();
+  render(
+    <SempodsProvider runtime={f.runtime} language="de">
+      <Form context={personal} />
+    </SempodsProvider>,
+  );
+  await type('Erste Nachricht');
+  fireEvent.click(create());
+  expect((await screen.findByRole('alert')).textContent).toMatch(/doppelt/);
+  f.answer(() => new Response(null, { status: 201 }));
+  fireEvent.click(screen.getByText('Erneut senden'));
+  await screen.findByText('Erstellt.');
+  expect(title().value).toBe('');
+  await type('Zweite Nachricht');
+  fireEvent.click(create());
+  await screen.findByText('Erstellt.');
+  expect(f.puts).toEqual([personal, personal, personal]);
+  expect(title().value).toBe('');
+});
+
+it('uses the usual check if read access arrives and never resends without write access', async () => {
+  const f = await inbox();
+  render(<App runtime={f.runtime} context={personal} />);
+  await type('Waiting');
+  fireEvent.click(create());
+  await screen.findByText('Send again');
+  await f.rights(false, false);
+  expect(screen.queryByText('Send again')).toBeNull();
+  expect(screen.getByText('Close')).toBeTruthy();
+  await f.rights(true, false);
+  expect(screen.queryByText('Close')).toBeNull();
+  fireEvent.click(screen.getByText('Check current version'));
+  await screen.findByText(/not currently present/);
+  expect(title().value).toBe('Waiting');
+  expect(f.puts).toEqual([personal]);
+});
+
+it('keeps the normal comparison path when a readable creation loses read access', async () => {
+  const f = await signedIn(() => new Response(null, { status: 202 }));
+  render(<App runtime={f.runtime} context={personal} />);
+  await type('Ordinary');
+  fireEvent.click(create());
+  await screen.findByText('Check current version');
+  f.setCatalogue(async () => catalogue([work], [personal]));
+  await act(() => f.runtime.loadContexts(f.id));
+  expect(screen.queryByText('Send again')).toBeNull();
+  expect(screen.queryByText('Close')).toBeNull();
+  expect(title().value).toBe('Ordinary');
+  expect(f.puts).toHaveLength(1);
+});
+
+it.each([true, false])(
+  'honours cancellation before a bound PUT (read access: %s)',
+  async (read) => {
+    const f = await inbox();
+    if (read) await f.rights(true, true);
+    const command = bindCreation(
+      f.runtime.bindContext(f.id, personal),
+      definition,
+      { title: 'Cancelled' },
+      { collection: 'feedback' },
+    );
+    // An AbortController is a valid options object with an inherited signal.
+    const controller = new AbortController();
+    controller.abort();
+    expect(await command.run(controller)).toMatchObject({
+      kind: 'not-created',
+      problem: { kind: 'unavailable', reason: 'cancelled' },
+    });
+    expect(f.puts).toEqual([]);
+  },
+);
+
+it('reports a headless write-only collision without attempting a read even if access changes', async () => {
+  const f = await inbox();
+  const response = deferred<Response>();
+  f.answer(() => response.promise);
+  const view = f.runtime.bindContext(f.id, personal);
+  const command = bindCreation(
+    view,
+    definition,
+    { title: 'Inbox' },
+    { iri: 'urn:report' },
+  );
+  const write = command.run();
+  await waitFor(() => expect(f.puts).toEqual([personal]));
+  await f.rights(true, true);
+  response.resolve(new Response(null, { status: 412 }));
+  expect(await write).toEqual({ kind: 'unconfirmed', occupied: true });
+  expect(
+    f.fetch.mock.calls.filter(([url]) => url.includes('/_system/resources/')),
+  ).toHaveLength(1);
+});
+
 it('creates in a Context that is not the selected one and reports the new IRI', async () => {
   outcomes.length = 0;
   const f = await signedIn(() => new Response(null, { status: 201 }));

@@ -282,7 +282,9 @@ a partial `change`, `create`, `canEdit`, `canCreate`, `outcome`, `notice` and
   `!creation.canEdit` and submit to `!creation.canCreate`, and render
   `<UpdateNotice {...creation.notice} />`.
 - A pending or uncertain creation locks the draft (in `change` too). Its
-  subject IRI and command stay captured until it settles; nothing is replayed.
+  subject IRI and command stay captured until it settles. Nothing is replayed
+  automatically. A [write-only form](#submit-without-read-access) can close
+  an unconfirmed submission without checking it.
   Every sent `create()` resolves with that `iri`, for example to link a second
   creation.
 - A confirmed creation, or acknowledging present evidence (`unreadable` counts
@@ -309,7 +311,8 @@ const creation = useCreation(settings, {
 ```
 
 This is create-only, with the same draft, notice and retry flow. It never
-updates an existing resource; a taken IRI is `unconfirmed` and needs a check.
+updates an existing resource. A taken IRI is `unconfirmed`. Check the
+resource when readable or [close the submission](#submit-without-read-access).
 Use a row update or editor to change an existing resource. A confirmed creation
 resets the form, but its next submission still uses that fixed IRI.
 
@@ -362,7 +365,7 @@ in parallel. Render the draft and its notice like the single-item form.
 
 | Stopping result | What it leaves                                                                                                              |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `unconfirmed`   | The item may exist; the draft stays locked until checked (absence enables the retry of the same IRI)                        |
+| `unconfirmed`   | The item may exist. Keep the draft locked for [recovery](#notices-updatenotice).                                            |
 | `not-created`   | Nothing written; the item stays editable and Create resends it under the captured IRI. A taken IRI (`412`) is `unconfirmed` |
 | `not-sent`      | Nothing sent; the item stays editable. With reason `ended` the new lifetime starts blank and the item returns to the input  |
 
@@ -656,14 +659,14 @@ supplies save, delete, discard and comparison controls around your inputs.
 
 ### Notices: UpdateNotice
 
-`<UpdateNotice {...notice} />` shows every write outcome with its controls. No
-change is optimistic; an unconfirmed write stays visible and is never replayed.
+`<UpdateNotice {...notice} />` shows every write outcome with its controls.
+An unconfirmed write stays visible until resolved and is never replayed automatically.
 
 - `quiet` (also on `ResourceEditor`) hides confirmed `saved`, `created` and
   `removed` when the changed row is the confirmation; refusals, conflicts, a
   save beside another change and unconfirmed outcomes still show.
-- Its comparison reads the captured subject and shows the observed values or
-  absence; acknowledgement is explicit and enabled only by a successful check.
+- With read access, its comparison reads the captured subject and shows the
+  observed values or absence. A successful check enables acknowledgement.
   A present resource the definition cannot read sets `unreadable`. Pass
   `labels={{ title: 'Task' }}` to name fields; values are localized.
 - The comparison shows structured draft values as they are, in `UpdateNotice`
@@ -1120,6 +1123,33 @@ row navigation (guard scope `explicit`); connection actions ask first. Without
 React, `bindCreation(runtime.bindContext(id, context), definition, draft, {
 collection })` captures one creation whose `run()` counts as a write on that
 Context.
+
+#### Submit without read access
+
+The [feedback form](../examples/todo/recipes/feedback.tsx) sends one entry to
+an inbox with a known Context IRI. Mount it under `SempodsProvider` with
+`contextSelection="on-demand"`, outside `TargetScreen`. A write-only inbox
+cannot be selected. Pass its IRI as `context` to `useCreation`, enable
+submission with `canCreate` and render `<UpdateNotice {...entry.notice} />`
+as usual. The SDK reads the catalogue for permissions. It never reads the
+submitted resource automatically when sending without read access.
+
+If the answer is lost, the form keeps its draft locked. **Send again** uses
+the original Context, IRI, body and create-only condition. A recipient that
+has already processed and removed the entry could process it twice. **Close**
+discards the local draft and recovery information. The entry may have arrived.
+
+If the Pod answered `412`, the address was occupied. Either this submission
+or another one could have used it. Only **Close** remains. If the same view
+gains read access, the usual **Check current version** becomes available.
+Losing read access after an ordinary submission never enables a blind resend.
+
+For custom controls, `entry.notice.writeOnly` supplies the captured `iri`,
+`onClose` and, when available, `onSendAgain`. Show the risk of duplicate
+processing before offering that action. Calling `create()` on an unresolved
+submission still sends nothing. A headless `bindCreation` reports a write-only
+`412` as `unconfirmed` with `occupied: true`. Stop there and keep the outcome
+unknown.
 
 ### Pod overviews with Contexts on-demand
 

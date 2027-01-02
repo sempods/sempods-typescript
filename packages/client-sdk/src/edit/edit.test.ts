@@ -1959,6 +1959,23 @@ describe('creation', () => {
     });
   });
 
+  it('distinguishes a taken IRI from a lost answer without reading the resource (#517)', async () => {
+    const pod = memoryPod({});
+    const creation = prepareCreation(pod.source, NEW, body);
+    pod.once('put', async (real) => {
+      await real();
+      return lost;
+    });
+    expect(await creation.run({ readBack: false })).toEqual({
+      kind: 'unconfirmed',
+    });
+    expect(await creation.run({ readBack: false })).toEqual({
+      kind: 'unconfirmed',
+      occupied: true,
+    });
+    expect(pod.calls.map((call) => call.method)).toEqual(['put', 'put']);
+  });
+
   it('R12: keeps a confirmed creation confirmed on later runs', async () => {
     const pod = memoryPod({});
     const creation = prepareCreation(pod.source, NEW, body);
