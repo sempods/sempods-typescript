@@ -68,10 +68,13 @@ export interface Creation {
  * until actual evidence settles it: a failed or refused retry cannot disprove
  * it, and a found resource holding the body (`desiredObserved`) is no proof.
  *
+ * Without read access, use `run({ readBack: false })`. If the result is
+ * `unconfirmed` with `occupied: true` (HTTP 412), stop without resending.
+ * After a lost answer, any deliberate retry must reuse the same creation.
+ *
  * For several resources, prepare one creation per item and run them one at a
  * time. Stop at the first result that is not `created` and leave the remaining
- * items unsent. Retry an `unconfirmed` item only by running its creation again,
- * never under a new IRI.
+ * items unsent.
  */
 export function prepareCreation<D>(
   source: ResourceSource,
@@ -169,8 +172,9 @@ const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
  * A fresh subject IRI under the Pod, for example `{pod}/tasks/{uuid}`.
- * Generate it once per intended resource and keep it with the creation, so
- * running the creation again can never produce a second resource.
+ * Generate it once per intended resource and reuse it for any retry.
+ * If the recipient already processed and removed the entry, resending it
+ * under the same IRI can still lead to duplicate processing.
  */
 export function newSubjectIri(
   target: { readonly podUrl: string },

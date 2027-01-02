@@ -127,6 +127,8 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   ambient cookies are omitted and the bearer reaches only data requests.
 - Packed React: separately installs React/ReactDOM and their types, compiles and
   renders a provider/hook consumer in Chromium; language change retains the draft.
+  The consumer emits declarations for an exported hook around `useCreation`
+  so a private type in its inferred return value fails the build.
   Both bundles resolve installed artifacts, not workspace aliases.
 - Documented apps: compiles the quickstart and its PWA adaptation, read from the
   installed app-sdk reference, against packed SDKs, and the React guide's

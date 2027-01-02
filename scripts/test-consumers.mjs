@@ -476,7 +476,14 @@ try {
         moduleResolution: 'Bundler',
         lib: ['ES2022', 'DOM', 'DOM.Iterable'],
         types: [],
-        noEmit: true,
+        // Type checking alone misses private types in exported hooks (#517).
+        ...(file === 'react.tsx'
+          ? {
+              declaration: true,
+              emitDeclarationOnly: true,
+              outDir: 'declarations',
+            }
+          : { noEmit: true }),
         ...(react ? { jsx: 'react-jsx' } : {}),
       },
       files: [file, ...recipes],

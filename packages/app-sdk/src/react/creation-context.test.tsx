@@ -28,6 +28,7 @@ import {
   fixture,
   personal,
   pod,
+  resourceIri,
   restored,
   work,
 } from '../runtime/fixture.test.js';
@@ -203,6 +204,36 @@ it('offers a deliberate same-command resend without reading, then only Close aft
   expect(screen.queryByText('Created.')).toBeNull();
   expect(requests).toHaveLength(2);
   expect(f.runtime.getSnapshot()[0]?.selectedContext).toBe(work);
+});
+
+it('closes after a lost response without resending and gives the next entry a fresh IRI', async () => {
+  const f = await inbox();
+  const iris: string[] = [];
+  f.setResource(async (url) => {
+    iris.push(resourceIri(url));
+    if (iris.length === 1) throw new TypeError('Response lost');
+    return new Response(null, { status: 201 });
+  });
+  render(
+    <SempodsProvider runtime={f.runtime}>
+      <Form context={personal} />
+    </SempodsProvider>,
+  );
+  await type('First entry');
+  fireEvent.click(create());
+  await screen.findByRole('button', { name: 'Send again' });
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(title().value).toBe('');
+  expect(title().disabled).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByText('Created.')).toBeNull();
+  expect(iris).toHaveLength(1);
+
+  await type('Second entry');
+  fireEvent.click(create());
+  await screen.findByText('Created.');
+  expect(iris).toHaveLength(2);
+  expect(iris[1]).not.toBe(iris[0]);
 });
 
 it('resets the write-only draft after a confirmed retry and allows another entry', async () => {

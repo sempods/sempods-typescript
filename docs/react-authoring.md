@@ -1144,8 +1144,9 @@ or another one could have used it. Only **Close** remains. If the same view
 gains read access, the usual **Check current version** becomes available.
 Losing read access after an ordinary submission never enables a blind resend.
 
-For custom controls, `entry.notice.writeOnly` supplies the captured `iri`,
-`onClose` and, when available, `onSendAgain`. Show the risk of duplicate
+For custom controls, `@sempods/app-sdk/react` exports the `WriteOnlyRecovery`
+type for `entry.notice.writeOnly`. It supplies the captured `iri`, `onClose`
+and, when available, `onSendAgain`. Show the risk of duplicate
 processing before offering that action. Calling `create()` on an unresolved
 submission still sends nothing. A headless `bindCreation` reports a write-only
 `412` as `unconfirmed` with `occupied: true`. Stop there and keep the outcome
