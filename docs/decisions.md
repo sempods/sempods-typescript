@@ -147,10 +147,15 @@ did not happen, or is unknown.
 ## Nothing is resent after an unknown outcome
 
 An `uncertain` write, an unconfirmed creation or a lost delete is shown for
-review and checked against the Pod; it is never repeated automatically.
+review and never repeated automatically. With read access, the person can
+check the Pod. A [write-only submission](react-authoring.md#submit-without-read-access)
+can be closed without claiming success. A person can explicitly send the
+same conditional creation again while still authorized, unless the Pod
+reported that the address was occupied.
 
-_Why:_ repeating an unconfirmed write can apply it twice or overwrite someone
-else's newer change.
+_Why:_ a write-only inbox cannot be checked by reading. The create-only
+condition protects an existing entry, but a recipient that processes and
+removes it could process the same submission twice.
 
 ## Conditional writes by default
 

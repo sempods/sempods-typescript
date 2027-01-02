@@ -84,6 +84,7 @@ export type {
   MutationOutcome,
   NotSent,
 } from './hooks.js';
+export type { WriteOnlyRecovery } from '../authoring/creation-lane.js';
 export { usePodList } from './pod-list.js';
 export { useWebMcpView, type WebMcpViewOptions } from './web-mcp.js';
 export { usePodLoads } from './pod-loads.js';

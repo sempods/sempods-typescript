@@ -81,20 +81,23 @@ createRoot(values).render(
   </SdkLocaleProvider>,
 );
 
-// Compile the changed contract from installed declarations, not workspace paths.
+// An ordinary wrapper must be able to emit its inferred return type (#517).
+const task = fields({ title: text('urn:title', { language: null }) });
+export function useNewTask() {
+  return useCreation(task, { initial: { title: '' }, collection: 'tasks' });
+}
+
 function CreationTypes() {
-  const definition = fields({ title: text('urn:title', { language: null }) });
-  useCreation(definition, { initial: { title: '' }, iri: 'urn:settings' });
-  useCreation(definition, { initial: { title: '' }, collection: 'tasks' });
+  useCreation(task, { initial: { title: '' }, iri: 'urn:settings' });
   // @ts-expect-error Exactly one creation address is required.
-  useCreation(definition, { initial: { title: '' } });
+  useCreation(task, { initial: { title: '' } });
   // @ts-expect-error A creation cannot choose both address modes.
-  useCreation(definition, {
+  useCreation(task, {
     initial: { title: '' },
     iri: 'urn:settings',
     collection: 'tasks',
   });
-  const mutate = useFieldUpdate(definition);
+  const mutate = useFieldUpdate(task);
   // @ts-expect-error Creation is no longer a row-hook command.
   void mutate.create;
   // @ts-expect-error Availability belongs to a snapshot's row handle.

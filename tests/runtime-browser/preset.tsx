@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { useRef, useState } from 'react';
 import { createBrowserRuntime } from '@sempods/app-sdk';
 import { fields, text } from '@sempods/client-sdk/edit';
+import { FeedbackForm } from './feedback.js';
 import {
   AppAccess,
   ResourceEditor,
@@ -26,6 +27,7 @@ const language = identity.endsWith('-de') ? 'de' : 'en';
 // A Pod whose Context catalogue answers after a delay, with a Context flow.
 const slowCatalogue = location.origin + '/slowcat';
 const catalogueUI = identity.startsWith('access-catalogue-');
+const inboxPod = location.origin + '/inbox-pod';
 const runtime = createBrowserRuntime({
   identity: {
     kind: 'dynamic',
@@ -34,14 +36,16 @@ const runtime = createBrowserRuntime({
   },
   ...(!accessUI || modal
     ? { preset: { podUrl, contextIri: podUrl + '/_system/contexts/work' } }
-    : catalogueUI && identity !== 'access-catalogue-choice'
-      ? {
-          preset: {
-            podUrl: slowCatalogue,
-            contextIri: slowCatalogue + '/_system/contexts/work',
-          },
-        }
-      : {}),
+    : identity === 'access-inbox'
+      ? { preset: { podUrl: inboxPod } }
+      : catalogueUI && identity !== 'access-catalogue-choice'
+        ? {
+            preset: {
+              podUrl: slowCatalogue,
+              contextIri: slowCatalogue + '/_system/contexts/work',
+            },
+          }
+        : {}),
   ...(identity === 'access-one' || identity.startsWith('access-focus-')
     ? { allowedPods: [podUrl] }
     : identity === 'access-set'
@@ -279,7 +283,12 @@ new MutationObserver(() => {
   characterData: true,
 });
 createRoot(document.getElementById('app')!).render(
-  catalogueUI ? (
+  identity === 'access-inbox' ? (
+    <SempodsProvider runtime={runtime} contextSelection="on-demand">
+      <AppAccess appName="Feedback" mode="single" />
+      <FeedbackForm inbox={inboxPod + '/_system/contexts/work'} />
+    </SempodsProvider>
+  ) : catalogueUI ? (
     <SempodsProvider
       runtime={runtime}
       contextSelection={

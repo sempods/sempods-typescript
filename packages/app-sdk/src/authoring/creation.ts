@@ -35,7 +35,9 @@ export function creationIri(view: BoundView, options: CreationTarget): string {
  * `collection` (or the exact `iri`) and the draft once, as `prepareCreation`
  * does; `run()` counts
  * as a write on that Context, so lists of the same Context read again after a
- * confirmed creation and earlier success feedback there retires.
+ * confirmed creation and earlier success feedback there retires. Without
+ * read access it never reads back. A 412 returns `unconfirmed` with
+ * `occupied: true`. Do not send again without checking that address.
  */
 export function bindCreation<D>(
   view: BoundView,
@@ -51,9 +53,17 @@ export function bindCreation<D>(
   );
   return Object.freeze({
     iri: creation.iri,
-    run: async (...args: Parameters<Creation['run']>) => {
+    run: async (runOptions?: Parameters<Creation['run']>[0]) => {
       started(view);
-      const outcome = await creation.run(...args);
+      // Decide before dispatch, even if the view gains read access mid-write.
+      const outcome = await creation.run(
+        view.getSnapshot().read
+          ? runOptions
+          : {
+              readBack: false,
+              ...(runOptions?.signal ? { signal: runOptions.signal } : {}),
+            },
+      );
       if (outcome.kind === 'created') changed(view);
       return outcome;
     },

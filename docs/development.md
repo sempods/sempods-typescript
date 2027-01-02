@@ -127,6 +127,8 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   ambient cookies are omitted and the bearer reaches only data requests.
 - Packed React: separately installs React/ReactDOM and their types, compiles and
   renders a provider/hook consumer in Chromium; language change retains the draft.
+  The consumer emits declarations for an exported hook around `useCreation`
+  so a private type in its inferred return value fails the build.
   Both bundles resolve installed artifacts, not workspace aliases.
 - Documented apps: compiles the quickstart and its PWA adaptation, read from the
   installed app-sdk reference, against packed SDKs, and the React guide's
@@ -573,6 +575,9 @@ Tests are typechecked too. `skipLibCheck` is false throughout.
   and restoring preserved sessions after widening the policy. Also covers
   editor composition, conditional saves, conflicts and an applied write
   whose answer is withheld at the test network boundary (no SDK resend).
+  The installed [feedback form](../examples/todo/recipes/feedback.tsx) runs
+  with a write-only inbox. An unconfirmed answer, a manual retry and a
+  `412` exercise the retained draft and closing without a resource GET.
   Mixed SDK versions: a page bundled against the published
   `@sempods/app-sdk@0.8.0` (the last release that stores a re-authorization
   with its session as `previous`) shares its records with the packed SDK.

@@ -209,7 +209,9 @@ needs them; preserve the minimal screen's recovery when adapting it.
 - **Keep uncertainty and drafts.** Never automatically replay a mutation or invent
   a new IRI to retry an unconfirmed creation. `not-sent` means nothing was
   dispatched; use an explicit user action after its cause is resolved.
-  `unconfirmed` requires comparison and acknowledgement through SDK recovery.
+  For `unconfirmed`, use the SDK's comparison and acknowledgement. A
+  [write-only form](react-authoring.md#submit-without-read-access) uses the
+  same `UpdateNotice` to offer recovery without reading.
   Keep that UI reachable and use guarded navigation. Read the
   [lifetime table](react-authoring.md#state-ownership-and-lifetime) before adding
   conditional mounts or routing: unsent creation drafts and app-local state do

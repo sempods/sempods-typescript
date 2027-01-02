@@ -29,6 +29,7 @@ import { ConfirmDialog } from './confirm.js';
 import { hasFocus } from './focus.js';
 import { startCount, succeeded } from '../authoring/changes.js';
 import { editorTarget } from '../authoring/editor.js';
+import type { WriteOnlyRecovery } from '../authoring/creation-lane.js';
 import {
   Comparison,
   ReviewSection,
@@ -60,6 +61,7 @@ export function UpdateNotice({
   outcome,
   onCheck,
   onAcknowledge,
+  writeOnly,
   current,
   unreadable,
   checked: suppliedChecked,
@@ -92,6 +94,8 @@ export function UpdateNotice({
   readonly valueLabels?: FieldValueLabels;
   readonly onCheck?: () => Promise<boolean>;
   readonly onAcknowledge?: () => void;
+  /** Recovery supplied by useCreation for an entry sent without read access. */
+  readonly writeOnly?: WriteOnlyRecovery;
   readonly outcome:
     MutationOutcome<unknown> | SaveOutcome | RemoveOutcome | null | undefined;
 }) {
@@ -107,6 +111,27 @@ export function UpdateNotice({
     suppliedChecked ?? (comparison.outcome === outcome && comparison.checked);
   const checking = comparison.outcome === outcome && comparison.checking;
   if (!outcome) return null;
+  if (outcome.kind === 'unconfirmed' && writeOnly) {
+    const occupied = 'occupied' in outcome && outcome.occupied;
+    return (
+      <section data-sempods-ui="notice">
+        <SdkStyles />
+        <p role="alert">
+          {occupied ? m.submissionOccupied : m.submissionUnconfirmed}
+        </p>
+        <div className="sp-sdk-actions">
+          {!occupied && writeOnly.onSendAgain && (
+            <button type="button" onClick={writeOnly.onSendAgain}>
+              {m.sendAgain}
+            </button>
+          )}
+          <button type="button" onClick={writeOnly.onClose}>
+            {m.close}
+          </button>
+        </div>
+      </section>
+    );
+  }
   if (
     quiet &&
     (outcome.kind === 'created' ||

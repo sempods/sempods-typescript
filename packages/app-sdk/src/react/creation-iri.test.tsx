@@ -202,6 +202,79 @@ it('keeps the exact IRI and explicit Context through selection changes', async (
   ]);
 });
 
+async function writeOnlySubmission() {
+  const s = await setup(personal);
+  const rights = async (read: boolean, write: boolean) => {
+    s.setCatalogue(async () =>
+      catalogue(read ? [work, personal] : [work], write ? [personal] : []),
+    );
+    await act(() => s.runtime.loadContexts(s.id));
+  };
+  await rights(false, true);
+  s.answer(async () => new Response(null, { status: 202 }));
+  act(() => s.first().change({ title: 'Captured' }));
+  await act(() => s.first().create());
+  return { ...s, rights };
+}
+
+it.each(['onClose', 'onSendAgain'] as const)(
+  'ignores a retained %s once the submission becomes readable',
+  async (action) => {
+    const s = await writeOnlySubmission();
+    const previous = s.first().notice.writeOnly!;
+    await s.rights(true, true);
+    expect(s.first().notice.writeOnly).toBeUndefined();
+    await act(async () => {
+      await previous[action]!();
+    });
+    expect(s.writes).toHaveLength(1);
+    expect(s.first().draft.title).toBe('Captured');
+    expect(s.first().outcome?.kind).toBe('unconfirmed');
+    await act(() => s.first().notice.onCheck());
+    expect(s.first().notice.checked).toBe(true);
+  },
+);
+
+it('binds Send again and Close to the visible form, write access and one uncertain attempt', async () => {
+  const s = await writeOnlySubmission();
+  const old = s.first().notice.writeOnly!;
+  expect(old.iri).toBe('urn:settings');
+  expect(await s.second().create()).toEqual({
+    kind: 'not-sent',
+    reason: 'unresolved',
+  });
+  act(() => s.address('urn:other'));
+  await act(() => old.onSendAgain!());
+  act(() => old.onClose());
+  act(() => s.address('urn:settings'));
+  const active = s.second().notice.writeOnly!;
+  await s.rights(false, false);
+  await act(() => active.onSendAgain!());
+  expect(s.writes).toHaveLength(1);
+  expect(s.first().draft.title).toBe('Captured');
+  await s.rights(false, true);
+  const retry = s.second().notice.writeOnly!;
+  const held = deferred<Response>();
+  s.answer(() => held.promise);
+  let sending!: Promise<void>;
+  act(() => {
+    sending = retry.onSendAgain!();
+  });
+  await act(() => retry.onSendAgain!());
+  expect(s.first().busy).toBe(true);
+  await act(async () => {
+    held.resolve(new Response(null, { status: 412 }));
+    await sending;
+  });
+  await act(() => retry.onSendAgain!());
+  act(() => retry.onClose());
+  expect(s.first().outcome).toEqual({ kind: 'unconfirmed', occupied: true });
+  expect(s.first().notice.writeOnly?.onSendAgain).toBeUndefined();
+  expect(s.writes).toHaveLength(2);
+  act(() => s.second().notice.writeOnly!.onClose());
+  expect(s.first().draft.title).toBe('');
+});
+
 it('bindCreation captures a known IRI and immutable body for headless retries', async () => {
   const s = await setup();
   const draft = { title: 'Captured' };
